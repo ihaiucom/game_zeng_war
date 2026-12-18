@@ -1,0 +1,484 @@
+import { stats } from '../../core/rules.js'
+import { random } from '../paint.js'
+
+const cyan = [0.08, 1.4, 2.65],
+  fire = [2.8, 0.29, 0.035],
+  purple = [1.42, 0.36, 2.64],
+  leaf = [0.46, 2.25, 0.57]
+const hues = [cyan, fire, purple, leaf],
+  amber = [2.6, 1.06, 0.24],
+  pure = [1, 1, 1],
+  white = [2.4, 2.7, 3]
+const units = ['bow', 'gun', 'mage', 'ranger'],
+  foes = ['skeleton', 'wolf', 'heavy', 'lord']
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
+
+export class World3D {
+  constructor(map, gpu) {
+    this.map = map
+    this.gpu = gpu
+    this.effects = []
+    this.prior = new Map()
+    this.attack = []
+    this.direction = new Map()
+    this.zoom = 1
+    this.rotate = 0
+    this.pitch = 51
+    this.x = this.y = 0
+    const rnd = random(42)
+    this.lights = Array.from({ length: 110 }, () => [
+      rnd() * 1250 - 625,
+      rnd() * 720 - 360,
+      10 + 55 * rnd(),
+      rnd() * 20,
+    ])
+  }
+  resize(bg, top, bottom, dpr) {
+    this.gpu.resize(innerWidth, innerHeight, dpr)
+    this.top = top
+    this.bottom = bottom
+    this.camera()
+  }
+  camera() {
+    const w = innerWidth,
+      h = innerHeight
+    const available = Math.max(h * 0.6, h - this.top - this.bottom)
+    const vertical = (this.vertical = w / available < 0.97)
+    const angle = this.rotate + (vertical ? Math.PI * 0.5 : 0)
+    const p = (this.pitch * Math.PI) / 180,
+      sp = Math.sin(p),
+      cp = Math.cos(p)
+    const scale =
+      this.zoom *
+      (vertical
+        ? Math.min(w / 546, available / (1110 * sp + 116 * cp))
+        : Math.min(w / 1130, available / (475 * sp + 133 * cp)))
+    const cx = w / 2,
+      cy = (h + this.top - this.bottom) / 2 + scale * cp * 47
+    this.cam = { cx, cy, scale, c: Math.cos(angle), s: Math.sin(angle), sp, cp }
+    this.pads = this.map.pads.map(([x, y]) => this.xy(x, y))
+    this.updatePads?.()
+  }
+  xy(x, y, z = 0) {
+    const { cx, cy, scale, c, s, sp, cp } = this.cam
+    x -= this.x
+    y -= this.y
+    return [cx + (x * c - y * s) * scale, cy + ((x * s + y * c) * sp - z * cp) * scale]
+  }
+  shift(dx, dy) {
+    const { c, s, sp, scale } = this.cam
+    this.x = clamp(this.x - (dx * c + (dy / sp) * s) / scale, -560, 560)
+    this.y = clamp(this.y - ((dy / sp) * c - dx * s) / scale, -320, 320)
+    this.camera()
+  }
+  magnify(r, x = this.cam.cx, y = this.cam.cy) {
+    const old = this.zoom
+    this.zoom = clamp(old * r, 0.82, 3.5)
+    const delta = 1 - this.zoom / old
+    this.camera()
+    this.shift((x - this.cam.cx) * delta, (y - this.cam.cy) * delta)
+  }
+  controls(field, refresh) {
+    const points = new Map()
+    const orbit = document.getElementById('orbit')
+    const stop = () => {
+      this.orbiting = false
+      orbit.setAttribute('aria-pressed', 'false')
+    }
+    orbit.onclick = () => {
+      if (this.orbiting) return document.getElementById('home').click()
+      this.orbiting = true
+      this.orbitStart = null
+      this.x = this.y = 0
+      orbit.setAttribute('aria-pressed', 'true')
+    }
+    let moved = false,
+      start
+    const distance = () => {
+      const [a, b] = [...points.values()]
+      return Math.hypot(a.x - b.x, a.y - b.y)
+    }
+    field.addEventListener(
+      'wheel',
+      (e) => {
+        stop()
+        e.preventDefault()
+        this.magnify(Math.exp(-0.0014 * e.deltaY), e.clientX, e.clientY)
+      },
+      { passive: false },
+    )
+    field.oncontextmenu = (e) => e.preventDefault()
+    field.onpointerdown = (e) => {
+      stop()
+      if (!points.size) {
+        moved = false
+        start = e
+      }
+      points.set(e.pointerId, e)
+    }
+    window.addEventListener('pointermove', (e) => {
+      const prev = points.get(e.pointerId)
+      if (!prev) return
+      const before = points.size === 2 ? distance() : 0
+      points.set(e.pointerId, e)
+      if (!moved && points.size === 1 && Math.hypot(e.x - start.x, e.y - start.y) < 5) return
+      moved = true
+      if (points.size === 2 && before > 0) {
+        const [a, b] = [...points.values()]
+        this.magnify(distance() / before, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+      } else if (e.buttons === 2 || e.shiftKey) {
+        this.rotate += (e.x - prev.x) * 0.006
+        this.pitch = clamp(this.pitch + 0.21 * (e.y - prev.y), 24, 76)
+        this.camera()
+      } else this.shift(e.x - prev.x, e.y - prev.y)
+    })
+    for (const event of ['pointerup', 'pointercancel'])
+      window.addEventListener(event, (e) => points.delete(e.pointerId))
+    field.addEventListener(
+      'click',
+      (e) => {
+        if (moved && e.detail) {
+          e.stopImmediatePropagation()
+          moved = false
+        }
+      },
+      true,
+    )
+    document.getElementById('home').onclick = () => {
+      stop()
+      this.zoom = 1
+      this.pitch = 51
+      this.rotate = this.x = this.y = 0
+      this.camera()
+    }
+    document.getElementById('near').onclick = () => {
+      stop()
+      this.magnify(1.28)
+    }
+    document.getElementById('far').onclick = () => {
+      stop()
+      this.magnify(1 / 1.28)
+    }
+    this.updatePads = refresh
+  }
+  hit(x, y) {
+    let best = -1,
+      min = Math.max(24, 39 * this.cam.scale)
+    this.pads.forEach(([a, b], i) => {
+      const dy = this.current?.buildings[i] ? this.cam.cp * 80 * this.cam.scale : 0
+      const d = Math.hypot(x - a, Math.max(0, b - dy - y, y - b))
+      if (d < min) {
+        best = i
+        min = d
+      }
+    })
+    return best
+  }
+  sync(state, now, interval) {
+    this.prior.clear()
+    if (this.current && state.frame >= this.current.frame) {
+      for (const p of this.current.mobs) this.prior.set(p[0], p)
+    } else {
+      this.effects = []
+      this.direction.clear()
+      this.attack = []
+    }
+    const active = new Set()
+    for (const [id, , x, y] of state.mobs) {
+      const p = this.prior.get(id)
+      active.add(id)
+      if (!p || x !== p[2] || y !== p[3])
+        this.direction.set(id, p ? Math.atan2(y - p[3], x - p[2]) : Math.atan2(-y, -x))
+    }
+    for (const id of this.direction.keys()) if (!active.has(id)) this.direction.delete(id)
+    this.current = state
+    this.changed = now
+    this.interval = interval
+    for (const e of state.events) {
+      if (e[0] === 'shot' && e[6] === 45) {
+        const slot = this.map.pads.findIndex((p) => p[0] === e[2] && p[1] === e[3])
+        this.attack[slot] = { at: now, angle: Math.atan2(e[5] - e[3], e[4] - e[2]) }
+      }
+      this.effects.push({ e, at: now })
+    }
+    if (this.effects.length > 512) this.effects.splice(0, this.effects.length - 512)
+  }
+  draw(now, focus, choice, hover) {
+    if (this.orbiting) {
+      this.orbitStart ??= now
+      const dt = (now - this.orbitStart) * 0.001
+      this.zoom = 2.4 + 0.24 * Math.sin(dt * 0.19)
+      this.pitch = 32 + 4 * Math.cos(dt * 0.25)
+      this.rotate = dt * 0.14 - 0.26
+      this.camera()
+    }
+    const { current: s, map, cam, gpu } = this
+    const { drawMesh: mesh, sprite: fx } = gpu
+    const { cx, cy, c, s: sn, scale, sp, cp } = cam
+    const time = now * 0.001
+    const selection = focus >= 0 ? focus : hover
+    const b = s.buildings[selection]
+    const type = b?.[0] ?? choice
+    const range = type >= 0 && selection >= 0 ? stats(type, b?.[1] ?? 1).range : -1
+    const [sx, sy] = map.pads[selection] || [0, 0]
+    const params = new Float32Array([
+      (2 * scale) / innerWidth,
+      (2 * scale) / innerHeight,
+      (2 * cx) / innerWidth - 1,
+      1 - (2 * cy) / innerHeight,
+      c,
+      sn,
+      sp,
+      cp,
+      this.x,
+      this.y,
+      time,
+      scale,
+      sx,
+      sy,
+      range,
+      0,
+    ])
+    const glint = (x, y, z, k, col, amount = 1) => fx(1, x, y, z, k, k, col, amount)
+    const star = (x, y, z, k, col, a) => fx(2, x, y, z, k, k, col, a)
+    const decal = (id, x, y, z, k, col = pure, angle = 0, a = 1) =>
+      fx(0, x, y, z, k, k, col, a, angle, id)
+    for (const o of gpu.land) {
+      const [x, y] = this.xy(o.x, o.y, o.s * 62)
+      const pad = Math.max(18, o.s * 300) * scale
+      if (x < -pad || x > innerWidth + pad || y < -pad || y > innerHeight + pad) continue
+      mesh(o.name, o.x, o.y, o.h, o.angle, o.s, o.tint, o.tag)
+    }
+    for (const side of [-1, 1]) {
+      mesh('bridge', 0, side * 333, -13, 0, 0.251, [0.13, 0.69, 1], 1)
+      mesh('banner', side * 73, -49, 1, Math.PI * 0.5, 0.69, cyan, 1)
+      mesh('lamp', side * 80, -288, 0, 0, 0.34, amber, 1)
+      glint(side * 80, -288, 69, 78, amber, 0.36)
+      mesh('lion', side * 548, 0, 0, side > 0 ? 2.81 : 0.33, 0.38, [0.64, 0.9, 1.1], 1)
+      for (const dir of [-1, 1]) {
+        mesh('crystal', side * 522, dir * 35, 2, 0.85, 0.108, cyan, 6)
+        for (const [x, y] of [
+          [side * 172, dir * 229],
+          [side * 475, dir * 88],
+        ]) {
+          mesh('brazier', x, y, 1, 0.1, 0.5, amber, 1)
+          const a = 1 + 0.14 * Math.sin(time * 9 + x) + 0.13 * Math.cos(time * 6 + y)
+          glint(x, y, 27, 86, amber, a * 0.36)
+          fx(1, x, y, 30, 28, 56, fire, 1.46 * a)
+          star(x, y, 24, 19, amber, 1.48 * a)
+          for (let j = 0; j < 7; j++) {
+            const f = (time * 0.83 + j / 7) % 1
+            glint(
+              x + Math.sin(j * 9 + time * 3) * 7,
+              y + Math.cos(j) * 5,
+              23 + 21 * f,
+              10,
+              amber,
+              1.5 - f,
+            )
+          }
+        }
+      }
+    }
+    for (const lane of map.lanes) {
+      const { x, y } = lane.nodes[0]
+      decal(4, x, y, 1, 165)
+      mesh('gate', x, y, 0, this.vertical ? 0 : Math.PI * 0.5, 0.252, fire, 4)
+      fx(5, x + (this.vertical ? 18 : 0), y + (this.vertical ? 0 : 18), 33, 77, 81, fire, 0.62)
+      glint(x, y + 13, 57, 120, fire, 0.2)
+      for (let i = 0; i < 16; i++) {
+        const q = (time * 0.45 + i * 0.287) % 1
+        star(
+          x + Math.cos(i * 6.54 + time) * 41,
+          y + 35 * Math.sin(i),
+          7 + 90 * q,
+          6 + 9 * q,
+          amber,
+          1 - q,
+        )
+      }
+    }
+    decal(4, 0, 0, 1, 199)
+    mesh('plinth', 0, 0, 0, 0, 1.98, pure, 8)
+    decal(3, 0, 0, 20, 142, [0.24, 0.32, 0.44])
+    decal(2, 0, 0, 20.6, 155, cyan, time * 0.18, 0.36)
+    mesh('keep', 0, 0, 18, this.vertical ? 0 : Math.PI * 0.5, 0.51, [0.06, 0.61, 1.52], 3)
+    for (const dir of [-1, 1]) {
+      mesh('crystal', dir * 48, 7, 19, dir * 1.2, 0.132, cyan, 6)
+      glint(dir * 48, 8, 27, 52, cyan, 0.36)
+    }
+    const h = 166 + Math.sin(time * 2) * 3
+    glint(0, 0, h, 98, cyan, 0.54)
+    star(0, 0, h + 4, 34, white, 0.67)
+    for (let i = 0; i < 24; i++) {
+      const theta = i * 3.854 + time * 0.45
+      const z = (i * 17 + time * 19) % 153
+      const r = 57 - z * 0.26
+      star(Math.sin(theta) * r, Math.cos(theta) * r, z, 8, cyan, 0.93)
+    }
+    for (let i = 0; i < map.pads.length; i++) {
+      const [x, y] = map.pads[i],
+        tower = s.buildings[i]
+      const hot = selection === i
+      decal(4, x, y, 0.5, 107)
+      const platform = tower ? 1.08 : hot ? 0.97 : 0.84
+      mesh('plinth', x, y, 0, 0, platform, pure, 8)
+      if (!tower) {
+        decal(0, x, y, 10 * platform + 0.12, hot ? 69 : 60, hot ? [1.9, 1.5, 0.93] : [0.65, 0.65, 0.71])
+        glint(x, y, 11, 50, amber, hot ? 0.3 : 0.044)
+        if (choice >= 0 || hot) decal(2, x, y, 11, 93, amber, time * 0.51)
+        if (!hot || choice < 0) continue
+      }
+      const [which, lvl] = tower || [choice, 1],
+        color = hues[which]
+      decal(1, x, y, 11, 79, [0.12, 0.16, 0.22])
+      decal(2, x, y, 11.5, 82, color, time * 0.19, 0.39)
+      glint(x, y, 15, 58, color, 0.103)
+      const a = this.attack[i],
+        dt = now - a?.at
+      const aim = a?.angle ?? (this.vertical ? (y > 0 ? -0.48 : 0.48) : x > 0 ? 1.12 : 2.02)
+      const firing = dt >= 0 && dt < 460
+      const key = units[which]
+      const clip = gpu.models[key].clips
+      const progress = firing ? (dt / 460) * clip.attack.duration : now + i * 137
+      mesh(
+        key,
+        x,
+        y,
+        11.4,
+        aim,
+        [0.77, 0.92, 0.83, 0.91][which] * (0.96 + 0.076 * lvl),
+        color,
+        0,
+        firing ? 'attack' : 'stand',
+        progress,
+      )
+      if (lvl > 1)
+        for (let n = 0; n < lvl; n++) star(x + (n - (lvl - 1) / 2) * 11, y, 98, 17, amber, 1.4)
+    }
+    const mix = clamp((now - this.changed) / this.interval, 0, 1)
+    for (const [id, kind, tx, ty, hp, status] of s.mobs) {
+      const prev = this.prior.get(id)
+      const x = prev ? prev[2] + (tx - prev[2]) * mix : tx,
+        y = prev ? prev[3] + (ty - prev[3]) * mix : ty
+      const size = [0.44, 0.265, 0.51, 0.36][kind]
+      const angle = this.direction.get(id) || 0
+      const z = kind === 3 ? 92 : kind === 1 ? 33 : 47
+      decal(4, x, y, 0.8, z * 1.57)
+      mesh(
+        foes[kind],
+        x,
+        y,
+        0,
+        angle,
+        size,
+        fire,
+        5,
+        'walk',
+        status === 2 ? 100 : now + id * 72,
+        status === 2 ? 0.9 : status === 1 ? 0.36 : 0,
+      )
+      if (status === 2) {
+        mesh('crystal', x, y, 0, angle, z * 0.0037, cyan, 6)
+        glint(x, y, z * 0.47, z * 1.42, cyan, 0.33)
+      }
+      if (hp < 100 || kind === 3) fx(6, x, y, z + 4, z * 0.82, 4, [0.28, 1, 0.18], 1, 0, hp * 0.01)
+    }
+
+    const streak = (x, y, z, a, b, h, w, color, alpha) => {
+      const [x0, y0] = this.xy(x, y, z),
+        [x1, y1] = this.xy(a, b, h)
+      fx(
+        4,
+        (x + a) * 0.5,
+        (y + b) * 0.5,
+        (z + h) * 0.5,
+        (Math.hypot(x1 - x0, y1 - y0) * 1.4) / scale,
+        w,
+        color,
+        alpha,
+        Math.atan2(y1 - y0, x1 - x0),
+      )
+    }
+    let n = 0
+    for (const item of this.effects) {
+      const { e, at } = item
+      const age = now - at
+      if (age > (e[0] === 'spell' ? 1180 : 560)) continue
+      this.effects[n++] = item
+      const fade = Math.max(0, 1 - age / 560)
+      if (e[0] === 'shot') {
+        const [, which, x, y, a, b, origin] = e,
+          col = hues[which],
+          h = origin === 45 ? 66 : origin
+        const p = clamp(age / 208, 0, 1)
+        const u = x + (a - x) * p,
+          v = y + (b - y) * p
+        const high = h + (18 - h) * p + (which === 1 ? 44 : 6) * Math.sin(p * Math.PI)
+        const angle = Math.atan2(b - y, a - x)
+        if (which === 2) {
+          let l = x,
+            r = y,
+            k = h
+          for (let i = 1; i <= 7; i++) {
+            const j = i === 7 ? 0 : Math.sin(i * 17 + Math.floor(age / 42)) * 12
+            const xx = x + ((a - x) * i) / 7 + j,
+              yy = y + ((b - y) * i) / 7 + j
+            const z = h + ((18 - h) * i) / 7 + j * 0.5
+            streak(l, r, k, xx, yy, z, 13, purple, fade * 2)
+            streak(l, r, k, xx, yy, z, 3, white, fade)
+            l = xx
+            r = yy
+            k = z
+          }
+        } else if (p < 1) {
+          if (which !== 3)
+            mesh(
+              which === 1 ? 'bomb' : 'ice',
+              u,
+              v,
+              high,
+              angle,
+              which === 1 ? 0.34 : 0.21,
+              col,
+              6,
+              'birth',
+              age,
+            )
+          glint(u, v, high, 56, col, 1)
+          streak(u, v, high, u - 49 * Math.cos(angle), v - 49 * Math.sin(angle), high + 3, 11, col, 1.3)
+        }
+        if (p === 1) {
+          glint(a, b, 24, which === 1 ? 143 : 73, col, fade * 1.21)
+          star(a, b, 18, 54, white, fade)
+          for (let j = 0; j < 7; j++) {
+            const step = (age - 208) * 0.09
+            star(a + Math.cos(j * 2) * step, b + Math.sin(j * 2) * step, 18 + step, 10, col, fade)
+          }
+        }
+      } else if (e[0] === 'spell') {
+        const ratio = age / 1180
+        decal(2, 0, 0, 5, 1400 * ratio, cyan, ratio, 1 - ratio)
+        for (const lane of map.lanes) {
+          const q = lane.nodes[Math.floor(ratio * (lane.nodes.length - 1))]
+          mesh('nova', q.x, q.y, 4, 0, 0.75, cyan, 6, 'birth', age)
+          glint(q.x, q.y, 24, 239, cyan, 1 - ratio)
+        }
+      } else if (e[0] === 'build') {
+        const [x, y] = map.pads[e[1]]
+        fx(1, x, y, 38, 120, 240, cyan, fade)
+        decal(2, x, y, 4, 90 + (1 - fade) * 70, white, -fade, fade)
+      } else if (e[0] === 'kill') glint(e[1], e[2], 21 + age * 0.06, 52, amber, fade)
+      else if (e[0] === 'leak') glint(0, 0, 70, 129, fire, fade * 0.38)
+    }
+    this.effects.length = n
+    for (const [x, y, z, j] of this.lights) {
+      const a = 0.5 + 0.47 * Math.sin(time * 1.56 + j)
+      const l = x + Math.cos(j + time * 0.41) * 20,
+        r = y + Math.sin(j + time * 0.56) * 14
+      star(l, r, z, 7, amber, a)
+      glint(l, r, z, 15, amber, a * 0.35)
+    }
+    gpu.flush(params)
+  }
+}

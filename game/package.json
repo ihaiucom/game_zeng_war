@@ -1,0 +1,20 @@
+{
+  "name": "frostwatch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "assets": "node tools/pack.mjs",
+    "start": "node server.mjs",
+    "lan": "node server.mjs --lan",
+    "test": "node --test",
+    "bench": "node tools/bench.mjs"
+  },
+  "dependencies": {
+    "gl-matrix": "^3.4.4",
+    "ws": "^8.18.0"
+  }
+}

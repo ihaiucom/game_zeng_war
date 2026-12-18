@@ -1,0 +1,76 @@
+# 霜环守望
+
+四路协防塔防游戏。包含翡翠谷地图、12 波敌人、4 类塔、主动霜爆、单人存档和 1 至 4 人协作。默认启用 WebGPU 实时 3D。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
+
+## 在电脑上玩
+
+当前机器已经生成资源包。打开 [游戏](http://127.0.0.1:4180/)，首次点击或按键后播放音乐。在其他机器重建时，使用 Node.js 22.12 或更高版本，并准备与 [War Atlas](../war3-resource-library/README.md) 相同的本地资源。在仓库根目录打开 PowerShell，执行下列命令。
+
+```powershell
+Set-Location .\war3-resource-library
+npm ci
+# 已有 library/models.json 和 library/textures.json 可跳过下一行
+npm run convert
+Set-Location ..\game
+npm ci
+npm run assets
+npm start
+```
+
+打开 [本机游戏](http://127.0.0.1:4180/)。依赖已安装时可以直接在 game 下执行 `npm start`。默认仅监听本机。若 4180 正在使用，可以设置 `$env:PORT = '4181'` 后再启动。
+
+在设置中查看当前后端，正常显示「WebGPU · 3D」。如果缺少 game/assets、设备没有 WebGPU 或图形初始化失败，页面会切换到兼容的 2D 视图。缺少本机资源包时也没有对应的音乐和音效。请参阅[渲染与资源管线](../game-design/rendering.md)。
+
+先在左右两翼各建一座输出塔，再点「开始战斗」。四个入口的怪物会向中央晶塔前进。点击塔可以查看射程、升级或出售。准备阶段不消耗技能冷却。每 4 波有领主，共 12 波。
+
+| 功能 | 鼠标或触屏 | 桌面快捷键 |
+| --- | --- | --- |
+| 建造 | 点卡片和金色加号，先后顺序不限 | 1 至 4 选塔，Esc 取消 |
+| 开波 | 右下方金色按钮 | 空格 |
+| 霜爆 | 蓝色雪花，全场扣血和冻结 | Q |
+| 暂停 | 右上角暂停键，单人可用 | P |
+| 倍速 | 单人点 1× 或 2× 切换 | — |
+| 玩法与性能 | 右上角齿轮 | — |
+| 移动与缩放镜头 | 拖动平移，滚轮、双指或右侧加减号缩放，准星复位 | 按住右键或 Shift 拖动改变朝向与俯角 |
+| 环绕镜头 | 右侧摄像机按钮，再按恢复全景 | C |
+| 声音 | 设置里分别调整音乐与环境、战斗音效 | M 静音或恢复 |
+
+## 手机和局域网组队
+
+在同一可信网络下运行。已有本机服务时可另开端口，两个设备要访问同一台服务。下例从 game 目录启动。
+
+```powershell
+$env:PORT = '4181'
+npm run lan
+```
+
+命令会列出可用 IPv4 地址。选择电脑 Wi-Fi 或以太网的局域网地址，在电脑和手机打开同一个网址。手机上的 127.0.0.1 指向手机自身。绑定地址由 HOST 决定，局域网命令默认监听全部 IPv4 接口。
+
+- 点右上角「组队」创建房间，其他人输入 6 位房间码或打开邀请链接后点「加入」。要跨设备分享链接，请从可以被队友访问的地址进入游戏。
+- **手机测试 WebGPU 时请用设备信任的 HTTPS 地址**。可在运行命令前设置 TLS_CERT 与 TLS_KEY，分别指向匹配访问主机名的 PEM 证书链及私钥。也可以由 HTTPS 反向代理同时转发页面和 /team 的 WebSocket 升级请求。避免将证书私钥放入项目。局域网 HTTP、设备不支持 WebGPU 或初始化失败时可能进入 Canvas 2D 兼容模式，请在设置里核对实际后端。
+- 单人指令和战斗状态周期性写入当前浏览器的 localStorage。切换至组队或压测会保留单人进度。不同域名和端口的浏览器存储相互独立。
+- 组队由服务器计算。所有在线队员共用金币、耐久、建筑和法术，任何队员均可开波。只要有人在线就继续推进。断线后自动重试，刷新原标签页自动恢复。关掉标签页后，在同一浏览器、同一站点的「组队」中可以选择「恢复上次的房间」。该入口只保留最近一次的席位，恢复会接管该席位的连接。
+- 断线席位保留 10 分钟。全员离线后暂停。主动退出立即释放席位。服务重启会清空内存房间。此版本未部署公网服务、账号系统或跨服务器持久化。
+
+## 性能与回归
+
+- 「设置与玩法」中打开「性能数据」查看后端、帧率、P95 帧间隔、怪物数和渲染倍率。待机时主动降帧。选择「180 怪同屏压测」可持续补怪并统计平均帧率。右下角可随时退出压测。
+- `npm test` 使用 Node 测试战斗、存档、替换地图和真实 WebSocket 会话。
+- `npm run bench` 只测战斗逻辑加快照生成，记录见[性能验收](../game-design/performance.md)。
+
+## 代码入口
+
+| 文件 | 责任 |
+| --- | --- |
+| [core/world.js](src/core/world.js) | ECS 组件列、指令、攻击系统、固定步进、存档与快照 |
+| [core/rules.js](src/core/rules.js) | 塔与怪物的属性、费用、升级和冷却 |
+| [maps/valley.js](src/maps/valley.js) | 地图 ID、曲线路线、建造点、波次、胜负条件 |
+| [tools/pack.mjs](tools/pack.mjs) 和 [poses.mjs](tools/poses.mjs) | 读取本机 MDX、DDS、FLAC，采样骨骼动作并打包 |
+| [renderer.js](src/view/3d/renderer.js) 与 [shaders.js](src/view/3d/shaders.js) | 3D WebGPU 管线、蒙皮、材质、阴影与后处理 |
+| [world.js](src/view/3d/world.js) 和 [land.js](src/view/3d/land.js) | 3D 镜头、选中、插值、环境物件与技能 |
+| [audio.js](src/audio.js) | Web Audio 混音、立体声定位、快捷静音和音量记忆 |
+| [view/scene.js](src/view/scene.js) 与 [view/gpu.js](src/view/gpu.js) | 2D 兼容场景与精灵图集 |
+| [main.js](src/main.js) | 游戏模式、输入、帧循环、存档和界面 |
+| [net.js](src/net.js) 与 [server.mjs](server.mjs) | 房间、重连、快照广播、HTTP 和 HTTPS |
+
+进一步阅读[战斗核心](../game-design/battle.md)、[地图玩法](../game-design/map.md)与[参考记录](../game-references/README.md)。

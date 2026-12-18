@@ -1,0 +1,60 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { makeServer } from '../server.mjs'
+const asset = (name) => new URL('../assets/' + name, import.meta.url)
+const skip = !existsSync(asset('pack.json'))
+const read = (name) => readFileSync(asset(name))
+test('3D asset pack has valid triangles, bone indices, clip offsets and materials', { skip }, () => {
+  const pack = JSON.parse(read('pack.json'))
+  const array = (T, name) => new T(Uint8Array.from(read(name + '.bin')).buffer)
+  const idx = array(Uint32Array, 'indices'),
+    v = array(Float32Array, 'vertices'),
+    pose = array(Float32Array, 'poses')
+  assert.ok(v.every(Number.isFinite) && pose.every(Number.isFinite))
+  assert.equal(idx.length % 3, 0)
+  assert.equal(v.length % 21, 0)
+  assert.equal(pose.length % 16, 0)
+  for (const m of Object.values(pack.models)) {
+    assert.ok(m.index + m.length <= idx.length)
+    for (const clip of Object.values(m.clips)) {
+      assert.ok(clip.samples > 0 && clip.duration > 0)
+      assert.ok(m.offset + clip.offset + m.count * clip.samples <= pose.length / 16)
+    }
+    for (let i = m.index; i < m.index + m.length; i++) {
+      const base = idx[i] * 21
+      assert.ok(base + 20 < v.length)
+      for (let k = 0; k < 4; k++) assert.ok(v[base + 12 + k] < m.count)
+      assert.ok(v[base + 20] < pack.materials.length)
+    }
+  }
+  for (const key of ['bow', 'gun', 'mage', 'ranger'])
+    assert.ok(pack.models[key].clips.attack.samples > 1)
+  for (const key of ['skeleton', 'wolf', 'heavy', 'lord'])
+    assert.ok(pack.models[key].clips.walk.samples > 1)
+  for (const key of ['ice', 'nova', 'bomb']) assert.ok(pack.models[key].clips.birth)
+  for (const [i] of pack.materials.entries()) {
+    for (const kind of ['c', 'n'])
+      assert.equal(read(kind + i + '.webp').toString('ascii', 8, 12), 'WEBP')
+  }
+  for (const name of Object.keys(pack.sounds))
+    assert.equal(read(name + '.flac').toString('ascii', 0, 4), 'fLaC')
+})
+
+test('music streaming supports byte ranges, server only exposes game files', { skip }, async (t) => {
+  const server = makeServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const res = await fetch(base + '/assets/music.flac', { headers: { range: 'bytes=0-3' } })
+  assert.equal(res.status, 206)
+  assert.equal(await res.text(), 'fLaC')
+  assert.equal(
+    (await fetch(base + '/assets/music.flac', { headers: { range: 'bytes=999999999-' } })).status,
+    416,
+  )
+  assert.equal((await fetch(base + '/tools/pack.mjs')).status, 404)
+  assert.equal((await fetch(base + '/src/view/3d/shaders.js')).status, 200)
+})
