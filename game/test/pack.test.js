@@ -56,5 +56,18 @@ test('music streaming supports byte ranges, server only exposes game files', { s
     416,
   )
   assert.equal((await fetch(base + '/tools/pack.mjs')).status, 404)
-  assert.equal((await fetch(base + '/src/view/3d/shaders.js')).status, 200)
+})
+
+test('both 3D renderers and their shader modules are available over plain HTTP', async (t) => {
+  const server = makeServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'batches']) {
+    const res = await fetch(base + '/src/view/3d/' + name + '.js')
+    assert.equal(res.status, 200, name)
+    assert.match(res.headers.get('content-type'), /javascript/)
+    await res.body.cancel()
+  }
 })

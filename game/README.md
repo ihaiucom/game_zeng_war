@@ -19,7 +19,7 @@ npm start
 
 打开 [本机游戏](http://127.0.0.1:4180/)。依赖已安装时可以直接在 game 下执行 `npm start`。默认仅监听本机。若 4180 正在使用，可以设置 `$env:PORT = '4181'` 后再启动。
 
-在设置中查看当前后端，正常显示「WebGPU · 3D」。如果缺少 game/assets、设备没有 WebGPU 或图形初始化失败，页面会切换到兼容的 2D 视图。缺少本机资源包时也没有对应的音乐和音效。请参阅[渲染与资源管线](../game-design/rendering.md)。
+点右上角齿轮查看渲染方式。游戏优先使用「WebGPU · 3D」，浏览器无法启用 WebGPU 时自动尝试「WebGL 2 · 3D」。两者共用同一套模型、动画、特效和镜头。只有两种 3D 渲染方式都无法启动时才切换到 2D 兼容画面。缺少 game/assets 资源包也会导致 3D 画面和声音不可用。请参阅[渲染与资源管线](../game-design/rendering.md)。
 
 先在左右两翼各建一座输出塔，再点「开始战斗」。四个入口的怪物会向中央晶塔前进。点击塔可以查看射程、升级或出售。准备阶段不消耗技能冷却。每 4 波有领主，共 12 波。
 
@@ -47,7 +47,8 @@ npm run lan
 命令会列出可用 IPv4 地址。选择电脑 Wi-Fi 或以太网的局域网地址，在电脑和手机打开同一个网址。手机上的 127.0.0.1 指向手机自身。绑定地址由 HOST 决定，局域网命令默认监听全部 IPv4 接口。
 
 - 点右上角「组队」创建房间，其他人输入 6 位房间码或打开邀请链接后点「加入」。要跨设备分享链接，请从可以被队友访问的地址进入游戏。
-- **手机测试 WebGPU 时请用设备信任的 HTTPS 地址**。可在运行命令前设置 TLS_CERT 与 TLS_KEY，分别指向匹配访问主机名的 PEM 证书链及私钥。也可以由 HTTPS 反向代理同时转发页面和 /team 的 WebSocket 升级请求。避免将证书私钥放入项目。局域网 HTTP、设备不支持 WebGPU 或初始化失败时可能进入 Canvas 2D 兼容模式，请在设置里核对实际后端。
+- **普通局域网 HTTP 地址可直接玩 3D**。在支持 WebGL 2 的浏览器中打开，点「设置与玩法」可确认当前渲染方式。
+- **手机测试 WebGPU 时请用设备信任的 HTTPS 地址**。可在运行命令前设置 TLS_CERT 与 TLS_KEY，分别指向匹配访问主机名的 PEM 证书链及私钥。也可以由 HTTPS 反向代理同时转发页面和 /team 的 WebSocket 升级请求。避免将证书私钥放入项目。
 - 单人指令和战斗状态周期性写入当前浏览器的 localStorage。切换至组队或压测会保留单人进度。不同域名和端口的浏览器存储相互独立。
 - 组队由服务器计算。所有在线队员共用金币、耐久、建筑和法术，任何队员均可开波。只要有人在线就继续推进。断线后自动重试，刷新原标签页自动恢复。关掉标签页后，在同一浏览器、同一站点的「组队」中可以选择「恢复上次的房间」。该入口只保留最近一次的席位，恢复会接管该席位的连接。
 - 断线席位保留 10 分钟。全员离线后暂停。主动退出立即释放席位。服务重启会清空内存房间。此版本未部署公网服务、账号系统或跨服务器持久化。
@@ -67,6 +68,8 @@ npm run lan
 | [maps/valley.js](src/maps/valley.js) | 地图 ID、曲线路线、建造点、波次、胜负条件 |
 | [tools/pack.mjs](tools/pack.mjs) 和 [poses.mjs](tools/poses.mjs) | 读取本机 MDX、DDS、FLAC，采样骨骼动作并打包 |
 | [renderer.js](src/view/3d/renderer.js) 与 [shaders.js](src/view/3d/shaders.js) | 3D WebGPU 管线、蒙皮、材质、阴影与后处理 |
+| [webgl.js](src/view/3d/webgl.js) 与 [glsl.js](src/view/3d/glsl.js) | 局域网 HTTP 等环境的 WebGL 2 渲染管线和着色器 |
+| [batches.js](src/view/3d/batches.js) | 两种 3D 渲染方式共用的动作采样、模型分组与特效实例 |
 | [world.js](src/view/3d/world.js) 和 [land.js](src/view/3d/land.js) | 3D 镜头、选中、插值、环境物件与技能 |
 | [audio.js](src/audio.js) | Web Audio 混音、立体声定位、快捷静音和音量记忆 |
 | [view/scene.js](src/view/scene.js) 与 [view/gpu.js](src/view/gpu.js) | 2D 兼容场景与精灵图集 |

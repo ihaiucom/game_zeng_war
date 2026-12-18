@@ -5,19 +5,39 @@ import { makeAtlas } from './view/sprites.js'
 import { batch } from './view/gpu.js'
 import { Scene } from './view/scene.js'
 import { Team } from './net.js'
-import { renderer } from './view/3d/renderer.js'
 import { World3D } from './view/3d/world.js'
 import { Sound } from './audio.js'
 
 const $ = (id) => document.getElementById(id)
 let gpu, scene, atlas
-try {
-  gpu = await renderer(map, $('actors'))
+// An HTTP LAN page may not expose WebGPU. Try the same scene on WebGL 2
+// before falling back to sprites. A canvas cannot switch context types.
+async function initialize3D(create) {
+  const canvas = $('actors').cloneNode()
+  try {
+    const backend = await create(map, canvas)
+    $('actors').replaceWith(canvas)
+    return backend
+  } catch (error) {
+    console.warn('3D backend unavailable', error.message)
+    return null
+  }
+}
+if (navigator.gpu)
+  gpu = await initialize3D(async (map, canvas) => {
+    const { renderer } = await import('./view/3d/renderer.js')
+    return renderer(map, canvas)
+  })
+if (!gpu)
+  gpu = await initialize3D(async (map, canvas) => {
+    const { glRenderer } = await import('./view/3d/webgl.js')
+    return glRenderer(map, canvas)
+  })
+if (gpu) {
   scene = new World3D(map, gpu)
   atlas = { icon: (name) => '/assets/icon' + name.slice(-1) + '.webp?pack=3' }
   document.body.classList.add('world')
-} catch (error) {
-  console.error('3D initialization failed', error.message)
+} else {
   $('camera').hidden = true
   atlas = makeAtlas()
   gpu = await batch($('actors'), atlas)
@@ -445,6 +465,10 @@ function show(which) {
         (mode === 'team' ? '组队战斗继续中' : '已暂停') +
         '</p>',
     )
+    if (!scene.controls)
+      add(
+        '<p>正在使用 2D 兼容画面。请检查浏览器是否支持 WebGL 2 或 WebGPU，以及服务器上的 3D 资源包是否完整。</p>',
+      )
     button('玩法与操作', () => show('rules'), 'primary')
     sound.settings(content)
     button(sound.options.enabled ? '静音' : '开启声音', () => {

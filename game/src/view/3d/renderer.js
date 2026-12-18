@@ -1,9 +1,9 @@
 import { shaders, effects, grading } from './shaders.js'
 import { landscape, runeTextures } from './land.js'
+import { maxObjects, maxFX, get, batches } from './batches.js'
+
 const hdr = 'rgba16float',
   depth = 'depth24plus'
-const maxObjects = 6000,
-  maxFX = 4096
 
 function layout(array) {
   let bytes = 0
@@ -13,11 +13,6 @@ function layout(array) {
     return { format: 'float32' + (count === 1 ? '' : 'x' + count), shaderLocation, offset }
   })
   return { arrayStride: bytes, attributes }
-}
-async function get(file, json = false) {
-  const response = await fetch('/assets/' + file + '?pack=3')
-  if (!response.ok) throw Error('Missing local pack: ' + file)
-  return json ? response.json() : response.arrayBuffer()
 }
 export async function renderer(map, canvas) {
   const adapter = await navigator.gpu?.requestAdapter()
@@ -227,10 +222,7 @@ export async function renderer(map, canvas) {
   const ctx = canvas.getContext('webgpu')
   ctx.configure({ device, format, alphaMode: 'opaque' })
   let colorTarget, bloom, zTarget, bloomGroup, finalGroup
-  const meshList = new Float32Array(maxObjects * 16),
-    fxList = new Float32Array(maxFX * 12)
-  const lists = Object.fromEntries(Object.keys(pack.models).map((k) => [k, []]))
-  let n = 0
+  const { drawMesh, sprite, drain, meshList, fxList } = batches(pack)
   function resize(width, height, dpr) {
     const w = Math.round(width * dpr),
       h = Math.round(height * dpr)
@@ -249,63 +241,9 @@ export async function renderer(map, canvas) {
     })
     finalGroup = group(grade, 0, [colorTarget.createView(), bloom.createView(), clamp])
   }
-  function drawMesh(
-    key,
-    x,
-    y,
-    z,
-    angle,
-    scale,
-    color,
-    tag = 0,
-    clip = 'stand',
-    time = 0,
-    chill = 0,
-    height = 1,
-  ) {
-    const m = pack.models[key],
-      seq = m.clips[clip] || Object.values(m.clips)[0]
-    const frame = ((time % seq.duration) / seq.duration) * seq.samples
-    const a = Math.floor(frame)
-    const base = m.offset + seq.offset
-    lists[key].push(
-      x,
-      y,
-      z,
-      scale,
-      Math.cos(angle),
-      Math.sin(angle),
-      base + a * m.count,
-      base + ((a + 1) % seq.samples) * m.count,
-      color[0],
-      color[1],
-      color[2],
-      frame - a,
-      tag,
-      chill,
-      height,
-      0,
-    )
-  }
-  function sprite(type, x, y, z, w, h, color, alpha = 1, angle = 0, extra = 0) {
-    if (n >= maxFX || alpha <= 0) return
-    fxList.set([x, y, z, w, color[0], color[1], color[2], alpha, h, angle, type, extra], n++ * 12)
-  }
   function flush(params) {
+    const { draws, count, particles: n } = drain()
     queue.writeBuffer(uniform, 0, params)
-    let count = 0
-    const draws = []
-    for (const [key, arr] of Object.entries(lists)) {
-      if (!arr.length) continue
-      const m = pack.models[key]
-      const amount = arr.length / 16
-      if (count + amount <= maxObjects) {
-        meshList.set(arr, count * 16)
-        draws.push([m.length, amount, m.index, 0, count])
-        count += amount
-      }
-      arr.length = 0
-    }
     queue.writeBuffer(objects, 0, meshList, 0, count * 16)
     queue.writeBuffer(particles, 0, fxList, 0, n * 12)
     const encoder = device.createCommandEncoder()
@@ -354,7 +292,6 @@ export async function renderer(map, canvas) {
     drawScreen(encoder, bloom.createView(), extract, bloomGroup)
     drawScreen(encoder, ctx.getCurrentTexture().createView(), grade, finalGroup)
     queue.submit([encoder.finish()])
-    n = 0
   }
   device.lost.then(() => location.reload())
   return {
