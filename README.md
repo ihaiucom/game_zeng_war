@@ -2,7 +2,9 @@
 
 **[在线游玩](https://ihaiucom.github.io/game_zeng_war/)**　·　[游戏说明](game/README.md)　·　[发布记录](https://github.com/ihaiucom/game_zeng_war/actions/workflows/pages.yml)
 
-在翡翠谷布置四类守卫，守住通向晶塔的四条路。共 12 波敌人，每 4 波出现一名领主。支持鼠标、键盘和触屏，优先使用 WebGPU，也支持 WebGL 2。
+从翡翠谷出发，守住余烬峡口，最后挑战霜月回廊。每章 12 波，领主每 4 波来袭。搭配四类守卫和八个转职方向，选择战利品，接取悬赏，争取三星通关和精英战绩。
+
+手机默认使用经典低模，桌面使用高清资源。加载页显示下载量和启动进度，战役标题旁可查看实际的 3D 渲染方式。浏览器无法启动 WebGPU 时会尝试 WebGL 2，也可直接打开[轻量 3D 版](https://ihaiucom.github.io/game_zeng_war/?renderer=webgl)。
 
 GitHub Pages 提供单人游戏，进度保存在浏览器。要和朋友一起玩，在电脑安装 Node.js 22.12 或更高版本，在仓库根目录运行以下命令，再让同一局域网的设备打开终端列出的网址。
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import sharp from 'sharp'
 import {
   parseModel,
   read,
@@ -12,16 +12,55 @@ import {
   scan,
 } from '../../war3-resource-library/tools/assets.js'
 import { bake } from './poses.mjs'
-const sharp = createRequire(new URL('../../war3-resource-library/package.json', import.meta.url))(
-  'sharp',
-)
+import { classic } from './classic.mjs'
+import { makeBundle } from './bundle.mjs'
+const mobile = process.argv.includes('--mobile')
+const files = {}
 const dir = path.resolve(import.meta.dirname, '../assets')
 fs.mkdirSync(dir, { recursive: true })
 const list = (type) => JSON.parse(fs.readFileSync(path.join(out, type + '.json'))).map((m) => m.file)
 const models = list('models'),
   textures = new Set(list('textures'))
-const write = (name, b) => fs.writeFileSync(path.join(dir, name), b)
+function write(name, b) {
+  if (mobile) files[name] = Buffer.from(b)
+  else fs.writeFileSync(path.join(dir, name), b)
+}
 const manifest = { models: {}, materials: [], sounds: {}, icons: [] }
+// Reforged renamed several props. Use their classic counterparts in the mobile bundle.
+const classicPaths = {
+  grass: 'doodads/lordaeronsummer/plants/grasstuft/grasstuft0.mdx',
+  brazier: 'doodads/ruins/props/brazier/brazier0.mdx',
+  banner: 'doodads/lordaeronsummer/props/bannerhuman/bannerhuman0.mdx',
+  bridge: 'doodads/terrain/citybridgesmall0/citybridgesmall0.mdx',
+  lion: 'doodads/cityscape/props/knightstatuea/knightstatuea.mdx',
+}
+// Relative sizes keep footprints, projectile origins and attached light sources aligned
+// with the level designer's HD coordinates. Static meshes have different origins in SD.
+const classicScale = {
+  bow: 1.23,
+  gun: 1.13,
+  mage: 0.89,
+  ranger: 0.98,
+  skeleton: 0.94,
+  wolf: 0.87,
+  heavy: 0.94,
+  lord: 1.13,
+  keep: 1.06,
+  gate: 1.05,
+  rock: 0.64,
+  crystal: 0.7,
+  tree: 1.11,
+  pine: 1.27,
+  oak: 0.96,
+  grass: 1.18,
+  brazier: 0.61,
+  banner: 0.72,
+  bridge: 1.08,
+  bush: 0.73,
+  lily: 1,
+  lion: 0.61,
+  lamp: 1.23,
+}
 const selection = {
   bow: ['highelfarcher', 'tower', 0],
   gun: ['rifleman', 'tower', 0],
@@ -53,7 +92,7 @@ const selection = {
 function material(paths) {
   const file = paths[0]
   if (!textures.has(file)) throw Error('Missing diffuse ' + file)
-  let id = manifest.materials.findIndex((m) => m[0] === file)
+  let id = manifest.materials.findIndex((m) => m[0] === file && !!m[3] === !!paths[3])
   if (id < 0) {
     id = manifest.materials.length
     manifest.materials.push(paths)
@@ -81,11 +120,13 @@ const vertices = [],
 let offset = 0,
   base = 0
 for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
-  const file = models.find(
+  let file = models.find(
     (f) => f.startsWith(hd) && !f.includes('teen') && f.endsWith('/' + name + '.mdx'),
   )
+  const sd = mobile && motion !== 'fx'
+  if (sd) file = classicPaths[key] ?? file.slice(hd.length)
   const m = parseModel(read(file))
-  const { clips, count, data } = bake(m, motion)
+  const { clips, count, data } = sd ? classic(m, motion) : bake(m, motion)
   const index = indices.length
   const min = [Infinity, Infinity, Infinity],
     max = min.map((x) => -x)
@@ -97,10 +138,22 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
     )
       continue
     const layers = m.materials[g.materialId].layers
-    const paths = layers
-      .slice(0, 3)
-      .map((l) => hd + slash(m.textures[l.textureId].path).replace(/\.[^.]*$/, '.dds'))
-    const id = material(replacements[key] ? family('replaceabletextures/' + replacements[key]) : paths)
+    const teamLayer = sd && m.textures[layers[0].textureId].replaceableId === 1
+    const paths = sd
+      ? [
+          slash(m.textures[layers.at(-1).textureId].path).replace(/\.[^.]*$/, '.dds'),
+          null,
+          null,
+          teamLayer,
+        ]
+      : layers
+          .slice(0, 3)
+          .map((l) => hd + slash(m.textures[l.textureId].path).replace(/\.[^.]*$/, '.dds'))
+    if (sd && key === 'bridge') paths[0] = 'textures/city_cliffsquaretiles.dds'
+    if (sd && replacements[key]) paths[0] = 'replaceabletextures/' + replacements[key] + '.dds'
+    const id = material(
+      !sd && replacements[key] ? family('replaceabletextures/' + replacements[key]) : paths,
+    )
     const n = g.vertices.length / 3
     if (!g.skin.length) throw Error('Missing skin ' + key)
     for (let i = 0; i < n; i++) {
@@ -141,6 +194,9 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
   const size = min.map((x, i) => max[i] - x)
   manifest.models[key] = {
     file,
+    ...(sd
+      ? { scale: classicScale[key], lift: { lily: -7, heavy: 5, tree: -3, pine: -3, oak: -3 }[key] ?? 0 }
+      : {}),
     index,
     length: indices.length - index,
     offset,
@@ -227,16 +283,25 @@ write('indices.bin', Buffer.from(new Uint32Array(indices).buffer))
 write('poses.bin', Buffer.concat(poses))
 
 // Bake AO into the diffuse color, pack tangent normal XY, roughness and team mask together.
-const side = 512
+const side = mobile ? 256 : 512
 function channel(file) {
   if (!textures.has(file)) return null
   return decode(read(file)).resize(side, side, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
 }
-async function packTexture([color, normal, orm], id) {
+async function packTexture([color, normal, orm, teamLayer], id) {
   const [rgb, n, r] = await Promise.all([channel(color), channel(normal), channel(orm)])
   const detail = Buffer.alloc(rgb.length)
   const team = !!r && r.some((v, i) => i % 4 === 3 && v < 248)
   for (let i = 0; i < rgb.length; i += 4) {
+    if (teamLayer) {
+      const a = rgb[i + 3] / 255
+      for (let k = 0; k < 3; k++) rgb[i + k] = Math.round(rgb[i + k] * a + 188 * (1 - a))
+      rgb[i + 3] = 255
+      detail[i] = detail[i + 1] = 128
+      detail[i + 2] = Math.round(255 * (1 - a))
+      detail[i + 3] = 160
+      continue
+    }
     const shade = r?.[i] == null ? 1 : 0.48 + (0.52 * r[i]) / 255
     for (let c = 0; c < 3; c++) rgb[i + c] = Math.round(rgb[i + c] * shade)
     detail[i] = n?.[i] ?? 128
@@ -249,48 +314,59 @@ async function packTexture([color, normal, orm], id) {
   write('n' + id + '.webp', await sharp(detail, { raw }).webp({ quality: 87 }).toBuffer())
 }
 for (let i = 0; i < manifest.materials.length; i++) await packTexture(manifest.materials[i], i)
-for (const [i, name] of [
-  'highelvenarcher',
-  'rifleman',
-  'sorceress',
-  'assassin',
-  'frostbolt',
-].entries()) {
-  const file = hd + 'replaceabletextures/commandbuttons/btn' + name + '.dds'
-  manifest.icons.push(file)
-  write('icon' + i + '.webp', await decode(read(file)).resize(192, 192).webp({ quality: 94 }).toBuffer())
-}
-const flac = scan(root, /\.flac$/i)
-for (const [key, name] of Object.entries({
-  click: 'mouseclick1',
-  build: 'buildingplacement',
-  upgrade: 'questactivatewhat1',
-  start: 'thehornofcenarius',
-  ice: 'frostarrowlaunch1',
-  bomb: 'cannontowermissilelaunch1',
-  bolt: 'lightningbolt',
-  arrow: 'arrowattack1',
-  hit: 'frostarrowhit1',
-  spell: 'frostnovatarget1',
-  leak: 'buildingdeathsmallhuman',
-  music: 'human1',
-  water: 'waterstreamloop1',
-  win: 'questcompleted',
-  lose: 'hcancelbuilding',
-})) {
-  const file = flac.find((f) => !f.startsWith('_') && f.endsWith('/' + name + '.flac'))
-  if (!file) {
-    console.warn('No sound', key)
-    continue
+if (mobile) {
+  manifest.variant = 'classic'
+  write('pack.json', JSON.stringify(manifest))
+  const bundle = makeBundle(files, true)
+  fs.writeFileSync(path.join(dir, 'mobile.bin'), bundle)
+  console.log('Classic mobile 3D:', bundle.length, 'bytes')
+} else {
+  for (const [i, name] of [
+    'highelvenarcher',
+    'rifleman',
+    'sorceress',
+    'assassin',
+    'frostbolt',
+  ].entries()) {
+    const file = hd + 'replaceabletextures/commandbuttons/btn' + name + '.dds'
+    manifest.icons.push(file)
+    write(
+      'icon' + i + '.webp',
+      await decode(read(file)).resize(192, 192).webp({ quality: 94 }).toBuffer(),
+    )
   }
-  manifest.sounds[key] = file
-  write(key + '.flac', read(file))
+  const flac = scan(root, /\.flac$/i)
+  for (const [key, name] of Object.entries({
+    click: 'mouseclick1',
+    build: 'buildingplacement',
+    upgrade: 'questactivatewhat1',
+    start: 'thehornofcenarius',
+    ice: 'frostarrowlaunch1',
+    bomb: 'cannontowermissilelaunch1',
+    bolt: 'lightningbolt',
+    arrow: 'arrowattack1',
+    hit: 'frostarrowhit1',
+    spell: 'frostnovatarget1',
+    leak: 'buildingdeathsmallhuman',
+    music: 'human1',
+    water: 'waterstreamloop1',
+    win: 'questcompleted',
+    lose: 'hcancelbuilding',
+  })) {
+    const file = flac.find((f) => !f.startsWith('_') && f.endsWith('/' + name + '.flac'))
+    if (!file) {
+      console.warn('No sound', key)
+      continue
+    }
+    manifest.sounds[key] = file
+    write(key + '.flac', read(file))
+  }
+  write('pack.json', JSON.stringify(manifest))
+  console.log(
+    'Complete',
+    manifest.materials.length,
+    'materials',
+    Object.keys(manifest.sounds).length,
+    'sounds',
+  )
 }
-write('pack.json', JSON.stringify(manifest))
-console.log(
-  'Complete',
-  manifest.materials.length,
-  'materials',
-  Object.keys(manifest.sounds).length,
-  'sounds',
-)

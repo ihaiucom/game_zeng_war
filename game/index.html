@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#102839" />
-    <title>霜环守望 · 翡翠谷</title>
+    <title>霜环守望 · 远征战役</title>
     <link rel="icon" href="./icon.svg" />
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -101,6 +101,14 @@
           </button>
         </nav>
       </header>
+      <section id="orders" aria-label="战役指挥">
+        <button class="plate" id="campaign">
+          <svg viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg>战役
+        </button>
+        <button class="plate" id="intel" aria-label="查看战报与敌情"><span id="forecast"></span><span id="delta"></span><span id="progress"></span></button>
+        <button class="plate" id="bounty" aria-pressed="false" title="敌人更强，本波无人漏过可获得额外金币"></button>
+      </section>
+      <div id="objective" hidden></div>
       <output id="notice" hidden></output>
       <div id="metrics" hidden></div>
       <section id="inspect" class="plate" hidden></section>
@@ -108,6 +116,10 @@
         <div id="deck" class="plate"></div>
         <button id="spell" title="霜爆 · 全场冻结并造成 22% 最大生命伤害（Q）" aria-label="霜爆">
           <svg><use href="#snow" /></svg><span id="freeze">霜爆</span><kbd>Q</kbd>
+        </button>
+        <button id="meteor" title="星陨 · 点击落点，破盾并造成范围伤害（E）" aria-label="星陨" aria-pressed="false">
+          <svg viewBox="0 0 32 32"><path d="M4 17 16 4l-3 8L29 2l-9 15 7-3-9 12a9 9 0 1 1-14-9Z"/><circle cx="11" cy="21" r="5"/></svg>
+          <span id="energy">星陨</span><kbd>E</kbd>
         </button>
         <button class="primary" id="start">
           <svg><use href="#swords" /></svg><span id="startText">开始战斗</span>
@@ -123,7 +135,21 @@
       </div>
       <section id="content"></section>
     </dialog>
-    <div id="loading"><img src="icon.svg" alt="" />正在唤醒翡翠谷…</div>
-    <script type="module" src="./src/main.js"></script>
+    <div id="loading">
+      <div class="loader">
+        <div class="crest"><img src="./icon.svg" alt="" /></div>
+        <strong>霜环守望</strong>
+        <small>远 征 战 役</small>
+        <div><span id="loadLabel">连接战场…</span><b id="loadValue">0%</b></div>
+        <progress id="loadBar" max="100" value="0" aria-label="加载进度"></progress>
+        <span id="loadNote" role="status">正在准备游戏程序</span>
+        <div id="loadActions" hidden>
+          <button type="button" class="primary" id="again">重新加载</button>
+          <button type="button" class="plate" id="lightMode">使用 WebGL 2</button>
+          <button type="button" class="plate" id="use2d">使用 2D 兼容版</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./src/main.js" onerror="document.querySelector('#loadNote').textContent='程序下载失败，请刷新页面重试'"></script>
   </body>
 </html>

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { valley } from '../src/maps/valley.js'
+import { valley, missions } from '../src/maps/valley.js'
 import { createWorld, command, step, save, restore, stressWorld, snapshot } from '../src/core/world.js'
+import { starsFor } from '../src/core/tactics.js'
 import { CAP } from '../src/core/rules.js'
 import { route } from '../src/core/path.js'
 
@@ -37,20 +38,64 @@ test('a different map can supply a lane, a custom objective and five cooperating
   step(w)
   assert.equal(w.phase, 'won')
 })
-test('all twelve waves are winnable using only earned funds', () => {
-  const w = createWorld(valley)
-  const order = [6, 14, 2, 13, 5, 10, 1, 9, 4, 12, 0, 8, 3, 11, 7, 15]
-  for (const wave of valley.waves) {
-    for (const slot of order)
-      if (!w.buildings[slot]) command(w, { action: 'build', slot, type: [2, 1, 0, 3][slot % 4] })
-    for (const slot of order) command(w, { action: 'upgrade', slot })
-    assert.ok(w.gold >= 0)
-    assert.equal(command(w, { action: 'start' }), undefined)
-    for (let t = 0; t < 2000 && w.phase === 'battle'; t++) step(w)
+for (const map of missions)
+  for (const heroic of [false, true]) {
+    test(map.name + (heroic ? ' elite' : ' normal') + ' can be cleared using only earned funds', () => {
+      const w = createWorld(map, { heroic, seed: 73 })
+      const order = [6, 14, 2, 10, 5, 13, 1, 9, 4, 12, 0, 8, 3, 11, 7, 15]
+      function build(n) {
+        for (const slot of order.slice(0, n))
+          if (!w.buildings[slot]) command(w, { action: 'build', slot, type: [2, 1, 0, 3][slot % 4] })
+      }
+      function train() {
+        for (const slot of order) {
+          const b = w.buildings[slot]
+          if (b && b.level < 3)
+            command(w, {
+              action: 'upgrade',
+              slot,
+              branch: b.level === 2 ? (b.type === 1 ? 2 : 1) : undefined,
+            })
+        }
+      }
+      for (const [wave] of map.waves.entries()) {
+        if (w.draft.length) {
+          assert.equal(new Set(w.draft).size, 3)
+          const id =
+            ['shatter', 'hunt', 'fury', 'forge', 'gold', 'storm', 'eagle'].find((key) =>
+              w.draft.includes(key),
+            ) || w.draft[0]
+          assert.equal(command(w, { action: 'draft', id, wave }), undefined)
+        }
+        build(10)
+        train()
+        train()
+        if (w.buildings[order[9]]?.level === 3) {
+          build(16)
+          train()
+        }
+        if ([0, 4, 8].includes(wave))
+          assert.equal(command(w, { action: 'bounty', active: true, wave }), undefined)
+        assert.ok(w.gold >= 0)
+        assert.equal(command(w, { action: 'start' }), undefined)
+        for (let i = 0; i < 1600 && w.phase === 'battle'; i++) {
+          step(w)
+          if (w.time === 150) command(w, { action: 'spell' })
+          if (w.time >= 120 && w.time % 40 === 0 && w.energy === 100 && w.count) {
+            const j = w.units.id.findIndex(Boolean)
+            command(w, { action: 'meteor', x: w.units.x[j], y: w.units.y[j] })
+          }
+          w.events.length = 0
+        }
+      }
+      assert.equal(w.phase, 'won')
+      assert.equal(w.wave, 12)
+      assert.equal(w.contracts, 3)
+      assert.equal(new Set(w.relics).size, 6)
+      assert.ok(w.hp > 0)
+      if (!heroic) assert.equal(starsFor(w), 3)
+    })
   }
-  assert.equal(w.phase, 'won')
-  assert.equal(w.hp, 15)
-})
 test('build, upgrade, invalid commands and sell', () => {
   const w = createWorld(valley)
   command(w, { action: 'build', slot: 0, type: 0 })
@@ -92,6 +137,7 @@ test('unprotected lanes lose, funded defense can win every wave', () => {
     const w = createWorld(valley)
     w.buildings = w.buildings.map((_, i) => (strong ? { type: 1 + (i % 3), level: 3, cd: 0 } : null))
     for (let i = 0; i < 15000 && ['ready', 'battle'].includes(w.phase); i++) {
+      if (w.draft.length) command(w, { action: 'draft', wave: w.wave, id: w.draft[0] })
       if (w.phase === 'ready') command(w, { action: 'start' })
       step(w)
     }

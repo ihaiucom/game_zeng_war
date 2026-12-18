@@ -1,4 +1,4 @@
-import { stats } from '../../core/rules.js'
+import { power, novaRadius } from '../../core/tactics.js'
 import { random } from '../paint.js'
 
 const cyan = [0.08, 1.4, 2.65],
@@ -45,7 +45,8 @@ export class World3D {
     const available = Math.max(h * 0.6, h - this.top - this.bottom)
     const vertical = (this.vertical = w / available < 0.97)
     const angle = this.rotate + (vertical ? Math.PI * 0.5 : 0)
-    const p = (this.pitch * Math.PI) / 180,
+    // Look down a little more in portrait so the central spire clears the rear guard.
+    const p = (Math.min(78, this.pitch + (vertical && !this.orbiting ? 11 : 0)) * Math.PI) / 180,
       sp = Math.sin(p),
       cp = Math.cos(p)
     const scale =
@@ -219,7 +220,7 @@ export class World3D {
     const selection = focus >= 0 ? focus : hover
     const b = s.buildings[selection]
     const type = b?.[0] ?? choice
-    const range = type >= 0 && selection >= 0 ? stats(type, b?.[1] ?? 1).range : -1
+    const range = type >= 0 && selection >= 0 ? power(s, type, b?.[1] ?? 1, b?.[2]).range : -1
     const [sx, sy] = map.pads[selection] || [0, 0]
     const params = new Float32Array([
       (2 * scale) / innerWidth,
@@ -237,7 +238,7 @@ export class World3D {
       sx,
       sy,
       range,
-      0,
+      map.index || 0,
     ])
     const glint = (x, y, z, k, col, amount = 1) => fx(1, x, y, z, k, k, col, amount)
     const star = (x, y, z, k, col, a) => fx(2, x, y, z, k, k, col, a)
@@ -258,8 +259,8 @@ export class World3D {
       for (const dir of [-1, 1]) {
         mesh('crystal', side * 522, dir * 35, 2, 0.85, 0.108, cyan, 6)
         for (const [x, y] of [
-          [side * 172, dir * 229],
-          [side * 475, dir * 88],
+          [side * (map.index === 1 ? 66 : 172), dir * (map.index === 2 ? 247 : 229)],
+          [side * 475, dir * (map.index === 1 ? 45 : 88)],
         ]) {
           mesh('brazier', x, y, 1, 0.1, 0.5, amber, 1)
           const a = 1 + 0.14 * Math.sin(time * 9 + x) + 0.13 * Math.cos(time * 6 + y)
@@ -280,8 +281,18 @@ export class World3D {
         }
       }
     }
-    for (const lane of map.lanes) {
+    const wave = map.waves[Math.min(map.waves.length - 1, s.wave - (s.phase === 'ready' ? 0 : 1))]
+    for (const [index, lane] of map.lanes.entries()) {
       const { x, y } = lane.nodes[0]
+      if (s.phase === 'ready' && wave.lanes.includes(index)) {
+        const ink = wave.boss ? fire : amber
+        decal(5, x, y, 4, 156, ink, time * 0.48, 0.83)
+        for (let k = 0; k < 4; k++) {
+          const q = (time * 0.67 + k / 4) % 1,
+            p = lane.nodes[Math.floor(q * 17)]
+          star(p.x, p.y, 15, 20, ink, 1.5 - q)
+        }
+      }
       decal(4, x, y, 1, 165)
       mesh('gate', x, y, 0, this.vertical ? 0 : Math.PI * 0.5, 0.252, fire, 4)
       fx(5, x + (this.vertical ? 18 : 0), y + (this.vertical ? 0 : 18), 33, 77, 81, fire, 0.62)
@@ -302,13 +313,14 @@ export class World3D {
     mesh('plinth', 0, 0, 0, 0, 1.98, pure, 8)
     decal(3, 0, 0, 20, 142, [0.24, 0.32, 0.44])
     decal(2, 0, 0, 20.6, 155, cyan, time * 0.18, 0.36)
-    mesh('keep', 0, 0, 18, this.vertical ? 0 : Math.PI * 0.5, 0.51, [0.06, 0.61, 1.52], 3)
+    const keepScale = this.vertical ? 0.42 : 0.51
+    mesh('keep', 0, 0, 18, this.vertical ? 0 : Math.PI * 0.5, keepScale, [0.06, 0.61, 1.52], 3)
     for (const dir of [-1, 1]) {
       mesh('crystal', dir * 48, 7, 19, dir * 1.2, 0.132, cyan, 6)
       glint(dir * 48, 8, 27, 52, cyan, 0.36)
     }
-    const h = 166 + Math.sin(time * 2) * 3
-    glint(0, 0, h, 98, cyan, 0.54)
+    const h = 18 + 290 * keepScale + Math.sin(time * 2) * 3
+    glint(0, 0, h, this.vertical ? 73 : 98, cyan, 0.54)
     star(0, 0, h + 4, 34, white, 0.67)
     for (let i = 0; i < 24; i++) {
       const theta = i * 3.854 + time * 0.45
@@ -329,8 +341,14 @@ export class World3D {
         if (choice >= 0 || hot) decal(2, x, y, 11, 93, amber, time * 0.51)
         if (!hot || choice < 0) continue
       }
-      const [which, lvl] = tower || [choice, 1],
+      const [which, lvl, branch, , stun] = tower || [choice, 1],
         color = hues[which]
+      if (stun) {
+        fx(3, x, y, 95, 45, 15, amber, 1)
+        star(x, y, 96, 28, amber, 1)
+      }
+      if (branch)
+        decal(5, x, y, 12, 92, branch === 1 ? color : amber, time * (branch === 1 ? 0.4 : -0.4), 0.9)
       decal(1, x, y, 11, 79, [0.12, 0.16, 0.22])
       decal(2, x, y, 11.5, 82, color, time * 0.19, 0.39)
       glint(x, y, 15, 58, color, 0.103)
@@ -357,13 +375,16 @@ export class World3D {
         for (let n = 0; n < lvl; n++) star(x + (n - (lvl - 1) / 2) * 11, y, 98, 17, amber, 1.4)
     }
     const mix = clamp((now - this.changed) / this.interval, 0, 1)
-    for (const [id, kind, tx, ty, hp, status] of s.mobs) {
+    for (const [id, kind, tx, ty, hp, status, aura] of s.mobs) {
       const prev = this.prior.get(id)
       const x = prev ? prev[2] + (tx - prev[2]) * mix : tx,
         y = prev ? prev[3] + (ty - prev[3]) * mix : ty
       const size = [0.44, 0.265, 0.51, 0.36][kind]
       const angle = this.direction.get(id) || 0
       const z = kind === 3 ? 92 : kind === 1 ? 33 : 47
+      if (aura === 1) fx(3, x, y, z * 0.44, z * 1.42, z * 1.52, cyan, 0.98)
+      if (aura === 2) glint(x, y, 19, z * 1.9, fire, 1)
+      if (kind === 3) decal(5, x, y, 1, 123, fire, -time, 1)
       decal(4, x, y, 0.8, z * 1.57)
       mesh(
         foes[kind],
@@ -399,6 +420,11 @@ export class World3D {
         alpha,
         Math.atan2(y1 - y0, x1 - x0),
       )
+    }
+    if (this.aim) {
+      const [x, y] = this.aim
+      decal(5, x, y, 5, novaRadius(s) * 2, fire, time, 0.95)
+      glint(x, y, 30, 80, amber, 0.8)
     }
     let n = 0
     for (const item of this.effects) {
@@ -455,6 +481,30 @@ export class World3D {
             const step = (age - 208) * 0.09
             star(a + Math.cos(j * 2) * step, b + Math.sin(j * 2) * step, 18 + step, 10, col, fade)
           }
+        }
+      } else if (e[0] === 'meteor' || e[0] === 'pulse') {
+        const [, x, y] = e,
+          meteor = e[0] === 'meteor'
+        const r = meteor ? e[3] : 148,
+          col = e[3] === 'rally' ? leaf : fire
+        const p = 1 - fade
+        if (meteor && p < 0.33) {
+          const z = 380 * (1 - p * 3)
+          mesh('bomb', x, y, z, 0, 1.3, fire, 6, 'birth', age)
+          streak(x, y, z, x, y, z + 228, 48, amber, 1)
+        }
+        decal(5, x, y, 4, r * 2, col, p, fade)
+        glint(x, y, 25, r * 2.25, col, fade * 2)
+        for (let j = 0; j < 26; j++) {
+          const a = (2 * Math.PI * j) / 26
+          star(
+            x + Math.cos(a) * p * r,
+            y + Math.sin(a) * p * r,
+            20 + Math.sin(p * Math.PI) * (j % 5) * 13,
+            25,
+            col,
+            fade * 2,
+          )
         }
       } else if (e[0] === 'spell') {
         const ratio = age / 1180

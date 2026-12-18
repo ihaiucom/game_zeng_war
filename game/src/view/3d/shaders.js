@@ -208,6 +208,8 @@ fn noise(p:vec2f)->f32{
   let d1=nearLight(abs(p),vec3f(172,229,13),52.);
   let d2=nearLight(abs(p),vec3f(475,88,15),58.);
   rgb+=fire*(d1*d1+d2*d2)*.62;
+  if(u.selected.w==1.){rgb=mix(rgb.bgr*vec3f(.96,.60,.45),vec3f(.64,.082,.012)*(waves+.25),water)+vec3f(.055,.009,.003);}
+  if(u.selected.w==2.){rgb=mix(rgb*vec3f(.63,.89,1.32)+vec3f(.09,.15,.21)*shade*(1.-road),vec3f(.054,.29,.59)*waves,water);}
   let d=length(f-u.selected.xy);
   rgb+=vec3f(.1,.9,.82)*step(d,u.selected.z)*(.064+.67*smoothstep(u.selected.z-2.,u.selected.z,d));
   return vec4f(rgb,1.);

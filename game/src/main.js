@@ -1,6 +1,26 @@
-import { valley as map } from './maps/valley.js'
+import { loadAssets, compact, progress, recovery, chooseRenderer } from './view/3d/loading.js'
+import { missions } from './maps/valley.js'
+import {
+  power,
+  priorities,
+  bonds,
+  countTypes,
+  paths,
+  relics,
+  bountyReward,
+  supplies,
+} from './core/tactics.js'
+import {
+  campaign,
+  report as battleReport,
+  currentWave,
+  result,
+  record,
+  reward,
+  specialize,
+} from './campaign.js'
 import { createWorld, step, snapshot, command, save, restore, stressWorld } from './core/world.js'
-import { towers, stats, price, refund, HZ } from './core/rules.js'
+import { towers, price, refund, HZ } from './core/rules.js'
 import { makeAtlas } from './view/sprites.js'
 import { batch } from './view/gpu.js'
 import { Scene } from './view/scene.js'
@@ -9,30 +29,75 @@ import { World3D } from './view/3d/world.js'
 import { Sound } from './audio.js'
 
 const $ = (id) => document.getElementById(id)
-let gpu, scene, atlas
-// An HTTP LAN page may not expose WebGPU. Try the same scene on WebGL 2
-// before falling back to sprites. A canvas cannot switch context types.
-async function initialize3D(create) {
+let gpu,
+  scene,
+  atlas,
+  chapter = 0,
+  elite = false,
+  aiming = false
+const soloKey = 'frostwatch.solo.v1'
+const battle = (map, heroic = false) =>
+  createWorld(map, { heroic, seed: Math.floor(Math.random() * 2 ** 32) })
+let solo
+try {
+  const json = localStorage.getItem(soloKey)
+  if (json)
+    solo = restore(
+      missions.find((m) => m.id === JSON.parse(json).map),
+      json,
+    )
+} catch {
+  console.warn('Starting a new save')
+}
+solo ??= battle(missions[0])
+let map = solo.map
+const preferGL = new URLSearchParams(location.search).get('renderer') === 'webgl'
+const small = compact() || preferGL
+const touch = small
+const pixelRatio = () =>
+  Math.min(devicePixelRatio, small ? 1.35 : 2, (small ? 1800 : 2800) / Math.max(innerWidth, innerHeight))
+const failures = []
+let resources
+async function initialize3D(api) {
   const canvas = $('actors').cloneNode()
+  progress(
+    78,
+    '启动 ' + api + ' · 3D',
+    resources.pack.variant === 'classic'
+      ? '经典低模 · 256 px'
+      : small
+        ? '轻量材质 · 256 px'
+        : '高清材质 · 512 px',
+  )
   try {
-    const backend = await create(map, canvas)
+    const create =
+      api === 'WebGPU'
+        ? (await import('./view/3d/renderer.js')).renderer
+        : (await import('./view/3d/webgl.js')).glRenderer
+    const backend = await create(map, canvas, resources)
+    // Check framebuffer creation before committing to this canvas.
+    backend.resize(innerWidth, innerHeight, pixelRatio())
+    backend.name += ' · ' + (resources.pack.variant === 'classic' ? '经典低模' : small ? '轻量' : '高清')
     $('actors').replaceWith(canvas)
     return backend
   } catch (error) {
-    console.warn('3D backend unavailable', error.message)
+    console.warn(api + ' initialization failed', error.message)
+    failures.push(api + ' · ' + String(error.message ?? error).slice(0, 110))
     return null
   }
 }
-if (navigator.gpu)
-  gpu = await initialize3D(async (map, canvas) => {
-    const { renderer } = await import('./view/3d/renderer.js')
-    return renderer(map, canvas)
-  })
-if (!gpu)
-  gpu = await initialize3D(async (map, canvas) => {
-    const { glRenderer } = await import('./view/3d/webgl.js')
-    return glRenderer(map, canvas)
-  })
+progress(4, '准备 3D 资源')
+try {
+  resources = await loadAssets(small)
+  if (navigator.gpu && !preferGL) gpu = await initialize3D('WebGPU')
+  if (!gpu) gpu = await initialize3D('WebGL 2')
+} catch (error) {
+  failures.push('资源加载失败 · ' + error.message)
+}
+resources?.release()
+resources = null
+if (!gpu) await recovery(failures.join(' / ') + '。请检查网络，或用支持硬件加速的浏览器打开。')
+progress(97, '绘制战场', map.name)
 if (gpu) {
   scene = new World3D(map, gpu)
   atlas = { icon: (name) => './assets/icon' + name.slice(-1) + '.webp?pack=3' }
@@ -47,15 +112,6 @@ if (gpu) {
 const team = document.documentElement.hasAttribute('data-solo') ? null : new Team(onTeam)
 $('team').hidden = !team
 const sound = new Sound()
-const soloKey = 'frostwatch.solo.v1'
-const touch = matchMedia('(pointer: coarse)').matches
-let solo = createWorld(map)
-try {
-  const json = localStorage.getItem(soloKey)
-  if (json) solo = restore(map, json)
-} catch {
-  console.warn('Starting a new save')
-}
 let state,
   mode = 'solo',
   stress,
@@ -111,7 +167,7 @@ const pads = map.pads.map((p, i) => {
   return b
 })
 function baseDensity() {
-  return Math.min(devicePixelRatio, eco ? 1 : touch ? 1.5 : 2, 2800 / Math.max(innerWidth, innerHeight))
+  return Math.min(pixelRatio(), eco ? 1 : 2)
 }
 function resize() {
   const top = document.querySelector('header').getBoundingClientRect().bottom
@@ -156,10 +212,12 @@ function notify(msg) {
   noticeTimer = setTimeout(() => ($('notice').hidden = true), 2000)
 }
 function clearSelection() {
+  setAim(false)
   choice = focus = -1
   inspect()
 }
 function select(i) {
+  setAim(false)
   if (mode === 'stress') return
   if (focus >= 0 && !state.buildings[focus]) return act('build', { slot: focus, type: i })
   focus = -1
@@ -187,15 +245,19 @@ function inspect() {
   let text = '',
     actions = ''
   if (b) {
-    const [type, lvl] = b,
-      t = towers[type],
-      v = stats(type, lvl)
+    const [type, lvl, branch, aim, stun] = b
+    const v = power(state, type, lvl, branch)
+    const name = paths[type][branch - 1]?.[0] || towers[type].name
+    const same = countTypes(state.buildings)[type]
     text =
       '<b>' +
-      t.name +
+      name +
       ' · ' +
       lvl +
-      ' 级</b><p>伤害 ' +
+      ' 级</b>　<small>' +
+      (stun ? '震慑中' : same >= 3 ? '羁绊生效' : '羁绊 ' + same + '/3') +
+      '</small>' +
+      '<p>伤害 ' +
       v.damage +
       '　射程 ' +
       v.range +
@@ -204,13 +266,21 @@ function inspect() {
       ' 秒</p>'
     actions =
       '<div class="actions">' +
-      (lvl < 3 ? '<button class="primary" id="upgrade">升级 ' + price(type, lvl) + '</button>' : '') +
-      '<button id="sell">出售 +' +
+      (lvl < 3
+        ? '<button class="primary" id="upgrade">' +
+          (lvl === 1 ? '升级 ' : '转职 ') +
+          price(type, lvl) +
+          '</button>'
+        : '') +
+      '<button id="aimMode" title="切换优先目标">' +
+      priorities[aim] +
+      ' ↻</button><button id="sell">出售 +' +
       refund(type, lvl) +
       '</button></div>'
   } else if (choice >= 0) {
     const t = towers[choice]
-    text = '<b>' + t.name + ' · 选择建造点</b><p>' + t.desc + '</p>'
+    text =
+      '<b>' + t.name + ' · 选择建造点</b><p>' + t.desc + '<br>同职业 3 名 · ' + bonds[choice] + '</p>'
   } else text = '<b>已选中地块</b><p>点击下方卡片建造防御塔</p>'
   const html =
     '<div>' + text + '</div>' + actions + '<button class="dismiss" aria-label="取消选择">×</button>'
@@ -218,10 +288,160 @@ function inspect() {
   box.dataset.source = html
   box.innerHTML = html
   box.querySelector('.dismiss').onclick = clearSelection
-  if ($('upgrade')) $('upgrade').onclick = () => act('upgrade', { slot: focus })
+  if ($('upgrade'))
+    $('upgrade').onclick = () => (b[1] === 2 ? show('specialize') : act('upgrade', { slot: focus }))
+  if ($('aimMode'))
+    $('aimMode').onclick = () => act('aim', { slot: focus, aim: (b[3] + 1) % priorities.length })
   if ($('sell')) $('sell').onclick = () => act('sell', { slot: focus })
 }
 
+function pickChapter(i = map.index, hard = state.heroic) {
+  chapter = i
+  elite = hard
+  show('campaign')
+}
+function enter(m, hard, changing = false) {
+  if (changing) {
+    chapter = m.index
+    elite = hard
+    return show('confirm')
+  }
+  close()
+  act('restart', { map: m.id, heroic: hard })
+}
+function changeMap(next) {
+  if (!next || next === map) return
+  map = next
+  scene.map = map
+  gpu.setMap?.(map)
+  scene.current = null
+  scene.effects = []
+  if (scene.controls) $('home').click()
+  resize()
+}
+function groundPoint(e) {
+  const { cx, cy, scale, c, s, sp, portrait } = scene.cam
+  const x = (e.clientX - cx) / scale,
+    y = (e.clientY - cy) / scale
+  if (!scene.controls) return portrait ? [y, -x] : [x, y]
+  return [scene.x + c * x + (s * y) / sp, scene.y - s * x + (c * y) / sp]
+}
+function setAim(v) {
+  aiming = v
+  $('meteor').setAttribute('aria-pressed', String(v))
+  $('field').classList.toggle('targeting', v)
+  scene.aim = null
+  dirty = true
+}
+$('field').addEventListener('pointermove', (e) => {
+  if (!aiming) return
+  scene.aim = groundPoint(e)
+  dirty = true
+})
+$('field').addEventListener(
+  'click',
+  (e) => {
+    if (!aiming) return
+    e.stopImmediatePropagation()
+    const [x, y] = groundPoint(e)
+    setAim(false)
+    act('meteor', { x, y })
+  },
+  true,
+)
+$('meteor').onclick = () => {
+  if (mode === 'stress') return
+  if (aiming) return setAim(false)
+  if (state.phase !== 'battle') return notify('开战后点星陨，再点敌群破盾并造成范围伤害')
+  if (state.energy < 100) return notify('击杀敌人可为星陨充能')
+  clearSelection()
+  setAim(true)
+  notify('点击敌群施放星陨 · 再按一次取消')
+}
+$('campaign').onclick = () => pickChapter()
+$('intel').onclick = () => show('report')
+$('bounty').onclick = () => {
+  if (state.phase !== 'ready') return show('report')
+  if (state.bounty) act('bounty', { active: false, wave: state.wave })
+  else show('bounty')
+}
+function orders(s, prev) {
+  const battle = s.phase === 'battle',
+    ready = s.phase === 'ready'
+  const v = currentWave(s, map)
+  const left = v.spawns.length - s.spawned + s.mobs.length
+  const bosses = battle && v.boss ? s.mobs.filter((m) => m[1] === 3) : []
+  $('orders').hidden = mode === 'stress'
+  $('bounty').hidden = !ready
+  $('campaign').hidden = mode === 'team'
+  $('intel').classList.toggle('danger', v.boss)
+  const total = bosses.reduce((sum, m) => sum + m[4], 0)
+  display('forecast', (v.boss ? '♛ ' : '') + v.name)
+  display(
+    'delta',
+    battle
+      ? bosses.length
+        ? '领主 × ' + bosses.length + ' · ' + Math.ceil(total / bosses.length) + '%'
+        : (s.bounty ? '悬赏中 · ' : '') + '击杀 ' + s.kills
+      : ready
+        ? v.spawns.length + ' 只 · 补给 ›'
+        : '已结束',
+  )
+  $('progress').style.width = battle
+    ? (bosses.length ? total / v.counts[3] : 100 * (1 - left / v.spawns.length)) + '%'
+    : '0%'
+  display('bounty', s.bounty ? '✓ 已接取' : '悬赏 +' + bountyReward(s.wave + 1))
+  $('bounty').setAttribute('aria-pressed', String(s.bounty))
+  display('energy', s.energy >= 100 ? '星陨' : s.energy + '%')
+  $('meteor').classList.toggle('cool', s.energy < 100)
+  $('meteor').style.setProperty('--charge', s.energy + '%')
+  $('meteor').hidden = mode === 'stress'
+  display(
+    'location',
+    map.name + ' · ' + (s.heroic ? '精英' : { solo: '单人', team: '组队', stress: '压测' }[mode]),
+  )
+  const showTip = ready && !s.draft.length && mode !== 'stress'
+  $('objective').hidden = !showTip
+  if (showTip) {
+    const hints = {
+      dash: '迅足过半会冲刺，冰弓可减速',
+      ward: '铁卫携盾，点击星陨再点敌群破盾',
+      regen: '敌人每秒回血，用冰弓冻结可打断',
+      rush: '密集进攻，推荐炎炮或雷法',
+      rally: '领主治疗友军，优先集火强敌',
+      quake: '领主每 5 秒震慑，霜爆可打断',
+      wrath: '领主半血狂暴，留星陨破盾',
+    }
+    display(
+      'objective',
+      s.bounty
+        ? '悬赏已接取 · 无漏怪可获额外金币'
+        : s.wave === 0 && s.gold === map.gold
+          ? '点下方守卫，再点金色 + 号建造 · 左右各补一座'
+          : hints[v.trait] || '守住 12 波 · 点击现有守卫升级或更改目标',
+    )
+  }
+  if (!battle && aiming) setAim(false)
+  if (prev && s.supply && prev.supply !== s.supply) {
+    if (dialog === 'report') close()
+    notify('已购入 · ' + supplies[s.supply].label)
+  }
+  if (prev && s.events.some((e) => e[0] === 'leak')) {
+    $('hp').animate?.(
+      [
+        { color: '#f43', transform: 'scale(1.5)' },
+        { color: '#fff5d4', transform: 'scale(1)' },
+      ],
+      400,
+    )
+  }
+  if (prev && s.events.some((e) => e[0] === 'build')) {
+    const was = countTypes(prev.buildings),
+      has = countTypes(s.buildings)
+    for (let i = 0; i < 4; i++)
+      if (was[i] < 3 && has[i] >= 3) notify(towers[i].name + '羁绊生效 · ' + bonds[i])
+  }
+}
 function display(id, value) {
   const node = $(id)
   if (node.textContent !== String(value)) node.textContent = value
@@ -229,7 +449,16 @@ function display(id, value) {
 function receive(data) {
   const prev = state,
     phase = prev?.phase
+  if (data.mapId !== map.id) changeMap(missions.find((m) => m.id === data.mapId))
   state = data
+  if (!data.draft && mode === 'team') {
+    team.leave()
+    connection = ''
+    close()
+    switchMode('solo')
+    return notify('组队服务需要更新，已返回单人游戏')
+  }
+  orders(data, prev)
   scene.sync(data, now, mode === 'team' ? 100 : 50 / speed)
   sound.update(data, prev, scene)
   dirty = true
@@ -245,9 +474,11 @@ function receive(data) {
         ? '剩余 ' + (map.waves[data.wave - 1].spawns.length - data.spawned + data.mobs.length) + ' 只'
         : data.phase !== 'ready'
           ? '查看战果'
-          : data.wave
-            ? '第 ' + (data.wave + 1) + ' 波'
-            : '开始战斗',
+          : data.draft.length
+            ? '选战利品'
+            : data.wave
+              ? '第 ' + (data.wave + 1) + ' 波'
+              : '开始战斗',
   )
   $('start').classList.toggle('busy', battle)
   display('freeze', data.cooldown ? Math.ceil(data.cooldown / HZ) + 's' : '霜爆')
@@ -262,9 +493,36 @@ function receive(data) {
     if (focus === i) inspect()
   })
   if (phase !== data.phase) restartSamples()
-  if (data.phase === 'ready' && phase === 'battle' && data.wave > 0)
-    notify('第 ' + data.wave + ' 波守住了　奖励 ' + map.waves[data.wave - 1].bonus + ' 金币')
-  if (phase !== data.phase && ['won', 'lost'].includes(data.phase)) show('result')
+  if (phase === 'battle' && data.phase === 'ready') {
+    clearSelection()
+    if (!data.draft.length)
+      notify(
+        (data.last.clean ? '完美防守' : '守住了 · 失去 ' + data.last.leaks + ' 耐久') +
+          '　+' +
+          data.last.bonus +
+          ' 金币',
+      )
+  }
+  if (data.draft.length && (!prev || String(data.draft) !== String(prev.draft)) && dialog !== 'team')
+    show('reward')
+  if (dialog === 'reward' && !data.draft.length) close()
+  if (
+    dialog === 'specialize' &&
+    (data.buildings[focus]?.[1] !== 2 || prev?.buildings[focus]?.[0] !== data.buildings[focus]?.[0])
+  )
+    close()
+  if (dialog === 'bounty' && (data.phase !== 'ready' || data.bounty)) close()
+  if (data.phase === 'battle' && phase !== 'battle' && mode !== 'stress') {
+    clearSelection()
+    const v = currentWave(data, map)
+    notify((v.boss ? '领主降临 · ' : '第 ' + data.wave + ' 波 · ') + v.name)
+  }
+  for (const e of data.events) if (e[0] === 'reward') notify('获得战利品 · ' + relics[e[1]][0])
+  if (phase !== data.phase && ['won', 'lost'].includes(data.phase)) {
+    clearSelection()
+    record(data, map)
+    show('result')
+  }
   if (data.phase === 'ready' && dialog === 'result') close()
 }
 
@@ -277,6 +535,7 @@ function storeSolo() {
 }
 function switchMode(next) {
   if (mode === 'solo') storeSolo()
+  if (dialog && dialog !== 'team') close()
   mode = next
   speed = 1
   acc = 0
@@ -301,27 +560,34 @@ function switchMode(next) {
 }
 
 function act(action, fields = {}) {
-  if (mode === 'stress') return
+  if (mode === 'stress' || !state) return
   const cmd = { action, ...fields }
   if (mode === 'team') {
     if (connection !== 'online') return notify('正在连接房间')
     team.send(cmd)
   } else {
-    if (action === 'restart') solo = createWorld(map)
-    else {
+    if (action === 'restart') {
+      solo = battle(missions.find((m) => m.id === fields.map) || map, fields.heroic ?? state.heroic)
+      acc = 0
+      speed = 1
+      $('speed').textContent = '1×'
+      scene.current = null
+      scene.effects = []
+      if (scene.controls) $('home').click()
+    } else {
       const error = command(solo, cmd)
       if (error) return notify(error)
     }
     receive(snapshot(solo))
     storeSolo()
   }
-  clearSelection()
+  if (!['aim', 'upgrade'].includes(action)) clearSelection()
 }
 $('spell').onclick = () => act('spell')
 $('start').onclick = () => {
   if (mode === 'stress') return switchMode('solo')
-  if (state.phase === 'battle')
-    return notify(map.waves[state.wave - 1].name + ' · 已击杀 ' + state.kills + ' 只')
+  if (state.phase === 'battle') return show('report')
+  if (state.draft.length) return show('reward')
   if (state.phase !== 'ready') return show('result')
   act('start')
 }
@@ -362,6 +628,7 @@ function close() {
   sound.hold = false
   sound.apply()
   $('panel').close()
+  $('panel').removeAttribute('data-view')
   dialog = ''
   dirty = true
 }
@@ -377,6 +644,9 @@ function show(which) {
   sound.hold = true
   sound.apply()
   dialog = which
+  $('panel').dataset.view = which
+  if (aiming) setAim(false)
+  $('panel').scrollTop = 0
   const content = $('content')
   const title = $('panel').querySelector('h2')
   content.replaceChildren()
@@ -388,7 +658,29 @@ function show(which) {
     b.onclick = fn
     parent.append(b)
   }
-  if (which === 'team') {
+  $('engine')?.remove()
+  if (which === 'campaign') {
+    const info = document.createElement('span')
+    info.id = 'engine'
+    info.textContent = scene.controls ? gpu.name : '2D 兼容版'
+    title.after(info)
+  }
+  const ui = { title, content, add, button, close }
+  if (which === 'campaign')
+    campaign(ui, state, map, mode, chapter, elite, enter, pickChapter, () => show('team'))
+  else if (which === 'reward') reward(ui, state, act)
+  else if (which === 'specialize') specialize(ui, state, focus, act)
+  else if (which === 'report') battleReport(ui, state, map, act)
+  else if (which === 'bounty') {
+    title.textContent = '接取本波悬赏？'
+    add(
+      '<p>敌人生命增加 22%，移速增加 12%。本波无人漏过，可额外获得 <b>' +
+        bountyReward(state.wave + 1) +
+        ' 金币</b>。开战前可取消。</p>',
+    )
+    button('接取悬赏', () => act('bounty', { wave: state.wave, active: true }), 'primary')
+    button('普通防守', close)
+  } else if (which === 'team') {
     title.textContent = '组队大厅'
     if (team.ticket && connection !== 'online') {
       add('<p>正在恢复房间 ' + team.ticket.code + ' 的席位…</p>')
@@ -428,7 +720,7 @@ function show(which) {
           '</div>',
       )
       add(
-        '<p>组队时战斗持续进行。所有队员共享金币和耐久，均可建造、出售、开波和施放霜爆。断线席位保留 10 分钟。</p>',
+        '<p>组队时战斗持续进行。所有队员共享金币和耐久，均可建造、升级、出售、开波、施法和选择战利品。断线席位保留 10 分钟。</p>',
       )
       button('返回战场', close, 'primary')
       button('退出房间，返回单人', () => {
@@ -439,10 +731,21 @@ function show(which) {
       })
     } else if (connection === 'connecting') add('<p>正在连接组队服务…</p>')
     else {
-      add('<p>与朋友一起守卫翡翠谷，最多 4 人。创建或加入房间后，单人进度会自动保存。</p>')
+      add('<p>与朋友一起守卫晶塔，最多 4 人。创建或加入房间后，单人进度会自动保存。</p>')
       const recent = team.recent()
       if (recent) button('恢复上次的房间 ' + recent.code, () => team.recover())
-      button('创建房间', () => team.connect({ kind: 'create' }), 'primary')
+      add(
+        '<p>房间将从「' +
+          solo.map.name +
+          '」' +
+          (solo.heroic ? '精英' : '普通') +
+          '难度第 1 波开始。</p>',
+      )
+      button(
+        '创建房间',
+        () => team.connect({ kind: 'create', map: solo.map.id, heroic: solo.heroic }),
+        'primary',
+      )
       add(
         '<div class="row" id="join"><input id="code" aria-label="六位房间码" inputmode="numeric" maxlength="6" placeholder="输入 6 位房间码"></div>',
       )
@@ -467,11 +770,14 @@ function show(which) {
         (mode === 'team' ? '组队战斗继续中' : '已暂停') +
         '</p>',
     )
+    if (!scene.controls || preferGL) button('重新检测 3D 渲染', () => chooseRenderer(''))
+    else button('切换到轻量 3D · WebGL 2', () => chooseRenderer('webgl'))
     if (!scene.controls)
       add(
         '<p>正在使用 2D 兼容画面。请检查浏览器是否支持 WebGL 2 或 WebGPU，以及服务器上的 3D 资源包是否完整。</p>',
       )
-    button('玩法与操作', () => show('rules'), 'primary')
+    if (mode !== 'stress') button('战役与战绩', () => pickChapter(), 'primary')
+    button('玩法与操作', () => show('rules'))
     sound.settings(content)
     button(sound.options.enabled ? '静音' : '开启声音', () => {
       sound.toggle()
@@ -492,7 +798,7 @@ function show(which) {
         close()
         switchMode(mode === 'stress' ? 'solo' : 'stress')
       })
-    if (mode === 'solo') button('重新开始', () => show('confirm'))
+    if (mode === 'solo') button('重新开始', () => enter(map, state.heroic, true))
     button('返回战场', close)
   } else if (which === 'rules') {
     title.textContent = '守住中央晶塔'
@@ -520,7 +826,7 @@ function show(which) {
         '</div>',
     )
     add(
-      '<p><b>霜爆</b>　消耗 32 秒冷却，冻结全场 3 秒并扣除 22% 最大生命。领主抗冻。</p><p>数字 1–4 选塔，Q 霜爆，空格开波，P 暂停，Esc 取消。单人进度自动保存在本机。</p>',
+      '<p>2 级后可转职。同职业 3 名触发羁绊，点敌情查看奖励和阵容。选中守卫后可切换优先攻击的目标。</p><p><b>星陨 E</b>　点击敌群破盾，造成 24 点加 76% 最大生命的伤害，对领主为 32%。击杀充能，空放保留能量。</p><p><b>霜爆 Q</b>　冷却 32 秒，冻结全场 3 秒并扣除 22% 最大生命。领主抗冻。</p><p>数字 1–4 选塔，Q 霜爆，空格开波，P 暂停，Esc 取消。单人进度自动保存在本机。</p>',
     )
     button('返回', () => show('settings'), 'primary')
   } else if (which === 'confirm') {
@@ -529,30 +835,26 @@ function show(which) {
     button(
       '重新开始',
       () => {
-        close()
-        act('restart')
+        enter(missions[chapter], elite)
       },
       'danger',
     )
     button('继续本局', close)
   } else if (which === 'result') {
-    title.textContent = state.phase === 'won' ? '翡翠谷守卫成功' : '晶塔已陷落'
-    add('<p>第 ' + state.wave + ' 波　·　击杀 ' + state.kills + ' 只　·　剩余耐久 ' + state.hp + '</p>')
-    button(
-      '再战一局',
-      () => {
-        close()
-        act('restart')
-      },
-      'primary',
+    result(
+      ui,
+      state,
+      map,
+      mode,
+      () => enter(map, state.heroic),
+      (m, hard) => (m ? enter(m, hard) : pickChapter()),
     )
-    button('查看战场', close)
   } else {
     title.textContent = '战斗暂停'
-    add('<p>翡翠谷　·　击杀 ' + state.kills + ' 只</p>')
+    add('<p>' + map.name + '　·　击杀 ' + state.kills + ' 只</p>')
     button('继续战斗', close, 'primary')
     button('玩法与操作', () => show('rules'))
-    if (mode === 'solo') button('重新开始', () => show('confirm'))
+    if (mode === 'solo') button('重新开始', () => enter(map, state.heroic, true))
   }
   add('<span class="message" id="message" role="status"></span>')
   if (!$('panel').open) $('panel').showModal()
@@ -573,6 +875,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
     $('start').click()
   }
+  if (e.code === 'KeyE') $('meteor').click()
   if (e.code === 'KeyQ') $('spell').click()
   if (e.code === 'KeyP' && mode !== 'team') show('pause')
 })
@@ -637,6 +940,10 @@ function frame(clock) {
   last = clock
   if (document.hidden || !state) return
   if (dialog && mode !== 'team') {
+    if (dirty) {
+      scene.draw(now, focus, choice, hover)
+      dirty = false
+    }
     lastDraw = -1000
     return
   }
@@ -672,7 +979,9 @@ addEventListener('pagehide', hide)
 resize()
 receive(snapshot(solo))
 scene.draw(now, -1, -1, -1)
-$('loading').remove()
+progress(100, '战场已就绪', gpu.name)
+requestAnimationFrame(() => $('loading').remove())
+if (!dialog && !team?.ticket && !new URLSearchParams(location.search).has('room')) pickChapter()
 if (team?.ticket) team.connect()
 else if (team) {
   const room = new URLSearchParams(location.search).get('room')

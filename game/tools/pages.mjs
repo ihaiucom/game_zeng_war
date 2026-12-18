@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { bundleAssets } from './bundle.mjs'
 import {
   copyFileSync,
   existsSync,
@@ -40,6 +41,7 @@ export async function buildSite() {
     absWorkingDir: root,
     entryPoints: ['src/main.js', 'style.css'],
     bundle: true,
+    loader: { '.svg': 'dataurl' },
     splitting: true,
     minify: true,
     format: 'esm',
@@ -75,7 +77,12 @@ export async function buildSite() {
   for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
   for (const name of files) copyFileSync(join(src, name), join(dist, 'assets', name))
   copyFileSync(join(root, 'icon.svg'), join(dist, 'icon.svg'))
-  writeFileSync(join(dist, 'index.html'), page)
+  const mobile = await bundleAssets(src, dist, files, true)
+  const desktop = await bundleAssets(src, dist, files, false)
+  writeFileSync(
+    join(dist, 'index.html'),
+    page.replace(' data-solo>', " data-solo data-packs='" + JSON.stringify({ mobile, desktop }) + "'>"),
+  )
   console.log('Built game/dist with ' + files.length + ' runtime assets')
 }
 

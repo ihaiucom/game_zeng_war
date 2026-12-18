@@ -39,7 +39,7 @@ test(
         },
       }
     }
-    const a = await client({ kind: 'create' })
+    const a = await client({ kind: 'create', map: 'ember-v1', heroic: true })
     const { code, token } = await a.wait((m) => m.kind === 'welcome')
     const b = await client({ kind: 'join', code })
     const second = await b.wait((m) => m.kind === 'welcome')
@@ -53,10 +53,12 @@ test(
     c.send({ kind: 'leave' })
     d.send({ kind: 'leave' })
     await once(d.ws, 'close')
+    a.send({ kind: 'command', cmd: { action: 'bounty', active: true, wave: 0 } })
+    await b.wait((m) => m.state?.bounty && m.state.heroic && m.state.mapId === 'ember-v1')
     const build = { kind: 'command', cmd: { action: 'build', slot: 1, type: 2 } }
     a.send(build)
     b.send(build)
-    for (const c of [a, b]) await c.wait((m) => m.state?.gold === 110)
+    for (const c of [a, b]) await c.wait((m) => m.state?.gold === 140)
     await sleep(60)
     assert.equal([...a.history, ...b.history].filter((m) => m.kind === 'error').length, 1)
     b.send({ kind: 'command', cmd: { action: 'start' } })
@@ -68,6 +70,9 @@ test(
     assert.equal((await re.wait((m) => m.kind === 'welcome')).seat, 1)
     const alive = await re.wait((m) => m.state?.frame > 4)
     assert.equal(alive.state.buildings[1][0], 2)
+    assert.equal(alive.state.mapId, 'ember-v1')
+    assert.equal(alive.state.heroic, true)
+    assert.equal(alive.state.bounty, true)
     re.ws.terminate()
     b.ws.terminate()
     await sleep(330)

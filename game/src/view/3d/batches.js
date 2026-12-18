@@ -2,12 +2,6 @@
 export const maxObjects = 6000,
   maxFX = 4096
 
-export async function get(file, json = false) {
-  const response = await fetch('./assets/' + file + '?pack=3')
-  if (!response.ok) throw Error('Missing local pack: ' + file)
-  return json ? response.json() : response.arrayBuffer()
-}
-
 export function batches(pack) {
   const meshList = new Float32Array(maxObjects * 16),
     fxList = new Float32Array(maxFX * 12)
@@ -35,8 +29,8 @@ export function batches(pack) {
     lists[key].push(
       x,
       y,
-      z,
-      scale,
+      z + scale * (m.lift ?? 0),
+      scale * (m.scale ?? 1),
       Math.cos(angle),
       Math.sin(angle),
       base + a * m.count,

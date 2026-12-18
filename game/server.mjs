@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { randomBytes, randomInt } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer } from 'ws'
-import { valley } from './src/maps/valley.js'
+import { missions } from './src/maps/valley.js'
 import { createWorld, step, command, snapshot } from './src/core/world.js'
 import { HZ } from './src/core/rules.js'
 
@@ -45,7 +45,11 @@ async function serve(req, res) {
       stream.pipe(res)
       return
     }
-    if (!/^\/(?:|index\.html|style\.css|icon\.svg|src\/[a-zA-Z0-9_/-]+\.js)$/.test(name)) throw Error()
+    if (
+      name !== '/node_modules/fflate/esm/browser.js' &&
+      !/^\/(?:|index\.html|style\.css|icon\.svg|src\/[a-zA-Z0-9_/-]+\.js)$/.test(name)
+    )
+      throw Error()
     const file = name === '/' ? 'index.html' : name.slice(1)
     const data = await readFile(new URL(file, import.meta.url))
     res.writeHead(200, {
@@ -58,6 +62,11 @@ async function serve(req, res) {
     res.writeHead(404)
     res.end('Not found')
   }
+}
+
+function newBattle(options, previous) {
+  const map = missions.find((item) => item.id === options.map) || previous?.map || missions[0]
+  return createWorld(map, { heroic: options.heroic ?? previous?.heroic, seed: randomInt(2 ** 32) })
 }
 
 const emit = (ws, body) => {
@@ -130,7 +139,7 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
           do {
             code = String(randomInt(100000, 1000000))
           } while (rooms.has(code))
-          room = { code, world: createWorld(valley), players: [] }
+          room = { code, world: newBattle(msg), players: [] }
           rooms.set(code, room)
         } else if (msg.kind === 'join' || msg.kind === 'resume') {
           room = rooms.get(msg.code)
@@ -166,7 +175,7 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       }
       if (msg.kind !== 'command') return
       if (msg.cmd?.action === 'restart' && ['won', 'lost'].includes(room.world.phase)) {
-        room.world = createWorld(valley)
+        room.world = newBattle(msg.cmd, room.world)
       } else {
         const reason = command(room.world, msg.cmd)
         if (reason) return error(reason)

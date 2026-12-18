@@ -1,6 +1,7 @@
 import { shaders, effects, grading } from './shaders.js'
 import { landscape, runeTextures } from './land.js'
-import { maxObjects, maxFX, get, batches } from './batches.js'
+import { maxObjects, maxFX, batches } from './batches.js'
+import { progress, chooseRenderer } from './loading.js'
 
 const hdr = 'rgba16float',
   depth = 'depth24plus'
@@ -14,11 +15,13 @@ function layout(array) {
   })
   return { arrayStride: bytes, attributes }
 }
-export async function renderer(map, canvas) {
+export async function renderer(map, canvas, assets) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw Error('WebGPU unavailable')
   const device = await adapter.requestDevice()
-  const pack = await get('pack.json', true)
+  const { pack, get, side, small } = assets
+  device.pushErrorScope('validation')
+  device.pushErrorScope('out-of-memory')
   const land = landscape(map)
   const format = navigator.gpu.getPreferredCanvasFormat()
   const queue = device.queue
@@ -49,6 +52,7 @@ export async function renderer(map, canvas) {
   }
   const shader = async (code) => {
     const module = device.createShaderModule({ code })
+    if (!module.getCompilationInfo) return module
     const info = await module.getCompilationInfo()
     const errors = info.messages.filter((m) => m.type === 'error')
     if (errors.length)
@@ -85,8 +89,8 @@ export async function renderer(map, canvas) {
     vertex: { module: down, entryPoint: 'vs' },
     fragment: { module: down, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
   })
-  const colors = texture(512, 512, pack.materials.length, 'rgba8unorm', 6)
-  const details = texture(512, 512, pack.materials.length, 'rgba8unorm', 6)
+  const colors = texture(side, side, pack.materials.length, 'rgba8unorm', 6)
+  const details = texture(side, side, pack.materials.length, 'rgba8unorm', 6)
   function drawScreen(encoder, view, pipeline, bindings) {
     const pass = encoder.beginRenderPass({
       colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
@@ -97,13 +101,9 @@ export async function renderer(map, canvas) {
     pass.end()
   }
   async function upload(t, name, i) {
-    const response = await fetch('./assets/' + name + i + '.webp?pack=3')
-    const b = await createImageBitmap(await response.blob(), {
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-    })
-    queue.copyExternalImageToTexture({ source: b }, { texture: t, origin: [0, 0, i] }, [512, 512])
-    b.close()
+    const b = await assets.image(name + i + '.webp')
+    queue.copyExternalImageToTexture({ source: b }, { texture: t, origin: [0, 0, i] }, [side, side])
+    b.close?.()
     const encoder = device.createCommandEncoder()
     const view = (level) =>
       t.createView({
@@ -118,12 +118,20 @@ export async function renderer(map, canvas) {
     queue.submit([encoder.finish()])
   }
   const uploads = async () => {
-    for (let i = 0; i < pack.materials.length; i += 6)
+    const batchSize = small ? 2 : 6
+    for (let i = 0; i < pack.materials.length; i += batchSize) {
       await Promise.all(
         pack.materials
-          .slice(i, i + 6)
+          .slice(i, i + batchSize)
           .flatMap((_, j) => [upload(colors, 'c', i + j), upload(details, 'n', i + j)]),
       )
+      const count = Math.min(pack.materials.length, i + batchSize)
+      progress(
+        80 + (15 * count) / pack.materials.length,
+        '装载材质 · WebGPU',
+        count + ' / ' + pack.materials.length,
+      )
+    }
   }
   const [geom, tri, frames] = await Promise.all([
     get('vertices.bin'),
@@ -203,7 +211,7 @@ export async function renderer(map, canvas) {
     build(post, 'vs', 'pre', color),
     build(post, 'vs', 'post', [{ format }]),
   ])
-  const shadowSize = matchMedia('(pointer:coarse)').matches ? 1024 : 2048
+  const shadowSize = small ? 1024 : 2048
   const light = texture(shadowSize, shadowSize, 1, depth).createView()
   const sceneGroup = group(mesh, 0, [
     uniform,
@@ -226,6 +234,7 @@ export async function renderer(map, canvas) {
   function resize(width, height, dpr) {
     const w = Math.round(width * dpr),
       h = Math.round(height * dpr)
+    if (colorTarget && canvas.width === w && canvas.height === h) return
     canvas.width = w
     canvas.height = h
     for (const tex of [colorTarget, bloom, zTarget]) tex?.destroy()
@@ -293,7 +302,15 @@ export async function renderer(map, canvas) {
     drawScreen(encoder, ctx.getCurrentTexture().createView(), grade, finalGroup)
     queue.submit([encoder.finish()])
   }
-  device.lost.then(() => location.reload())
+  const oom = await device.popErrorScope()
+  const invalid = await device.popErrorScope()
+  if (oom || invalid) {
+    device.destroy()
+    throw Error((oom || invalid).message)
+  }
+  device.lost.then(({ reason }) => {
+    if (reason !== 'destroyed') chooseRenderer('webgl')
+  })
   return {
     name: 'WebGPU · 3D',
     resize,
@@ -301,6 +318,12 @@ export async function renderer(map, canvas) {
     sprite,
     flush,
     land: land.objects,
+    setMap(map) {
+      // Chapters share the same terrain grid. Replace roads and scenery in place.
+      const next = landscape(map)
+      queue.copyExternalImageToTexture({ source: next.canvas }, { texture: mask }, [1800, 1800])
+      this.land = next.objects
+    },
     models: pack.models,
   }
 }

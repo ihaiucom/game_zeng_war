@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { makeServer } from '../server.mjs'
+import { unzipSync } from 'fflate'
+import { unpackVertices } from '../src/view/3d/codec.js'
+import sharp from 'sharp'
 const asset = (name) => new URL('../assets/' + name, import.meta.url)
 const skip = !existsSync(asset('pack.json'))
 const read = (name) => readFileSync(asset(name))
-test('3D asset pack has valid triangles, bone indices, clip offsets and materials', { skip }, () => {
+function checkMeshes(read) {
   const pack = JSON.parse(read('pack.json'))
   const array = (T, name) => new T(Uint8Array.from(read(name + '.bin')).buffer)
   const idx = array(Uint32Array, 'indices'),
@@ -38,10 +41,38 @@ test('3D asset pack has valid triangles, bone indices, clip offsets and material
     for (const kind of ['c', 'n'])
       assert.equal(read(kind + i + '.webp').toString('ascii', 8, 12), 'WEBP')
   }
+  return pack
+}
+test('3D asset pack has valid triangles, bone indices, clip offsets and materials', { skip }, () => {
+  const pack = checkMeshes(read)
   for (const name of Object.keys(pack.sounds))
     assert.equal(read(name + '.flac').toString('ascii', 0, 4), 'fLaC')
 })
 
+test('mobile bundle uses classic characters and scenery with sampled poses and 256px textures', async () => {
+  const bytes = read('mobile.bin')
+  assert.ok(bytes.length < 3000000)
+  const files = unzipSync(bytes)
+  files['vertices.bin'] = unpackVertices(files['vertices.bin'])
+  const pack = checkMeshes((name) => Buffer.from(files[name]))
+  const hd = JSON.parse(read('pack.json'))
+  assert.equal(pack.variant, 'classic')
+  assert.deepEqual(Object.keys(pack.models), Object.keys(hd.models))
+  for (const [key, model] of Object.entries(pack.models)) {
+    if (!model.file || model.clips.birth) continue
+    assert.ok(!model.file.startsWith('_hd'), key)
+    assert.ok(model.length > 0 && model.length < hd.models[key].length, key)
+    assert.ok(model.scale > 0 && Number.isFinite(model.lift), key)
+    if (model.clips.attack) assert.match(model.clips.attack.source, /attack/i)
+    if (model.clips.walk) assert.match(model.clips.walk.source, /walk/i)
+  }
+  for (const i of pack.materials.keys())
+    for (const kind of ['c', 'n']) {
+      const info = await sharp(files[kind + i + '.webp']).metadata()
+      assert.equal(info.width, 256)
+      assert.equal(info.height, 256)
+    }
+})
 test('music streaming supports byte ranges, server only exposes game files', { skip }, async (t) => {
   const server = makeServer()
   server.listen(0, '127.0.0.1')
@@ -64,7 +95,11 @@ test('both 3D renderers and their shader modules are available over plain HTTP',
   await once(server, 'listening')
   t.after(() => server.close())
   const base = 'http://127.0.0.1:' + server.address().port
-  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'batches']) {
+  const zip = await fetch(base + '/node_modules/fflate/esm/browser.js')
+  assert.equal(zip.status, 200)
+  await zip.body.cancel()
+  assert.equal((await fetch(base + '/node_modules/fflate/package.json')).status, 404)
+  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'batches', 'loading', 'codec']) {
     const res = await fetch(base + '/src/view/3d/' + name + '.js')
     assert.equal(res.status, 200, name)
     assert.match(res.headers.get('content-type'), /javascript/)

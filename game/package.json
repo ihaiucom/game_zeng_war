@@ -7,7 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "assets": "node tools/pack.mjs",
+    "assets": "node tools/pack.mjs && npm run assets:mobile",
+    "assets:mobile": "node tools/pack.mjs --mobile",
     "pages": "node tools/pages.mjs",
     "start": "node server.mjs",
     "lan": "node server.mjs --lan",
@@ -15,10 +16,12 @@
     "bench": "node tools/bench.mjs"
   },
   "dependencies": {
+    "fflate": "^0.8.2",
     "gl-matrix": "^3.4.4",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "sharp": "0.35.6"
   }
 }

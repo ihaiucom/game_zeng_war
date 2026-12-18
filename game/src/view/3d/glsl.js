@@ -243,6 +243,8 @@ void main(){
   float d1=nearLight(abs(p),vec3(172,229,13),52.);
   float d2=nearLight(abs(p),vec3(475,88,15),58.);
   rgb+=fire*(d1*d1+d2*d2)*.62;
+  if(selected.w==1.){rgb=mix(rgb.bgr*vec3(.96,.60,.45),vec3(.64,.082,.012)*(waves+.25),water)+vec3(.055,.009,.003);}
+  if(selected.w==2.){rgb=mix(rgb*vec3(.63,.89,1.32)+vec3(.09,.15,.21)*shade*(1.-road),vec3(.054,.29,.59)*waves,water);}
   float d=length(f-selected.xy);
   rgb+=vec3(.1,.9,.82)*step(d,selected.z)*(.064+.67*smoothstep(selected.z-2.,selected.z,d));
   pixelColor=vec4(rgb,1.);

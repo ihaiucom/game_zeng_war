@@ -61,6 +61,7 @@ export function bake(m, motion) {
           : ['stand']
   for (const name of clipsWanted) {
     const seq = m.sequences.find((s) => s.name.toLowerCase().startsWith(name)) ||
+      m.sequences.find((s) => s.name.toLowerCase().includes(name)) ||
       m.sequences[0] || { interval: [0, 1] }
     const duration = Math.max(50, seq.interval[1] - seq.interval[0])
     const samples = motion ? Math.min(90, Math.max(2, Math.ceil(duration * 0.024))) : 1

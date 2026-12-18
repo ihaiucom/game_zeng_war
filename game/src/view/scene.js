@@ -1,5 +1,5 @@
 import { terrain } from './terrain.js'
-import { stats } from '../core/rules.js'
+import { power, novaRadius } from '../core/tactics.js'
 
 const horizontal = (x, y) => [x, y]
 const vertical = (x, y) => [-y, x]
@@ -64,7 +64,7 @@ export class Scene {
     const b = s.buildings[selected]
     const tower = b?.[0] ?? choice
     if (selected >= 0 && tower >= 0) {
-      const r = stats(tower, b?.[1] ?? 1).range * k
+      const r = power(s, tower, b?.[1] ?? 1, b?.[2]).range * k
       d('range', ...this.pads[selected], 1, 1, 0, r * 2.07, r * 2.07)
     }
     for (const l of map.lanes) {
@@ -124,6 +124,10 @@ export class Scene {
         )
       }
     }
+    if (this.aim) {
+      const side = 2.07 * novaRadius(s) * k
+      d('range', ...this.xy(...this.aim), 1, 1, 0, side, side)
+    }
     let next = 0
     for (const fx of this.effects) {
       const { e, at } = fx
@@ -159,6 +163,7 @@ export class Scene {
         d('shine', x, y - age * 0.06 * k, k * 0.16, fade)
       } else if (e[0] === 'build') d('burst3', ...this.pads[e[1]], 1.6 * k, fade)
       else if (e[0] === 'spell') d('nova', cx, cy, (1 - fade) * 5.2 * k, fade)
+      else if (e[0] === 'meteor' || e[0] === 'pulse') d('burst1', ...this.xy(e[1], e[2]), k * 4, fade)
       else if (e[0] === 'leak') d('burst1', cx, cy - 40 * k, k * 3, fade)
     }
     this.effects.length = next

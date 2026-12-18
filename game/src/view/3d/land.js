@@ -102,7 +102,7 @@ export function landscape(map) {
       c.stroke()
     }
   }
-  const rand = random(8230)
+  const rand = random(8230 + (map.index || 0) * 41)
   const between = (a, b) => a + rand() * (b - a)
   const objects = []
   function add(name, x, y, s, h, tag = 1, tint = [1, 1, 1]) {
@@ -147,7 +147,14 @@ export function landscape(map) {
     } else {
       const s = outside ? between(0.21, 0.47) : between(0.14, 0.28)
       const key = rand() < 0.4 ? 'pine' : rand() < 0.54 ? 'oak' : 'tree'
-      const tint = key === 'oak' ? [0.82, 1.02, 1.12] : [0.6, 1.03, 1.28]
+      const tint =
+        map.index === 1
+          ? [2.65, 0.62, 0.31]
+          : map.index === 2
+            ? [1.5, 1.76, 2.38]
+            : key === 'oak'
+              ? [0.82, 1.02, 1.12]
+              : [0.6, 1.03, 1.28]
       add(key, x, y, s, h, 2, rand() < 0.12 ? [1.66, 0.92, 0.43] : tint)
       shade(x, y, s * 152)
     }

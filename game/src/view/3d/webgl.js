@@ -1,10 +1,11 @@
 import * as code from './glsl.js'
-import { batches, maxObjects, maxFX, get } from './batches.js'
+import { batches, maxObjects, maxFX } from './batches.js'
 import { landscape, runeTextures } from './land.js'
 
 // WebGL 2 is available to many browsers on plain HTTP LAN origins.
 // Keep the render list, mesh format, timeline and camera shared with WebGPU.
-export async function glRenderer(map, canvas) {
+import { progress } from './loading.js'
+export async function glRenderer(map, canvas, assets) {
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -13,7 +14,7 @@ export async function glRenderer(map, canvas) {
     preserveDrawingBuffer: false,
   })
   if (!gl) throw Error('WebGL 2 unavailable')
-  const mobile = matchMedia('(pointer:coarse)').matches
+  const { pack, get, small: mobile, side } = assets
   const hdr = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
   const colorFormat = hdr ? gl.RGBA16F : gl.RGBA8
   const shadowSize = mobile ? 1024 : 2048
@@ -62,7 +63,7 @@ export async function glRenderer(map, canvas) {
   const fx = program('effects', code.fxVertex, code.fxFragment)
   const brighten = program('bloom', code.fullVertex, code.preFragment)
   const finish = program('grading', code.fullVertex, code.postFragment)
-  const pack = await get('pack.json', true)
+
   const land = landscape(map)
   const { meshList, fxList, drawMesh, sprite, drain } = batches(pack)
 
@@ -121,56 +122,26 @@ export async function glRenderer(map, canvas) {
 
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-  const side = mobile ? 256 : 512
+
   const mats = pack.materials.length
   const colors = texture(1, array, side, side, gl.RGBA8, mats, 6, true, gl.REPEAT)
   const details = texture(2, array, side, side, gl.RGBA8, mats, 6, true, gl.REPEAT)
-  let scaler
-  async function decode(src) {
-    if (typeof createImageBitmap === 'function') {
-      const response = await fetch(src)
-      if (!response.ok) throw Error('Missing ' + src)
-      const blob = await response.blob()
-      try {
-        return await createImageBitmap(blob, {
-          resizeWidth: side,
-          resizeHeight: side,
-          premultiplyAlpha: 'none',
-          colorSpaceConversion: 'none',
-        })
-      } catch (error) {
-        // Some mobile browsers expose ImageBitmap but reject its options.
-        if (!(error instanceof TypeError) && error.name !== 'NotSupportedError') throw error
-      }
-    }
-    const image = new Image()
-    image.src = src
-    await image.decode()
-    return image
-  }
   async function upload(index, detail) {
-    const src = './assets/' + (detail ? 'n' : 'c') + index + '.webp?pack=3'
-    const image = await decode(src)
-    let source = image
-    // Avoid uploading just the top left corner if bitmap resizing was ignored.
-    if (image.width !== side || image.height !== side) {
-      if (!scaler) {
-        scaler = document.createElement('canvas').getContext('2d')
-        scaler.canvas.width = scaler.canvas.height = side
-        scaler.globalCompositeOperation = 'copy'
-      }
-      scaler.drawImage(image, 0, 0, side, side)
-      source = scaler.canvas
-    }
+    const image = await assets.image((detail ? 'n' : 'c') + index + '.webp')
     bind(detail ? 2 : 1, array, detail ? details : colors)
-    gl.texSubImage3D(array, 0, 0, 0, index, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    gl.texSubImage3D(array, 0, 0, 0, index, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, image)
     image.close?.()
   }
   async function loadTextures() {
-    for (let i = 0; i < mats; i += 4) {
+    const batchSize = mobile ? 2 : 4
+    for (let i = 0; i < mats; i += batchSize) {
       await Promise.all(
-        pack.materials.slice(i, i + 4).flatMap((_, j) => [upload(i + j, false), upload(i + j, true)]),
+        pack.materials
+          .slice(i, i + batchSize)
+          .flatMap((_, j) => [upload(i + j, false), upload(i + j, true)]),
       )
+      const count = Math.min(i + batchSize, mats)
+      progress(80 + (15 * count) / mats, '装载材质 · WebGL 2', count + ' / ' + mats)
     }
     bind(1, array, colors)
     gl.generateMipmap(array)
@@ -206,7 +177,7 @@ export async function glRenderer(map, canvas) {
   data.set(new Float32Array(frames))
   texture(0, tex2, 1024, rows, gl.RGBA32F, 1, 1, false)
   gl.texSubImage2D(tex2, 0, 0, 0, 1024, rows, gl.RGBA, gl.FLOAT, data)
-  texture(3, tex2, land.canvas.width, land.canvas.height, gl.RGBA8)
+  const roads = texture(3, tex2, land.canvas.width, land.canvas.height, gl.RGBA8)
   gl.texSubImage2D(tex2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, land.canvas)
   const runes = runeTextures()
   texture(5, array, 256, 256, gl.RGBA8, runes.length)
@@ -233,6 +204,7 @@ export async function glRenderer(map, canvas) {
   const depth = gl.createRenderbuffer()
   let width, height, bw, bh, color, glow
   function resize(w, h, dpr) {
+    if (width === Math.round(w * dpr) && height === Math.round(h * dpr)) return
     width = canvas.width = Math.round(w * dpr)
     height = canvas.height = Math.round(h * dpr)
     bw = Math.max(1, width >> 2)
@@ -319,6 +291,12 @@ export async function glRenderer(map, canvas) {
     flush,
     resize,
     land: land.objects,
+    setMap(map) {
+      const next = landscape(map)
+      bind(3, tex2, roads)
+      gl.texSubImage2D(tex2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, next.canvas)
+      this.land = next.objects
+    },
     models: pack.models,
   }
 }
