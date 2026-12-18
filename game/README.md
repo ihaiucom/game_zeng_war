@@ -1,6 +1,6 @@
 # 霜环守望
 
-四路协防塔防游戏。三章远征各有 12 波，通关解锁下一章和本章精英难度。支持单人存档和 1 至 4 人协作。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
+四路协防塔防游戏。三个区域共 9 章、108 波。支持单人存档和 1 至 4 人协作。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
 
 ## 在线游玩与自动发布
 
@@ -42,6 +42,14 @@ npm start
 战役标题旁和右上角齿轮里会显示渲染方式和资源版本。浏览器优先使用 WebGPU，启动失败会尝试 WebGL 2。加载失败时可以重试或手动进入 2D 兼容版。触屏设备和窄屏使用经典低模，普通桌面使用高清包。也可直接打开[轻量 3D 版](https://ihaiucom.github.io/game_zeng_war/?renderer=webgl)。单独重建手机包可运行 `npm run assets:mobile`。请参阅[渲染与资源管线](../game-design/rendering.md)。
 
 ## 开始远征
+
+在战役菜单上方切换区域。每区首章都可以直接进入，普通通关后解锁本区下一章和该章的精英难度。接受重新出征会替换当前单人对局，历史战绩保留。
+
+| 区域 | 章节 | 推荐战术 |
+| --- | --- | --- |
+| 霜环山脉 | 翡翠谷、余烬峡口、霜月回廊 | 练习分路、转职、悬赏和破盾 |
+| 远海群岛 | 潮汐港、鎏金驿道、紫晶裂谷 | 涨潮前冻结，半程前截金，群攻拦住分裂的晶灵 |
+| 天穹遗迹 | 逐风台地、落雷神殿、日蚀王座 | 利用风台轮替，在落雷圈内减速，日蚀前冻结敌人 |
 
 1. 先在两翼各补一座输出塔。点上方敌情栏查看下一波的进攻路线、怪物构成和战备补给。接取悬赏会强化这一波敌军，守住所有敌人可多得金币。
 2. 点击守卫查看射程和战绩。可切换选敌优先级、升级或出售。凑齐三个同职业守卫激活羁绊，升至三级时二选一转职。
@@ -94,6 +102,8 @@ npm run lan
 | [core/tactics.js](src/core/tactics.js) | 转职、羁绊、补给、战利品、评级与计分 |
 | [campaign.js](src/campaign.js) | 章节选择、战报、奖励、结算和本机战绩 |
 | [maps/valley.js](src/maps/valley.js) | 地图 ID、曲线路线、建造点、波次、胜负条件 |
+| [maps/frontiers.js](src/maps/frontiers.js) 和 [core/conditions.js](src/core/conditions.js) | 群岛与遗迹的地图定义、战场规则与计时 |
+| [frontier-art.js](src/view/frontier-art.js) 和 [themes.js](src/view/3d/themes.js) | 关卡插画、地表色调与场景灯光位置 |
 | [tools/pack.mjs](tools/pack.mjs) 和 [poses.mjs](tools/poses.mjs) | 读取本机 MDX、DDS、FLAC，采样骨骼动作并打包 |
 | [renderer.js](src/view/3d/renderer.js) 与 [shaders.js](src/view/3d/shaders.js) | 3D WebGPU 管线、蒙皮、材质、阴影与后处理 |
 | [webgl.js](src/view/3d/webgl.js) 与 [glsl.js](src/view/3d/glsl.js) | 局域网 HTTP 等环境的 WebGL 2 渲染管线和着色器 |

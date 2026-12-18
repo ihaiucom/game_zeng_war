@@ -1,4 +1,6 @@
-import { missions, threats } from './maps/valley.js'
+import { missions, regions, threats } from './maps/valley.js'
+import { fieldRules } from './core/conditions.js'
+import { panorama } from './view/frontier-art.js'
 import { towers, price, enemies } from './core/rules.js'
 import { supplies, relics, paths, bonds, countTypes, scoreFor, starsFor } from './core/tactics.js'
 const recordKey = 'frostwatch.campaign.v1'
@@ -10,7 +12,8 @@ const key = (map, heroic) => map.id + (heroic ? ':hero' : '')
 function best(map, heroic = false) {
   return book[key(map, heroic)] || { stars: 0, score: 0 }
 }
-export const unlocked = (m) => !m.index || best(missions[m.index - 1]).stars > 0
+export const unlocked = (m) =>
+  missions[m.index - 1]?.region !== m.region || best(missions[m.index - 1]).stars > 0
 export function record(s, map) {
   const k = key(map, s.heroic),
     prior = best(map, s.heroic)
@@ -27,7 +30,7 @@ const stars = (n) =>
   '<span>' +
   '★'.repeat(3 - n) +
   '</span></span>'
-const nums = ['I', 'II', 'III']
+const nums = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX']
 // Three original chapter panoramas made of layered mountain and tower silhouettes.
 function vista(i) {
   const [base, mist, light, stone] = [
@@ -120,15 +123,27 @@ export function campaign(ui, s, map, mode, selected, heroic, play, choose, leave
   add(
     '<div class="ribbon">远 征 战 役 <span>✦　' +
       total +
-      ' / 9</span></div><div class="chapters"></div>',
+      ' / ' +
+      missions.length * 3 +
+      '</span></div><div class="regions" role="group" aria-label="选择远征区域"></div><div class="chapters"></div>',
   )
   const grid = content.querySelector('.chapters')
-  for (const m of missions) {
+  const tabs = content.querySelector('.regions')
+  for (const [i, name] of regions.entries()) {
+    const area = missions.filter((m) => m.region === i)
+    const target = area.find((m) => !best(m).stars && unlocked(m)) || area[0]
+    const region = document.createElement('button')
+    region.setAttribute('aria-pressed', chosen.region === i)
+    region.textContent = name
+    region.onclick = () => choose(target.index, false)
+    tabs.append(region)
+  }
+  for (const m of missions.filter((m) => m.region === chosen.region)) {
     const el = document.createElement('button')
     el.className = 'chapter'
     el.setAttribute('aria-pressed', m.index === selected)
     el.innerHTML =
-      vista(m.index) +
+      (m.condition ? panorama(m.condition) : vista(m.index)) +
       '<span><small>第 ' +
       nums[m.index] +
       ' 章</small><strong>' +
@@ -143,7 +158,9 @@ export function campaign(ui, s, map, mode, selected, heroic, play, choose, leave
   if (available) {
     const rec = best(chosen, heroic)
     add(
-      '<div class="ribbon"><span>12 波　·　' +
+      '<div class="ribbon"><span>' +
+        chosen.waves.length +
+        ' 波　·　' +
         chosen.gold +
         ' 金币　·　' +
         (heroic ? '精英' : '普通') +
@@ -177,7 +194,7 @@ export function campaign(ui, s, map, mode, selected, heroic, play, choose, leave
     )
   else add('<p>通关「' + missions[selected - 1].name + '」后可进入本章。</p>')
   if (!continuing && available)
-    add('<small class="footnote">保卫晶塔　·　结算耐久 ≥ 20　·　完成 3 次悬赏</small>')
+    add('<small class="footnote">每区首章可直接进入　·　通关解锁本区下一章</small>')
 }
 const glyphs = {
   ice: 'M20 2v36M4 11l32 18M4 29l32-18M14 6l6 6 6-6M14 34l6-6 6 6M5 18l8-2-2-8M29 32l-2-8 8-2M5 22l8 2-2 8M29 8l-2 8 8 2',
@@ -239,6 +256,10 @@ export function report(ui, s, map, act) {
   const wave = currentWave(s, map)
   const counts = countTypes(s.buildings)
   title.textContent = map.name + ' · 战报'
+  if (map.condition) {
+    const [label, desc] = fieldRules[map.condition]
+    add('<p class="field-rule"><b>' + label + '</b>　' + desc + '</p>')
+  }
   add(
     '<div class="ribbon">' +
       wave.name +
@@ -324,13 +345,17 @@ export function report(ui, s, map, act) {
 export function result(ui, s, map, mode, replay, travel) {
   const { title, add, button, close } = ui
   const won = s.phase === 'won'
-  title.textContent = won ? (map.index === 2 ? '霜环远征胜利' : '守住了' + map.name) : '晶塔已陷落'
   const next = missions[map.index + 1]
+  title.textContent = won
+    ? next?.region !== map.region
+      ? regions[map.region] + ' · 凯旋'
+      : '守住了' + map.name
+    : '晶塔已陷落'
   add('<div class="trophy">' + stars(starsFor(s)) + '<strong>' + scoreFor(s) + ' 分</strong></div>')
   add(
     '<div class="lineup">' +
       [
-        ['波次', s.wave + ' / 12'],
+        ['波次', s.wave + ' / ' + map.waves.length],
         ['耐久', s.hp + ' / 30'],
         ['击杀', s.kills],
         ['消灭领主', s.bossKills],
@@ -363,7 +388,13 @@ export function result(ui, s, map, mode, replay, travel) {
         (s.contracts >= 3 ? '★' : '☆') +
         ' 完成 3 次悬赏</p>',
     )
-  if (won && next) button('下一章 · ' + next.name, () => travel(next, false), 'primary')
+  if (map.condition === 'cargo') add('<p>本场共截获 <b>' + s.cargoGold + '</b> 金币。</p>')
+  if (won && next)
+    button(
+      (next.region === map.region ? '下一章 · ' : '前往' + regions[next.region] + ' · ') + next.name,
+      () => travel(next, false),
+      'primary',
+    )
   else if (won && !s.heroic) button('挑战精英 · ' + map.name, () => travel(map, true), 'primary')
   button('再战一局', replay, won ? '' : 'primary')
   if (mode === 'solo') button('返回战役', () => travel())

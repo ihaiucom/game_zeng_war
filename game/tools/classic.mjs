@@ -1,4 +1,36 @@
 import { bake } from './poses.mjs'
+import { vec3 } from 'gl-matrix'
+
+// Some double-sided cloth has zero normals. Use the largest adjacent face;
+// summing front and back here would produce another zero vector.
+function repairNormals({ vertices, normals, faces }) {
+  const missing = new Map()
+  for (let i = 0; i < normals.length; i += 3) {
+    if (Math.hypot(...normals.subarray(i, i + 3)) < 0.01) missing.set(i, 0)
+  }
+  if (!missing.size) return
+  const point = (i) => vertices.subarray(i, i + 3)
+  const u = vec3.create(),
+    v = vec3.create(),
+    n = vec3.create()
+  for (let j = 0; j < faces.length; j += 3) {
+    const a = faces[j] * 3,
+      b = faces[j + 1] * 3,
+      c = faces[j + 2] * 3
+    vec3.subtract(u, point(b), point(a))
+    vec3.subtract(v, point(c), point(a))
+    vec3.cross(n, u, v)
+    const area = vec3.length(n)
+    if (!area) continue
+    vec3.normalize(n, n)
+    for (const i of [a, b, c])
+      if (missing.has(i) && area > missing.get(i)) {
+        normals.set(n, i)
+        missing.set(i, area)
+      }
+  }
+  for (const [i, area] of missing) if (!area) normals.set([0, 0, 1], i)
+}
 
 // Classic geosets assign a vertex to a matrix group (not the HD four-weight SKIN chunk).
 // Average the complete group offline. Some archers reference seven bones per vertex.
@@ -21,6 +53,7 @@ export function classic(m, motion) {
     return (idx >= 0 ? alpha.values[idx][0] : (anim?.alpha ?? 1)) > 0.01
   })
   for (const g of m.geosets) {
+    repairNormals(g)
     const groupIds = []
     let cursor = 0
     for (const size of g.matrixGroups) {

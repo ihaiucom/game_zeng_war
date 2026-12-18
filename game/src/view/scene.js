@@ -1,3 +1,4 @@
+import { windPad, stormRadius, highTide } from '../core/conditions.js'
 import { terrain } from './terrain.js'
 import { power, novaRadius } from '../core/tactics.js'
 
@@ -64,11 +65,12 @@ export class Scene {
     const b = s.buildings[selected]
     const tower = b?.[0] ?? choice
     if (selected >= 0 && tower >= 0) {
-      const r = power(s, tower, b?.[1] ?? 1, b?.[2]).range * k
+      const r = power(s, tower, b?.[1] ?? 1, b?.[2], undefined, selected).range * k
       d('range', ...this.pads[selected], 1, 1, 0, r * 2.07, r * 2.07)
     }
     for (const l of map.lanes) {
       const [x, y] = this.xy(l.nodes[0].x, l.nodes[0].y)
+      if (s.condition === 'tide' && s.phase === 'battle' && highTide(s.time)) d('burst0', x, y, k * 2, 1)
       d('gate', x, y, k)
       d('burst1', x, y - 15 * k, k, 0.4 + 0.15 * Math.sin(t * 3))
       for (let i = 0; i < 4; i++) {
@@ -78,6 +80,7 @@ export class Scene {
     }
     this.pads.forEach(([x, y], slot) => {
       const a = s.buildings[slot]
+      if (windPad(s, slot)) d('highlight', x, y, k * 1.35, 0.95)
       if (slot === selected) d('highlight', x, y, k, 1)
       if (a) {
         d('tower' + a[0], x, y, k)
@@ -102,10 +105,12 @@ export class Scene {
       )
     const mix = Math.min(1, Math.max(0, (now - this.changed) / this.interval))
     for (const m of s.mobs) {
-      const [id, kind, tx, ty, hp, status] = m
+      const [id, kind, tx, ty, hp, status, aura, mark] = m
       const p = this.prior.get(id)
       const [x, y] = this.xy(p ? p[2] + (tx - p[2]) * mix : tx, p ? p[3] + (ty - p[3]) * mix : ty)
-      const scale = k * [0.9, 0.8, 1.02, 1.72][kind]
+      const scale = k * (mark === 2 ? 0.59 : [0.9, 0.8, 1.02, 1.72][kind])
+      if (mark === 1) d('shine', x, y - 32 * k, k * 0.65, 1)
+      if (aura === 1) d('burst0', x, y - 16 * k, k * 1.15, 0.63)
       d('shadow', x, y, scale)
       d('mob' + kind + (status === 2 ? 0 : Math.floor(t * 10 + id) % 4), x, y, scale)
       if (status === 2) d('frozen', x, y, scale)
@@ -123,6 +128,10 @@ export class Scene {
           32 * scale,
         )
       }
+    }
+    if (s.strike && s.phase === 'battle') {
+      const diameter = stormRadius * k * 2.07
+      d('range', ...this.xy(s.strike.x, s.strike.y), 1, 1, 0, diameter, diameter)
     }
     if (this.aim) {
       const side = 2.07 * novaRadius(s) * k
@@ -163,6 +172,7 @@ export class Scene {
         d('shine', x, y - age * 0.06 * k, k * 0.16, fade)
       } else if (e[0] === 'build') d('burst3', ...this.pads[e[1]], 1.6 * k, fade)
       else if (e[0] === 'spell') d('nova', cx, cy, (1 - fade) * 5.2 * k, fade)
+      else if (e[0] === 'thunder') d('burst2', ...this.xy(e[1], e[2]), k * 5, fade)
       else if (e[0] === 'meteor' || e[0] === 'pulse') d('burst1', ...this.xy(e[1], e[2]), k * 4, fade)
       else if (e[0] === 'leak') d('burst1', cx, cy - 40 * k, k * 3, fade)
     }

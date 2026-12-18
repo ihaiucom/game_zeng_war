@@ -1,3 +1,4 @@
+import { themes } from './themes.js'
 import { random } from '../paint.js'
 
 const TAU = 2 * Math.PI
@@ -94,7 +95,7 @@ export function landscape(map) {
     [56, 193],
     [51, 255],
   ]) {
-    c.lineWidth = w
+    c.lineWidth = map.condition ? w * 0.82 : w
     c.strokeStyle = 'rgb(' + r + ',0,0)'
     for (const lane of map.lanes) {
       c.beginPath()
@@ -140,21 +141,24 @@ export function landscape(map) {
       if (map.pads.some((p) => Math.hypot(p[0] - x, p[1] - y) < (rock ? 54 : 81))) continue
     }
     const h = height(x, y) - 2
-    if (rock) {
+    if ((map.condition === 'split' || map.condition === 'storm') && outside && rock && rand() < 0.4) {
+      add(
+        'crystal',
+        x,
+        y,
+        between(0.08, 0.27),
+        h,
+        6,
+        map.condition === 'split' ? [1.6, 0.3, 2.4] : [0.32, 1.4, 2.7],
+      )
+    } else if (rock) {
       const s = outside ? between(0.23, 0.83) : between(0.066, 0.27)
       add('rock', x, y, s, h - 7 * s)
       shade(x, y, s * 101)
     } else {
       const s = outside ? between(0.21, 0.47) : between(0.14, 0.28)
       const key = rand() < 0.4 ? 'pine' : rand() < 0.54 ? 'oak' : 'tree'
-      const tint =
-        map.index === 1
-          ? [2.65, 0.62, 0.31]
-          : map.index === 2
-            ? [1.5, 1.76, 2.38]
-            : key === 'oak'
-              ? [0.82, 1.02, 1.12]
-              : [0.6, 1.03, 1.28]
+      const tint = themes[map.index]?.leaves ?? (key === 'oak' ? [0.82, 1.02, 1.12] : [0.6, 1.03, 1.28])
       add(key, x, y, s, h, 2, rand() < 0.12 ? [1.66, 0.92, 0.43] : tint)
       shade(x, y, s * 152)
     }

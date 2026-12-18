@@ -93,7 +93,7 @@ test('camp supplies have a single budget per wave and repairs are limited', () =
   assert.equal(starsFor({ phase: 'lost', hp: 0, contracts: 3 }), 0)
 })
 test('chapter maps expose different routes, boss mechanics and 16 accessible slots', () => {
-  assert.equal(new Set(missions.map((m) => Math.round(m.lanes[0].length))).size, 3)
+  assert.equal(new Set(missions.map((m) => Math.round(m.lanes[0].length))).size, missions.length)
   for (const map of missions) {
     assert.equal(map.pads.length, 16)
     for (const [x, y] of map.pads) {

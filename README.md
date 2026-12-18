@@ -2,7 +2,7 @@
 
 **[在线游玩](https://ihaiucom.github.io/game_zeng_war/)**　·　[游戏说明](game/README.md)　·　[发布记录](https://github.com/ihaiucom/game_zeng_war/actions/workflows/pages.yml)
 
-从翡翠谷出发，守住余烬峡口，最后挑战霜月回廊。每章 12 波，领主每 4 波来袭。搭配四类守卫和八个转职方向，选择战利品，接取悬赏，争取三星通关和精英战绩。
+三个区域共 9 章、108 波。点战役页上的「霜环山脉」「远海群岛」或「天穹遗迹」，任选一个区域的首章出发。每章 12 波，领主每 4 波来袭。搭配四类守卫和八个转职方向，选择战利品，接取悬赏，争取 27 星和精英战绩。
 
 手机默认使用经典低模，桌面使用高清资源。加载页显示下载量和启动进度，战役标题旁可查看实际的 3D 渲染方式。浏览器无法启动 WebGPU 时会尝试 WebGL 2，也可直接打开[轻量 3D 版](https://ihaiucom.github.io/game_zeng_war/?renderer=webgl)。
 

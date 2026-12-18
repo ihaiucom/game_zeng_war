@@ -1,3 +1,4 @@
+import { terrainStyle } from './themes.js'
 export const shaders = `
 // All stages project from map coordinates. +Z is elevation.
 struct Params {
@@ -205,9 +206,7 @@ fn noise(p:vec2f)->f32{
   var rgb=c*c*ambient*shade*(1.-masks.b*.65)+magic(p)*.265;
   rgb+=vec3f(.028,.11,.13)*water*waves*.52;
   let fire=vec3f(1.4,.49,.055);
-  let d1=nearLight(abs(p),vec3f(172,229,13),52.);
-  let d2=nearLight(abs(p),vec3f(475,88,15),58.);
-  rgb+=fire*(d1*d1+d2*d2)*.62;
+  ${terrainStyle(true)}
   if(u.selected.w==1.){rgb=mix(rgb.bgr*vec3f(.96,.60,.45),vec3f(.64,.082,.012)*(waves+.25),water)+vec3f(.055,.009,.003);}
   if(u.selected.w==2.){rgb=mix(rgb*vec3f(.63,.89,1.32)+vec3f(.09,.15,.21)*shade*(1.-road),vec3f(.054,.29,.59)*waves,water);}
   let d=length(f-u.selected.xy);

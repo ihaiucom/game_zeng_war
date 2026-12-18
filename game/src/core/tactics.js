@@ -1,4 +1,5 @@
 import { stats, HZ } from './rules.js'
+import { windPad } from './conditions.js'
 
 export const priorities = ['最靠前', '最强敌', '迅足优先']
 export const supplies = {
@@ -68,7 +69,7 @@ export function countTypes(buildings) {
   return totals
 }
 // Battle, the range overlay and the inspection panel share the same modifiers.
-export function power(state, type, level, branch = 0, counts = countTypes(state.buildings)) {
+export function power(state, type, level, branch = 0, counts = countTypes(state.buildings), slot) {
   const v = stats(type, level)
   const has = (id) => state.relics?.includes(id)
   const linked = counts[type] >= 3
@@ -98,6 +99,10 @@ export function power(state, type, level, branch = 0, counts = countTypes(state.
   }
   if (has('fury')) v.gap = Math.round(v.gap * 0.85)
   v.damage = Math.round(v.damage)
+  if (windPad(state, slot)) {
+    v.range += 36
+    v.gap = Math.max(1, Math.round(v.gap * 0.75))
+  }
   return v
 }
 export function award(w) {

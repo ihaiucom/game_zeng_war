@@ -1,5 +1,6 @@
 import { CAP, HZ, SPELL, towers, enemies, price, refund } from './rules.js'
 import { locate } from './path.js'
+import { fieldTick, highTide } from './conditions.js'
 import { award, countTypes, draftFor, novaRadius, power, priorities, supplies } from './tactics.js'
 
 // Component columns. A zero id denotes a free slot.
@@ -18,6 +19,7 @@ const components = {
   ice: Uint8Array,
   rage: Uint8Array,
   age: Uint32Array,
+  mark: Uint8Array, // 1 carries gold, 2 is a crystal fragment
 }
 const tower = (type) => ({ type, level: 1, cd: 0, branch: 0, aim: 0, stun: 0, kills: 0, damage: 0 })
 
@@ -59,6 +61,11 @@ export function createWorld(map, { heroic = false, seed = 73 } = {}) {
     bossKills: 0,
     supply: '',
     repairs: 2,
+    condition: map.condition,
+    cargoGold: 0,
+    shardCount: 0,
+    strike: null,
+    pending: [],
   }
 }
 
@@ -115,7 +122,8 @@ export function command(w, c) {
     if (w.draft.length) return '请先选择战利品'
     w.phase = 'battle'
     w.wave++
-    w.time = w.spawned = 0
+    w.time = w.spawned = w.shardCount = 0
+    w.strike = null
     w.openingHp = w.hp
     w.openingKills = w.kills
     return
@@ -191,7 +199,7 @@ function place(w, i) {
   u.x[i] = x
   u.y[i] = y
 }
-function spawn(w, lane, kind, d = 0) {
+function spawn(w, lane, kind, d = 0, mark = 0, hp = 0) {
   const u = w.units,
     i = u.id.indexOf(0)
   if (i < 0) return false
@@ -199,9 +207,9 @@ function spawn(w, lane, kind, d = 0) {
   u.kind[i] = kind
   u.lane[i] = lane
   const wave = w.map.waves[w.wave - 1]
-  u.hp[i] = u.max[i] = Math.round(
-    wave.hp * enemies[kind].hp * (w.heroic ? 1.29 : 1) * (w.bounty ? 1.22 : 1),
-  )
+  u.mark[i] = mark
+  u.hp[i] = u.max[i] =
+    hp || Math.round(wave.hp * enemies[kind].hp * (w.heroic ? 1.29 : 1) * (w.bounty ? 1.22 : 1))
   u.shield[i] = wave.trait === 'ward' && kind === 2 ? Math.round(u.max[i] * 0.45) : 0
   u.age[i] = u.rage[i] = u.chill[i] = u.slow[i] = u.ice[i] = 0
   u.d[i] = d
@@ -231,6 +239,7 @@ function bossSkill(w, i, trait) {
 }
 function move(w, wave) {
   const u = w.units
+  const current = w.condition === 'tide' ? (highTide(w.time) ? 1.55 : 0.85) : 1
   for (let i = 0; i < CAP; i++) {
     if (!u.id[i]) continue
     u.age[i]++
@@ -241,18 +250,26 @@ function move(w, wave) {
     }
     const k = enemies[u.kind[i]],
       path = w.map.lanes[u.lane[i]]
-    if (u.kind[i] === 3) bossSkill(w, i, wave.trait)
+    if (u.kind[i] === 3) {
+      bossSkill(w, i, wave.trait)
+      if (w.condition === 'eclipse' && w.wave === w.map.waves.length) {
+        bossSkill(w, i, 'quake')
+        bossSkill(w, i, 'wrath')
+      }
+    }
     if (wave.trait === 'regen' && u.age[i] % HZ === 0)
       u.hp[i] = Math.min(u.max[i], u.hp[i] + Math.ceil(u.max[i] * 0.06))
     if (wave.trait === 'dash' && u.kind[i] === 1 && u.d[i] > path.length * 0.5) u.rage[i] = 1
     u.d[i] +=
       (k.speed *
         wave.speed *
+        current *
         (u.rage[i] ? 1.52 : 1) *
         (w.bounty ? 1.12 : 1) *
         (w.heroic ? 1.07 : 1) *
         (u.slow[i] ? 0.65 : 1)) /
       HZ
+    if (u.mark[i] === 1 && u.d[i] >= path.length * 0.5) u.mark[i] = 0
     if (u.d[i] >= path.length) {
       w.hp = Math.max(0, w.hp - k.leak)
       u.id[i] = 0
@@ -278,7 +295,17 @@ function hurt(w, i, damage, b) {
   const blocked = Math.min(damage, u.shield[i])
   u.shield[i] -= blocked
   if ((u.hp[i] -= damage - blocked) > 0) return
-  w.gold += enemies[u.kind[i]].gold
+  if (u.mark[i] !== 2) w.gold += enemies[u.kind[i]].gold
+  if (u.mark[i] === 1) {
+    w.gold += 18
+    w.cargoGold += 18
+    w.events.push(['cargo', u.x[i], u.y[i]])
+  }
+  // Spawn after attack resolution. The killing blast must not hit newly created fragments.
+  if (w.condition === 'split' && u.kind[i] === 2) {
+    const hp = Math.ceil(u.max[i] * 0.15)
+    for (const offset of [0, 24]) w.pending.push([u.lane[i], Math.max(0, u.d[i] - offset), hp])
+  }
   if (u.kind[i] === 3) w.bossKills++
   w.energy = Math.min(100, w.energy + (w.relics.includes('comet') ? 6 : 3))
   if (b) b.kills = (b.kills || 0) + 1
@@ -318,7 +345,7 @@ function attack(w) {
     }
     if (b.cd > 0 && --b.cd > 0) continue
     const [x, y] = w.map.pads[s],
-      v = power(w, b.type, b.level, b.branch, counts)
+      v = power(w, b.type, b.level, b.branch, counts, s)
     let i = target(w, x, y, v.range, null, b.aim)
     if (i < 0) continue
     b.cd = v.gap
@@ -372,17 +399,24 @@ export function step(w) {
   if (w.cooldown) w.cooldown--
   while (w.spawned < wave.spawns.length && wave.spawns[w.spawned].at <= w.time) {
     const p = wave.spawns[w.spawned]
-    if (!spawn(w, p.lane, p.kind)) break
+    if (!spawn(w, p.lane, p.kind, 0, p.cargo ? 1 : 0)) break
     w.spawned++
   }
   w.time++
   move(w, wave)
+  if (w.condition && !w.stress) fieldTick(w, hurt)
   attack(w)
+  while (w.pending.length && w.count < CAP) {
+    const [lane, d, hp] = w.pending.shift()
+    spawn(w, lane, 0, d, 2, hp)
+    w.shardCount++
+  }
   if (w.stress) {
     while (w.count < w.stress) spawn(w, w.next % w.map.lanes.length, w.next % 3)
     w.hp = w.map.hp
     return
   }
+  if (!w.count && w.spawned === wave.spawns.length) w.strike = null
   const result = w.map.result(w)
   if (result) w.phase = result
   else if (w.spawned === wave.spawns.length && !w.count) w.phase = 'ready'
@@ -420,12 +454,13 @@ export function snapshot(w) {
         Math.ceil((100 * u.hp[i]) / u.max[i]),
         u.ice[i] ? 2 : u.slow[i] ? 1 : 0,
         u.shield[i] ? 1 : u.rage[i] ? 2 : 0,
+        u.mark[i],
       ])
   const buildings = w.buildings.map((b) =>
     b ? [b.type, b.level, b.branch || 0, b.aim || 0, b.stun || 0] : null,
   )
   const tally = w.buildings.map((b) => (b ? [b.damage || 0, b.kills || 0] : null))
-  const { map, units, events, seed, ...state } = w
+  const { map, units, events, seed, pending, ...state } = w
   return {
     ...state,
     relics: w.relics.slice(),

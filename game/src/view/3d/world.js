@@ -1,3 +1,5 @@
+import { themes } from './themes.js'
+import { highTide, windPad, stormRadius } from '../../core/conditions.js'
 import { power, novaRadius } from '../../core/tactics.js'
 import { random } from '../paint.js'
 
@@ -220,7 +222,8 @@ export class World3D {
     const selection = focus >= 0 ? focus : hover
     const b = s.buildings[selection]
     const type = b?.[0] ?? choice
-    const range = type >= 0 && selection >= 0 ? power(s, type, b?.[1] ?? 1, b?.[2]).range : -1
+    const range =
+      type >= 0 && selection >= 0 ? power(s, type, b?.[1] ?? 1, b?.[2], undefined, selection).range : -1
     const [sx, sy] = map.pads[selection] || [0, 0]
     const params = new Float32Array([
       (2 * scale) / innerWidth,
@@ -252,16 +255,16 @@ export class World3D {
     }
     for (const side of [-1, 1]) {
       mesh('bridge', 0, side * 333, -13, 0, 0.251, [0.13, 0.69, 1], 1)
-      mesh('banner', side * 73, -49, 1, Math.PI * 0.5, 0.69, cyan, 1)
+      if (!map.condition) mesh('banner', side * 73, -49, 1, Math.PI * 0.5, 0.69, cyan, 1)
+      else mesh('banner', side * 61, -274, 1, 0, 0.48, cyan, 1)
       mesh('lamp', side * 80, -288, 0, 0, 0.34, amber, 1)
       glint(side * 80, -288, 69, 78, amber, 0.36)
       mesh('lion', side * 548, 0, 0, side > 0 ? 2.81 : 0.33, 0.38, [0.64, 0.9, 1.1], 1)
       for (const dir of [-1, 1]) {
         mesh('crystal', side * 522, dir * 35, 2, 0.85, 0.108, cyan, 6)
-        for (const [x, y] of [
-          [side * (map.index === 1 ? 66 : 172), dir * (map.index === 2 ? 247 : 229)],
-          [side * 475, dir * (map.index === 1 ? 45 : 88)],
-        ]) {
+        for (const [a0, b0] of themes[map.index].lamps) {
+          const x = side * a0,
+            y = dir * b0
           mesh('brazier', x, y, 1, 0.1, 0.5, amber, 1)
           const a = 1 + 0.14 * Math.sin(time * 9 + x) + 0.13 * Math.cos(time * 6 + y)
           glint(x, y, 27, 86, amber, a * 0.36)
@@ -286,12 +289,25 @@ export class World3D {
       const { x, y } = lane.nodes[0]
       if (s.phase === 'ready' && wave.lanes.includes(index)) {
         const ink = wave.boss ? fire : amber
+        if (map.condition) {
+          for (let i = 0; i < 11; i++) {
+            const pos = (time * 0.1 + i / 11) % 1
+            const p = lane.nodes[Math.floor(pos * (lane.nodes.length - 1))]
+            if (Math.hypot(p.x, p.y) > 85) star(p.x, p.y, 6, 14, ink, 0.7)
+          }
+        }
         decal(5, x, y, 4, 156, ink, time * 0.48, 0.83)
         for (let k = 0; k < 4; k++) {
           const q = (time * 0.67 + k / 4) % 1,
             p = lane.nodes[Math.floor(q * 17)]
           star(p.x, p.y, 15, 20, ink, 1.5 - q)
         }
+      }
+      if (s.condition === 'tide' && s.phase === 'battle' && highTide(s.time)) {
+        const i = Math.floor(((s.time % 40) / 40) * (lane.nodes.length - 1))
+        const p = lane.nodes[i]
+        decal(2, p.x, p.y, 3, 118, cyan, time, 0.76)
+        glint(p.x, p.y, 17, 156, cyan, 0.76)
       }
       decal(4, x, y, 1, 165)
       mesh('gate', x, y, 0, this.vertical ? 0 : Math.PI * 0.5, 0.252, fire, 4)
@@ -333,6 +349,13 @@ export class World3D {
         tower = s.buildings[i]
       const hot = selection === i
       decal(4, x, y, 0.5, 107)
+      if (windPad(s, i)) {
+        decal(5, x, y, 3, 112, leaf, time * 0.7, 0.94)
+        for (let j = 0; j < 3; j++) {
+          const t = j * 2.094 + time * 2.4
+          star(x + 40 * Math.cos(t), y + 40 * Math.sin(t), 14 + 12 * Math.sin(t), 23, leaf, 1.3)
+        }
+      }
       const platform = tower ? 1.08 : hot ? 0.97 : 0.84
       mesh('plinth', x, y, 0, 0, platform, pure, 8)
       if (!tower) {
@@ -375,13 +398,18 @@ export class World3D {
         for (let n = 0; n < lvl; n++) star(x + (n - (lvl - 1) / 2) * 11, y, 98, 17, amber, 1.4)
     }
     const mix = clamp((now - this.changed) / this.interval, 0, 1)
-    for (const [id, kind, tx, ty, hp, status, aura] of s.mobs) {
+    for (const [id, kind, tx, ty, hp, status, aura, mark] of s.mobs) {
       const prev = this.prior.get(id)
       const x = prev ? prev[2] + (tx - prev[2]) * mix : tx,
         y = prev ? prev[3] + (ty - prev[3]) * mix : ty
-      const size = [0.44, 0.265, 0.51, 0.36][kind]
+      const size = mark === 2 ? 0.29 : [0.44, 0.265, 0.51, 0.36][kind]
       const angle = this.direction.get(id) || 0
       const z = kind === 3 ? 92 : kind === 1 ? 33 : 47
+      if (mark === 1) {
+        decal(2, x, y, 2, 80, amber, time * 2, 1.6)
+        star(x, y, z + 20, 36, amber, 2)
+      }
+      if (mark === 2) glint(x, y, 21, 59, purple, 0.8)
       if (aura === 1) fx(3, x, y, z * 0.44, z * 1.42, z * 1.52, cyan, 0.98)
       if (aura === 2) glint(x, y, 19, z * 1.9, fire, 1)
       if (kind === 3) decal(5, x, y, 1, 123, fire, -time, 1)
@@ -420,6 +448,12 @@ export class World3D {
         alpha,
         Math.atan2(y1 - y0, x1 - x0),
       )
+    }
+    if (s.strike && s.phase === 'battle') {
+      const { x, y, at } = s.strike
+      decal(5, x, y, 4, stormRadius * 2.14, cyan, time, 1)
+      decal(2, x, y, 5, (stormRadius * 2.14 * (at - s.time)) / 30, white, -time, 0.86)
+      glint(x, y, 14, 130, cyan, 0.67)
     }
     if (this.aim) {
       const [x, y] = this.aim
@@ -482,11 +516,21 @@ export class World3D {
             star(a + Math.cos(j * 2) * step, b + Math.sin(j * 2) * step, 18 + step, 10, col, fade)
           }
         }
+      } else if (e[0] === 'cargo') {
+        star(e[1], e[2], 15 + age * 0.16, 72, amber, fade * 2)
+      } else if (e[0] === 'thunder') {
+        const [, x, y, r] = e
+        decal(2, x, y, 7, r * 2, cyan, time, fade)
+        glint(x, y, 24, 275, cyan, fade * 3)
+        for (let i = 0; i < 8; i++) {
+          const dx = (j) => Math.sin(j * 3.72) * 26
+          streak(x + dx(i), y, 15 + i * 58, x + dx(i + 1), y, 73 + i * 58, 24, cyan, fade * 2)
+        }
       } else if (e[0] === 'meteor' || e[0] === 'pulse') {
         const [, x, y] = e,
           meteor = e[0] === 'meteor'
         const r = meteor ? e[3] : 148,
-          col = e[3] === 'rally' ? leaf : fire
+          col = e[3] === 'rally' ? leaf : e[3] === 'eclipse' ? purple : fire
         const p = 1 - fade
         if (meteor && p < 0.33) {
           const z = 380 * (1 - p * 3)

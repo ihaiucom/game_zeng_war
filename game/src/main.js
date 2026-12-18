@@ -1,5 +1,6 @@
 import { loadAssets, compact, progress, recovery, chooseRenderer } from './view/3d/loading.js'
 import { missions } from './maps/valley.js'
+import { fieldStatus, windPad } from './core/conditions.js'
 import {
   power,
   priorities,
@@ -211,6 +212,10 @@ function notify(msg) {
   $('notice').hidden = false
   noticeTimer = setTimeout(() => ($('notice').hidden = true), 2000)
 }
+function clearNotice() {
+  clearTimeout(noticeTimer)
+  $('notice').hidden = true
+}
 function clearSelection() {
   setAim(false)
   choice = focus = -1
@@ -246,7 +251,7 @@ function inspect() {
     actions = ''
   if (b) {
     const [type, lvl, branch, aim, stun] = b
-    const v = power(state, type, lvl, branch)
+    const v = power(state, type, lvl, branch, undefined, focus)
     const name = paths[type][branch - 1]?.[0] || towers[type].name
     const same = countTypes(state.buildings)[type]
     text =
@@ -255,6 +260,7 @@ function inspect() {
       ' · ' +
       lvl +
       ' 级</b>　<small>' +
+      (windPad(state, focus) ? '风台强化 · ' : '') +
       (stun ? '震慑中' : same >= 3 ? '羁绊生效' : '羁绊 ' + same + '/3') +
       '</small>' +
       '<p>伤害 ' +
@@ -281,7 +287,10 @@ function inspect() {
     const t = towers[choice]
     text =
       '<b>' + t.name + ' · 选择建造点</b><p>' + t.desc + '<br>同职业 3 名 · ' + bonds[choice] + '</p>'
-  } else text = '<b>已选中地块</b><p>点击下方卡片建造防御塔</p>'
+  } else
+    text = windPad(state, focus)
+      ? '<b>风台强化</b><p>射程 +36 · 攻击间隔减少 25%</p>'
+      : '<b>已选中地块</b><p>点击下方卡片建造防御塔</p>'
   const html =
     '<div>' + text + '</div>' + actions + '<button class="dismiss" aria-label="取消选择">×</button>'
   if (box.dataset.source === html) return
@@ -311,6 +320,7 @@ function enter(m, hard, changing = false) {
 }
 function changeMap(next) {
   if (!next || next === map) return
+  clearNotice()
   map = next
   scene.map = map
   gpu.setMap?.(map)
@@ -376,19 +386,20 @@ function orders(s, prev) {
   $('campaign').hidden = mode === 'team'
   $('intel').classList.toggle('danger', v.boss)
   const total = bosses.reduce((sum, m) => sum + m[4], 0)
-  display('forecast', (v.boss ? '♛ ' : '') + v.name)
+  const status = battle && fieldStatus(s)
+  display('forecast', (v.boss ? '♛ ' : '') + (bosses.length && status ? status : v.name))
   display(
     'delta',
     battle
       ? bosses.length
         ? '领主 × ' + bosses.length + ' · ' + Math.ceil(total / bosses.length) + '%'
-        : (s.bounty ? '悬赏中 · ' : '') + '击杀 ' + s.kills
+        : status || (s.bounty ? '悬赏中 · ' : '') + '击杀 ' + s.kills
       : ready
         ? v.spawns.length + ' 只 · 补给 ›'
         : '已结束',
   )
   $('progress').style.width = battle
-    ? (bosses.length ? total / v.counts[3] : 100 * (1 - left / v.spawns.length)) + '%'
+    ? (bosses.length ? total / v.counts[3] : 100 * (1 - left / (v.spawns.length + s.shardCount))) + '%'
     : '0%'
   display('bounty', s.bounty ? '✓ 已接取' : '悬赏 +' + bountyReward(s.wave + 1))
   $('bounty').setAttribute('aria-pressed', String(s.bounty))
@@ -412,13 +423,25 @@ function orders(s, prev) {
       quake: '领主每 5 秒震慑，霜爆可打断',
       wrath: '领主半血狂暴，留星陨破盾',
     }
+    const fieldHints = {
+      tide: '退潮 4 秒，涨潮加速 2 秒 · 留好霜爆',
+      cargo: '半程前消灭金环迅足 · 每只额外 18 金币',
+      split: '铁卫阵亡分裂成两只晶灵 · 推荐炎炮',
+      wind: '青色风台射程 +36 · 攻击间隔减少 25%',
+      storm: '蓝圈出现 1.5 秒后落雷 · 冰弓可留敌',
+      eclipse: '第 5 秒日蚀加盾 · 提前冻结或留星陨',
+    }
     display(
       'objective',
       s.bounty
         ? '悬赏已接取 · 无漏怪可获额外金币'
-        : s.wave === 0 && s.gold === map.gold
-          ? '点下方守卫，再点金色 + 号建造 · 左右各补一座'
-          : hints[v.trait] || '守住 12 波 · 点击现有守卫升级或更改目标',
+        : map.condition && (!s.wave || !v.boss)
+          ? fieldHints[map.condition]
+          : map.condition === 'eclipse' && s.wave === 11
+            ? '永夜之王 · 治疗、震慑、狂暴同时生效'
+            : s.wave === 0 && s.gold === map.gold
+              ? '点下方守卫，再点金色 + 号建造 · 左右各补一座'
+              : hints[v.trait] || '守住 12 波 · 点击现有守卫升级或更改目标',
     )
   }
   if (!battle && aiming) setAim(false)
@@ -493,7 +516,7 @@ function receive(data) {
     if (focus === i) inspect()
   })
   if (phase !== data.phase) restartSamples()
-  if (phase === 'battle' && data.phase === 'ready') {
+  if (phase === 'battle' && data.phase === 'ready' && data.last) {
     clearSelection()
     if (!data.draft.length)
       notify(
@@ -536,6 +559,7 @@ function storeSolo() {
 function switchMode(next) {
   if (mode === 'solo') storeSolo()
   if (dialog && dialog !== 'team') close()
+  clearNotice()
   mode = next
   speed = 1
   acc = 0
@@ -567,7 +591,10 @@ function act(action, fields = {}) {
     team.send(cmd)
   } else {
     if (action === 'restart') {
-      solo = battle(missions.find((m) => m.id === fields.map) || map, fields.heroic ?? state.heroic)
+      clearNotice()
+      clearSelection()
+      state = undefined
+      solo = battle(missions.find((m) => m.id === fields.map) || map, fields.heroic ?? solo.heroic)
       acc = 0
       speed = 1
       $('speed').textContent = '1×'
@@ -831,7 +858,13 @@ function show(which) {
     button('返回', () => show('settings'), 'primary')
   } else if (which === 'confirm') {
     title.textContent = '重新开始本局？'
-    add('<p>当前单人存档会被新战局替换。</p>')
+    add(
+      '<p>即将出征「' +
+        missions[chapter].name +
+        '」' +
+        (elite ? '精英' : '普通') +
+        '难度。当前单人存档会被新战局替换，已获得的星数和最高分会保留。</p>',
+    )
     button(
       '重新开始',
       () => {

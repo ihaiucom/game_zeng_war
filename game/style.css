@@ -1154,6 +1154,36 @@ dialog::backdrop {
   letter-spacing: 0;
   font-size: 13px;
 }
+.regions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid #55718b66;
+  background: #05141fc9;
+}
+#content .regions button {
+  padding: 0;
+  height: 35px;
+  letter-spacing: 0.1em;
+  font-size: clamp(12px, 3.4vw, 15px);
+  color: #b3d6e3;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+#content .regions button[aria-pressed='true'] {
+  background: linear-gradient(#415867, #223b4c);
+  color: #ffe7af;
+  border-color: #dfb96f;
+  box-shadow: inset 0 0 10px #ecb76220;
+}
+.field-rule {
+  padding: 10px 13px;
+  background: #0b2234;
+  border-left: 3px solid #efc566;
+}
 .chapters,
 .picks,
 .lineup {
@@ -1372,7 +1402,7 @@ dialog::backdrop {
     gap: 6px;
   }
   #content .chapter strong {
-    font-size: 17px;
+    font-size: clamp(14px, 4.2vw, 17px);
     letter-spacing: 0;
   }
   #content .chapter small {
@@ -1516,6 +1546,35 @@ dialog::backdrop {
   }
   #panel .footnote {
     display: none;
+  }
+  #panel[data-view='campaign'] #content {
+    grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+  #panel[data-view='campaign'] #content > * {
+    grid-column: 2;
+    white-space: normal;
+  }
+  #panel[data-view='campaign'] #content > :first-child {
+    grid-area: 1 / 1;
+  }
+  #panel[data-view='campaign'] #content > .regions {
+    grid-area: 2 / 1;
+  }
+  #panel[data-view='campaign'] #content > .chapters {
+    grid-area: 3 / 1 / 7;
+    gap: 6px;
+  }
+  #panel[data-view='campaign'] .chapter strong {
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+  #panel[data-view='campaign'] .chapter small {
+    font-size: 11px;
+  }
+  #panel[data-view='campaign'] .ribbon span {
+    font-size: 12px;
   }
 }
 .shelf {

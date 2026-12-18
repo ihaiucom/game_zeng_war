@@ -1,4 +1,6 @@
 import { route } from '../core/path.js'
+import { frontiers } from './frontiers.js'
+export const regions = ['霜环山脉', '远海群岛', '天穹遗迹']
 
 // Routes, build slots and raid timings belong to the chapter, not the combat system.
 const chapters = [
@@ -162,6 +164,7 @@ const chapters = [
       '霜月王',
     ],
   },
+  ...frontiers,
 ]
 
 export const threats = {
@@ -192,7 +195,7 @@ function waveFor(chapter, index, i) {
   const n = i + 1,
     boss = n % 4 === 0,
     trait = chapter.threats[i]
-  const lanes = groups[i].map((x) => x ^ index)
+  const lanes = chapter.pressure?.[i] ?? groups[i].map((x) => x ^ (index % 4))
   const count = 4 + n * 2
   const gap = trait === 'rush' ? 5 : Math.max(6, 18 - n)
   const spawns = []
@@ -207,8 +210,14 @@ function waveFor(chapter, index, i) {
       let kind = (n > 1 || index > 0) && (j + k) % 3 === 0 ? 1 : 0
       if (trait === 'dash' && j % 2 === 0) kind = 1
       if ((n >= 3 || trait === 'ward') && (j + k) % (trait === 'ward' ? 3 : 5) === 1) kind = 2
-      if (boss && j === Math.floor(count * 0.47)) kind = 3
-      spawns.push({ at: j * gap + k, lane, kind })
+      if (boss && j === Math.floor(count * 0.47)) {
+        const leaders = chapter.bossLanes?.[n / 4 - 1]
+        kind = !leaders || leaders.includes(lane) ? 3 : 2
+      }
+      const cargo = chapter.condition === 'cargo' && j === 1
+      if (cargo) kind = 1
+      if (chapter.condition === 'split' && n < 3 && j === 2) kind = 2
+      spawns.push({ at: j * gap + k, lane, kind, ...(cargo ? { cargo } : {}) })
     }
   }
   const counts = [0, 0, 0, 0]
@@ -223,10 +232,10 @@ function waveFor(chapter, index, i) {
       21 *
         chapter.health *
         Math.pow(1.223, i) *
-        (1 + Math.max(0, i - 3) ** 1.38 * (0.075 + index * 0.03)) *
+        (1 + Math.max(0, i - 3) ** 1.38 * (chapter.growth ?? 0.075 + index * 0.03)) *
         (index === 2 ? 1 + (0.19 * i) / 11 : 1),
     ),
-    speed: 1 + i * 0.024 + index * 0.025,
+    speed: (chapter.speed ?? 1 + index * 0.025) + i * 0.024,
     bonus: 38 + 4 * n,
     spawns,
   }
@@ -236,7 +245,8 @@ export const missions = chapters.map((c, index) => {
     pads = []
   for (const x of [-1, 1]) {
     for (const y of [-1, 1]) {
-      lanes.push(route(c.trail.map(([a, b]) => [x * a, y * b])))
+      const trail = x !== y && c.alternate ? c.alternate : c.trail
+      lanes.push(route(trail.map(([a, b]) => [x * a, y * b])))
       pads.push(...c.outer.map(([a, b]) => [x * a, y * b]))
     }
     for (const a of c.inner) pads.push([x * a, 0])
@@ -248,6 +258,8 @@ export const missions = chapters.map((c, index) => {
     desc: c.desc,
     title: c.title,
     index,
+    region: Math.floor(index / 3),
+    condition: c.condition,
     lanes,
     pads,
     waves,

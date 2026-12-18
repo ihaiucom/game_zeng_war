@@ -28,6 +28,8 @@ function checkMeshes(read) {
     for (let i = m.index; i < m.index + m.length; i++) {
       const base = idx[i] * 21
       assert.ok(base + 20 < v.length)
+      if (pack.variant === 'classic' && m.clips.attack)
+        assert.ok(Math.hypot(v[base + 3], v[base + 4], v[base + 5]) > 0.9, 'invalid guard normal')
       for (let k = 0; k < 4; k++) assert.ok(v[base + 12 + k] < m.count)
       assert.ok(v[base + 20] < pack.materials.length)
     }
