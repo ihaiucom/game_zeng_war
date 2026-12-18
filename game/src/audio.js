@@ -58,7 +58,7 @@ export class Sound {
         ['music', 1],
         ['water', 0.27],
       ]) {
-        const track = new Audio('/assets/' + name + '.flac')
+        const track = new Audio('./assets/' + name + '.flac')
         track.loop = true
         const volume = c.createGain()
         volume.gain.value = level
@@ -68,7 +68,7 @@ export class Sound {
       for (const name of Object.keys(clips)) {
         this.samples.set(
           name,
-          fetch('/assets/' + name + '.flac')
+          fetch('./assets/' + name + '.flac')
             .then((r) => {
               if (!r.ok) throw Error(name)
               return r.arrayBuffer()

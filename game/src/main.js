@@ -35,7 +35,7 @@ if (!gpu)
   })
 if (gpu) {
   scene = new World3D(map, gpu)
-  atlas = { icon: (name) => '/assets/icon' + name.slice(-1) + '.webp?pack=3' }
+  atlas = { icon: (name) => './assets/icon' + name.slice(-1) + '.webp?pack=3' }
   document.body.classList.add('world')
 } else {
   $('camera').hidden = true
@@ -43,7 +43,9 @@ if (gpu) {
   gpu = await batch($('actors'), atlas)
   scene = new Scene(map, gpu)
 }
-const team = new Team(onTeam)
+// A static Pages deployment has no WebSocket server or room tickets.
+const team = document.documentElement.hasAttribute('data-solo') ? null : new Team(onTeam)
+$('team').hidden = !team
 const sound = new Sound()
 const soloKey = 'frostwatch.solo.v1'
 const touch = matchMedia('(pointer: coarse)').matches
@@ -281,7 +283,7 @@ function switchMode(next) {
   $('speed').textContent = '1×'
   $('speed').hidden = next === 'team'
   $('pauseBtn').hidden = next === 'team'
-  $('team').hidden = next === 'stress'
+  $('team').hidden = !team || next === 'stress'
   $('location').textContent = map.name + ' · ' + { solo: '单人', team: '组队', stress: '压测' }[mode]
   $('teamName').textContent = next === 'team' ? team.ticket.code : '组队'
   $('metrics').hidden = !(metrics || mode === 'stress')
@@ -329,7 +331,7 @@ $('speed').onclick = () => {
 }
 $('pauseBtn').onclick = () => show('pause')
 $('settings').onclick = () => show('settings')
-$('team').onclick = () => show('team')
+if (team) $('team').onclick = () => show('team')
 
 function onTeam(m) {
   if (m.kind === 'connecting' || m.kind === 'retry') {
@@ -671,8 +673,8 @@ resize()
 receive(snapshot(solo))
 scene.draw(now, -1, -1, -1)
 $('loading').remove()
-if (team.ticket) team.connect()
-else {
+if (team?.ticket) team.connect()
+else if (team) {
   const room = new URLSearchParams(location.search).get('room')
   if (/^\d{6}$/.test(room)) {
     show('team')

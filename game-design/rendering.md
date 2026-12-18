@@ -4,7 +4,7 @@
 
 在 game 目录运行 `npm run assets`。脚本通过相邻的 war3-resource-library/tools/assets.js 使用本机的 MDX 兼容解析、DDS 解码和路径配置。默认读取同级仓库 zeng.mdx 内的 zeng.mdx_war_res/war3.w3mod。可通过 WAR3_ROOT 和 WAR3_OUTPUT 选择已解包的资源根目录与资源索引目录。
 
-当前选取 26 个 HD MDX、42 组材质、5 枚指令图标与 15 段 FLAC。另有一个按程序生成的倒角石台。源路径可在生成的 game/assets/pack.json 里逐项核查。打包结果仅用于本机学习，已排除在 Git 之外。更换源数据后重新打包、重启服务并刷新浏览器即可。
+当前选取 26 个 HD MDX、42 组材质、5 枚指令图标与 15 段 FLAC。另有一个按程序生成的倒角石台。源路径可在 game/assets/pack.json 里逐项核查。仓库已包含运行资源，GitHub Pages 直接使用这套资源。更换源数据后重新打包并检查清单，提交对应的转换文件。
 
 | 类型 | 来源与处理 |
 | --- | --- |

@@ -97,7 +97,7 @@ export async function renderer(map, canvas) {
     pass.end()
   }
   async function upload(t, name, i) {
-    const response = await fetch('/assets/' + name + i + '.webp?pack=3')
+    const response = await fetch('./assets/' + name + i + '.webp?pack=3')
     const b = await createImageBitmap(await response.blob(), {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',

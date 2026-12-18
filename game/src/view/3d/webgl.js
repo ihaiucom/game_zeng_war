@@ -149,7 +149,7 @@ export async function glRenderer(map, canvas) {
     return image
   }
   async function upload(index, detail) {
-    const src = '/assets/' + (detail ? 'n' : 'c') + index + '.webp?pack=3'
+    const src = './assets/' + (detail ? 'n' : 'c') + index + '.webp?pack=3'
     const image = await decode(src)
     let source = image
     // Avoid uploading just the top left corner if bitmap resizing was ignored.

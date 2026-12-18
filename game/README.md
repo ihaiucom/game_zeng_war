@@ -2,9 +2,29 @@
 
 四路协防塔防游戏。包含翡翠谷地图、12 波敌人、4 类塔、主动霜爆、单人存档和 1 至 4 人协作。默认启用 WebGPU 实时 3D。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
 
+## 在线游玩与自动发布
+
+[打开 GitHub Pages 单人版](https://ihaiucom.github.io/game_zeng_war/)。支持 WebGPU、WebGL 2、音效和本地存档。组队和断线重连需要 Node.js 服务，使用下方局域网模式。
+
+推送到 `main` 的游戏目录或[发布工作流](../.github/workflows/pages.yml)有改动时，GitHub Actions 会先执行测试，再构建并发布 `game/dist`。可在 [Actions](https://github.com/ihaiucom/game_zeng_war/actions/workflows/pages.yml) 查看部署结果或手动运行。发布源为 GitHub Actions。
+
+在 `game` 目录执行 `npm ci` 和 `npm run pages` 可以在本地生成相同的静态文件。构建使用清单挑选模型、贴图、图标和音频，不会打包服务端、资源转换工具或本机依赖。请勿在 `dist` 中存放其他文件，重新构建会替换该目录。
+
 ## 在电脑上玩
 
-当前机器已经生成资源包。打开 [游戏](http://127.0.0.1:4180/)，首次点击或按键后播放音乐。在其他机器重建时，使用 Node.js 22.12 或更高版本，并准备与 [War Atlas](../war3-resource-library/README.md) 相同的本地资源。在仓库根目录打开 PowerShell，执行下列命令。
+仓库已包含运行资源。安装 Node.js 22.12 或更高版本，在仓库根目录运行以下命令。
+
+```powershell
+Set-Location .\game
+npm ci
+npm start
+```
+
+打开 [本机游戏](http://127.0.0.1:4180/)，首次点击或按键后播放音乐。默认仅监听本机。若 4180 正在使用，可以设置 `$env:PORT = '4181'` 后再启动。
+
+### 重新转换资源（可选）
+
+只有需要更新 3D 资源时才需要与 [War Atlas](../war3-resource-library/README.md) 相同的本地资源。在仓库根目录打开 PowerShell，执行下列命令。
 
 ```powershell
 Set-Location .\war3-resource-library
@@ -17,7 +37,7 @@ npm run assets
 npm start
 ```
 
-打开 [本机游戏](http://127.0.0.1:4180/)。依赖已安装时可以直接在 game 下执行 `npm start`。默认仅监听本机。若 4180 正在使用，可以设置 `$env:PORT = '4181'` 后再启动。
+当前使用的资源文件已加入版本控制。`assets/` 中新增文件默认忽略，增加材质或音频时要检查清单，确认可发布后用 `git add -f` 添加对应文件。
 
 点右上角齿轮查看渲染方式。游戏优先使用「WebGPU · 3D」，浏览器无法启用 WebGPU 时自动尝试「WebGL 2 · 3D」。两者共用同一套模型、动画、特效和镜头。只有两种 3D 渲染方式都无法启动时才切换到 2D 兼容画面。缺少 game/assets 资源包也会导致 3D 画面和声音不可用。请参阅[渲染与资源管线](../game-design/rendering.md)。
 

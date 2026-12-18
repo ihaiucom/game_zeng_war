@@ -1,0 +1,82 @@
+import { build } from 'esbuild'
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)))
+const dist = join(root, 'dist')
+
+// Only include files used by the client. Never copy the project or asset directory wholesale.
+export function runtimeFiles(pack) {
+  const files = ['pack.json', 'vertices.bin', 'indices.bin', 'poses.bin']
+  if (pack.materials.length < 4 || pack.icons.length < 4) throw Error('Incomplete 3D asset pack')
+  for (const i of pack.materials.keys()) files.push('c' + i + '.webp', 'n' + i + '.webp')
+  for (const i of pack.icons.keys()) files.push('icon' + i + '.webp')
+  for (const key of Object.keys(pack.sounds)) {
+    if (!/^[a-z0-9]+$/.test(key)) throw Error('Invalid sound name')
+    files.push(key + '.flac')
+  }
+  return files
+}
+
+export async function buildSite() {
+  const src = join(root, 'assets')
+  const files = runtimeFiles(JSON.parse(readFileSync(join(src, 'pack.json'), 'utf8')))
+  for (const name of files) {
+    const file = join(src, name)
+    if (!lstatSync(file).isFile() || realpathSync(file) !== file)
+      throw Error('Expected a local asset: ' + name)
+  }
+  const result = await build({
+    absWorkingDir: root,
+    entryPoints: ['src/main.js', 'style.css'],
+    bundle: true,
+    splitting: true,
+    minify: true,
+    format: 'esm',
+    target: 'es2022',
+    outdir: dist,
+    write: false,
+    entryNames: '[name]-[hash]',
+    chunkNames: '[name]-[hash]',
+  })
+  function entry(name, ext) {
+    const file = result.outputFiles.find(
+      (f) => basename(f.path).startsWith(name + '-') && f.path.endsWith(ext),
+    )
+    if (!file) throw Error('Missing entry: ' + name)
+    return './' + basename(file.path)
+  }
+  const page = readFileSync(join(root, 'index.html'), 'utf8')
+    .replace('<html lang="zh-CN">', '<html lang="zh-CN" data-solo>')
+    .replace('./src/main.js', entry('main', '.js'))
+    .replace('./style.css', entry('style', '.css'))
+  if (!page.includes('data-solo') || page.includes('./src/') || page.includes('./style.css'))
+    throw Error('Unexpected game HTML template')
+
+  // Rebuild only the marked output directory next to this project's package.json.
+  const marker = join(dist, '.nojekyll')
+  if (existsSync(dist)) {
+    if (!lstatSync(dist).isDirectory() || realpathSync(dist) !== dist || !existsSync(marker))
+      throw Error('Refusing to replace an unrecognized output folder: ' + dist)
+    rmSync(dist, { recursive: true })
+  }
+  mkdirSync(join(dist, 'assets'), { recursive: true })
+  writeFileSync(marker, '')
+  for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
+  for (const name of files) copyFileSync(join(src, name), join(dist, 'assets', name))
+  copyFileSync(join(root, 'icon.svg'), join(dist, 'icon.svg'))
+  writeFileSync(join(dist, 'index.html'), page)
+  console.log('Built game/dist with ' + files.length + ' runtime assets')
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await buildSite()
