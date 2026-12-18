@@ -102,7 +102,8 @@ async function fetchBundle(meta, small) {
   return files
 }
 async function fetchFiles() {
-  const files = { 'pack.json': await download('pack.json?pack=3') }
+  const revision = '?pack=4'
+  const files = { 'pack.json': await download('pack.json' + revision) }
   const names = ['vertices.bin', 'indices.bin', 'poses.bin']
   for (const i of parse(files['pack.json']).materials.keys())
     names.push('c' + i + '.webp', 'n' + i + '.webp')
@@ -111,7 +112,7 @@ async function fetchFiles() {
   async function worker() {
     while (next < names.length) {
       const name = names[next++]
-      files[name] = await download(name + '?pack=3')
+      files[name] = await download(name + revision)
       done++
       progress(4 + (70 * done) / names.length, '加载 3D 资源', done + ' / ' + names.length + ' 个文件')
     }

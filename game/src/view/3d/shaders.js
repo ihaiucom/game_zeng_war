@@ -1,4 +1,5 @@
 import { terrainStyle } from './themes.js'
+import { unitLighting } from './unit-lighting.js'
 export const shaders = `
 // All stages project from map coordinates. +Z is elevation.
 struct Params {
@@ -119,25 +120,17 @@ fn magic(p:vec3f)->vec3f{
   let lit=shadow(p);
   var light=vec3f(.34,.43,.63)*(.76+.32*n.z)+vec3f(1.48,1.35,1.11)*max(nl,0.)*(lit*.68+.32);
   let fall=clamp((p.z-o.place.z)*.05+.53,.45,1.);
-  let rim=pow(1.-abs(clamp(dot(view,n),-1.,1.)),3.);
+  let facing=abs(clamp(dot(view,n),-1.,1.));
+  let rim=pow(1.-facing,3.);
   let spec=pow(max(dot(n,normalize(l+view)),0.),mix(64.,9.,detail.a));
-  var rgb=c*c*light*fall+vec3f(1.,.86,.6)*spec*(1.-detail.a)*.34*lit+magic(p)*(vec3f(.12)+c)*.105;
-  if(kind==2.||kind==7.){
+  var rgb:vec3f;
+  if(kind==0.||kind==5.){
+    ${unitLighting(true)}
+  }else if(kind==2.||kind==7.){
     let leaf=smoothstep(.02,.12,c.g-c.r*.87);
     let green=vec3f(.76,1.14,1.13);
     rgb=(c*c*light*(.78+.43*lit)+c*vec3f(.077,.125,.141))*o.tone.rgb*mix(vec3f(1.),green,leaf);
     rgb+=vec3f(.003,.011,.02)+c*leaf*.16*lit;
-  }else if(kind==0.){
-    rgb+=vec3f(.21,.57,1.)*rim*.43+o.tone.rgb*tc*.082+c*.13;
-  }else if(kind==5.){
-    rgb+=vec3f(1.,.21,.054)*rim*.26+c*.10;
-    rgb=mix(rgb,vec3f(.13,.78,1.4)*(vec3f(.57)+.7*rgb),o.props.y);
-  }else if(kind==3.){
-    rgb+=o.tone.rgb*(.008+tc*.19+rim*.081)+c*.085;
-  }else if(kind==4.){
-    rgb+=o.tone.rgb*(.007+tc*.24+rim*.08);
-  }else if(kind==6.){
-    rgb+=o.tone.rgb*(vec3f(.13+rim*.4)+c*.34);
   }else if(kind==8.){
     let h=(p.z-o.place.z)/o.place.w;
     let metal=select(0.,1.,(h>7.4&&h<9.1)||(h>1.&&h<2.5));
@@ -145,7 +138,16 @@ fn magic(p:vec3f)->vec3f{
     rgb=trim*(.32+.96*max(nl,0.)+.43*lit)*(.55+c);
     if(h>9.9){rgb=c*vec3f(.19,.23,.29)*(.5+.3*lit);}
   }else{
-    rgb+=vec3f(.018,.024,.028)+c*.075;
+    rgb=c*c*light*fall+vec3f(1.,.86,.6)*spec*(1.-detail.a)*.34*lit+magic(p)*(vec3f(.12)+c)*.105;
+    if(kind==3.){
+      rgb+=o.tone.rgb*(.008+tc*.19+rim*.081)+c*.085;
+    }else if(kind==4.){
+      rgb+=o.tone.rgb*(.007+tc*.24+rim*.08);
+    }else if(kind==6.){
+      rgb+=o.tone.rgb*(vec3f(.13+rim*.4)+c*.34);
+    }else{
+      rgb+=vec3f(.018,.024,.028)+c*.075;
+    }
   }
   let edge=smoothstep(310.,630.,abs(p.y));
   return vec4f(mix(rgb,vec3f(.045,.12,.155),edge*.36),1.);

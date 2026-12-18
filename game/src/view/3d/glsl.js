@@ -1,4 +1,5 @@
 import { terrainStyle } from './themes.js'
+import { unitLighting } from './unit-lighting.js'
 // OpenGL clips at -w..w in Z. The shared camera and depth bias use WebGPU's 0..w.
 export const header = `#version 300 es
 precision highp float;
@@ -145,25 +146,17 @@ void main(){
   float lit=shadow(p);
   vec3 light=vec3(.34,.43,.63)*(.76+.32*n.z)+vec3(1.48,1.35,1.11)*max(nl,0.)*(lit*.68+.32);
   float fall=clamp((p.z-instancePlace.z)*.05+.53,.45,1.);
-  float rim=pow(1.-abs(clamp(dot(view,n),-1.,1.)),3.);
+  float facing=abs(clamp(dot(view,n),-1.,1.));
+  float rim=pow(1.-facing,3.);
   float spec=pow(max(dot(n,normalize(l+view)),0.),mix(64.,9.,detail.a));
-  vec3 rgb=c*c*light*fall+vec3(1.,.86,.6)*spec*(1.-detail.a)*.34*lit+magic(p)*(vec3(.12)+c)*.105;
-  if(kind==2.||kind==7.){
+  vec3 rgb;
+  if(kind==0.||kind==5.){
+    ${unitLighting(false)}
+  }else if(kind==2.||kind==7.){
     float leaf=smoothstep(.02,.12,c.g-c.r*.87);
     vec3 green=vec3(.76,1.14,1.13);
     rgb=(c*c*light*(.78+.43*lit)+c*vec3(.077,.125,.141))*tintColor.rgb*mix(vec3(1.),green,leaf);
     rgb+=vec3(.003,.011,.02)+c*leaf*.16*lit;
-  }else if(kind==0.){
-    rgb+=vec3(.21,.57,1.)*rim*.43+tintColor.rgb*tc*.082+c*.13;
-  }else if(kind==5.){
-    rgb+=vec3(1.,.21,.054)*rim*.26+c*.10;
-    rgb=mix(rgb,vec3(.13,.78,1.4)*(vec3(.57)+.7*rgb),instanceProps.y);
-  }else if(kind==3.){
-    rgb+=tintColor.rgb*(.008+tc*.19+rim*.081)+c*.085;
-  }else if(kind==4.){
-    rgb+=tintColor.rgb*(.007+tc*.24+rim*.08);
-  }else if(kind==6.){
-    rgb+=tintColor.rgb*(vec3(.13+rim*.4)+c*.34);
   }else if(kind==8.){
     float h=(p.z-instancePlace.z)/instancePlace.w;
     float metal=((h>7.4&&h<9.1)||(h>1.&&h<2.5))?1.:0.;
@@ -171,7 +164,16 @@ void main(){
     rgb=trim*(.32+.96*max(nl,0.)+.43*lit)*(.55+c);
     if(h>9.9){rgb=c*vec3(.19,.23,.29)*(.5+.3*lit);}
   }else{
-    rgb+=vec3(.018,.024,.028)+c*.075;
+    rgb=c*c*light*fall+vec3(1.,.86,.6)*spec*(1.-detail.a)*.34*lit+magic(p)*(vec3(.12)+c)*.105;
+    if(kind==3.){
+      rgb+=tintColor.rgb*(.008+tc*.19+rim*.081)+c*.085;
+    }else if(kind==4.){
+      rgb+=tintColor.rgb*(.007+tc*.24+rim*.08);
+    }else if(kind==6.){
+      rgb+=tintColor.rgb*(vec3(.13+rim*.4)+c*.34);
+    }else{
+      rgb+=vec3(.018,.024,.028)+c*.075;
+    }
   }
   float edge=smoothstep(310.,630.,abs(p.y));
   pixelColor=vec4(mix(rgb,vec3(.045,.12,.155),edge*.36),1.);

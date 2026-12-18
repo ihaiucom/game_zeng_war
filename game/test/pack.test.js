@@ -6,6 +6,7 @@ import { makeServer } from '../server.mjs'
 import { unzipSync } from 'fflate'
 import { unpackVertices } from '../src/view/3d/codec.js'
 import sharp from 'sharp'
+import { resizeUnitOrm } from '../tools/unit-orm.mjs'
 const asset = (name) => new URL('../assets/' + name, import.meta.url)
 const skip = !existsSync(asset('pack.json'))
 const read = (name) => readFileSync(asset(name))
@@ -49,6 +50,43 @@ test('3D asset pack has valid triangles, bone indices, clip offsets and material
   const pack = checkMeshes(read)
   for (const name of Object.keys(pack.sounds))
     assert.equal(read(name + '.flac').toString('ascii', 0, 4), 'fLaC')
+})
+
+test('resizing unit materials keeps surface channels independent of the dye mask', async () => {
+  const image = (a, b) =>
+    sharp(Buffer.from([200, 80, 40, a, 60, 160, 180, b]), {
+      raw: { width: 2, height: 1, channels: 4 },
+    })
+  const undyed = await resizeUnitOrm(image(0, 0), 1)
+  const partial = await resizeUnitOrm(image(0, 255), 1)
+  const dyed = await resizeUnitOrm(image(255, 255), 1)
+  for (let i = 0; i < 3; i++) {
+    assert.equal(undyed[i], dyed[i])
+    assert.equal(partial[i], dyed[i])
+    assert.ok(Math.abs(dyed[i] - [130, 120, 110][i]) <= 1)
+  }
+  assert.equal(undyed[3], 0)
+  assert.ok(Math.abs(partial[3] - 128) <= 1)
+  assert.equal(dyed[3], 255)
+})
+
+test('packed HD units retain roughness outside the team-color mask', { skip }, async () => {
+  const { materials } = JSON.parse(read('pack.json'))
+  let checked = 0
+  for (const [i, [file]] of materials.entries()) {
+    if (!file.includes('/units/') || !file.endsWith('_main_diffuse.dds')) continue
+    const detail = await sharp(read('n' + i + '.webp')).ensureAlpha().raw().toBuffer()
+    let count = 0,
+      roughness = 0
+    for (let j = 0; j < detail.length; j += 4) {
+      if (detail[j + 2] > 20) continue
+      count++
+      roughness += detail[j + 3]
+    }
+    assert.ok(count > 0 && roughness / count > 32, file)
+    checked++
+  }
+  assert.ok(checked >= 8, 'expected the main materials of four guards and four enemies')
 })
 
 test('mobile bundle uses classic characters and scenery with sampled poses and 256px textures', async () => {
@@ -101,7 +139,7 @@ test('both 3D renderers and their shader modules are available over plain HTTP',
   assert.equal(zip.status, 200)
   await zip.body.cancel()
   assert.equal((await fetch(base + '/node_modules/fflate/package.json')).status, 404)
-  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'batches', 'loading', 'codec']) {
+  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'unit-lighting', 'batches', 'loading', 'codec']) {
     const res = await fetch(base + '/src/view/3d/' + name + '.js')
     assert.equal(res.status, 200, name)
     assert.match(res.headers.get('content-type'), /javascript/)

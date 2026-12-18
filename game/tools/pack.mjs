@@ -14,6 +14,7 @@ import {
 import { bake } from './poses.mjs'
 import { classic } from './classic.mjs'
 import { makeBundle } from './bundle.mjs'
+import { resizeUnitOrm } from './unit-orm.mjs'
 const mobile = process.argv.includes('--mobile')
 const files = {}
 const dir = path.resolve(import.meta.dirname, '../assets')
@@ -284,12 +285,15 @@ write('poses.bin', Buffer.concat(poses))
 
 // Bake AO into the diffuse color, pack tangent normal XY, roughness and team mask together.
 const side = mobile ? 256 : 512
-function channel(file) {
+function channel(file, unitOrm = false) {
   if (!textures.has(file)) return null
-  return decode(read(file)).resize(side, side, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
+  const image = decode(read(file))
+  if (unitOrm) return resizeUnitOrm(image, side)
+  return image.resize(side, side, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
 }
 async function packTexture([color, normal, orm, teamLayer], id) {
-  const [rgb, n, r] = await Promise.all([channel(color), channel(normal), channel(orm)])
+  const unit = color.startsWith(hd + 'units/')
+  const [rgb, n, r] = await Promise.all([channel(color), channel(normal), channel(orm, unit)])
   const detail = Buffer.alloc(rgb.length)
   const team = !!r && r.some((v, i) => i % 4 === 3 && v < 248)
   for (let i = 0; i < rgb.length; i += 4) {
@@ -311,7 +315,9 @@ async function packTexture([color, normal, orm, teamLayer], id) {
   }
   const raw = { width: side, height: side, channels: 4 }
   write('c' + id + '.webp', await sharp(rgb, { raw }).webp({ quality: 91 }).toBuffer())
-  write('n' + id + '.webp', await sharp(detail, { raw }).webp({ quality: 87 }).toBuffer())
+  // Roughness now varies over the whole model. Keep the extra data compact.
+  const alphaQuality = unit ? 72 : 100
+  write('n' + id + '.webp', await sharp(detail, { raw }).webp({ quality: 87, alphaQuality }).toBuffer())
 }
 for (let i = 0; i < manifest.materials.length; i++) await packTexture(manifest.materials[i], i)
 if (mobile) {
