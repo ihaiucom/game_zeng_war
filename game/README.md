@@ -1,10 +1,10 @@
-# 霜环守望
+# 星环战纪
 
-四路协防塔防游戏。三个区域共 9 章、108 波。支持单人存档和 1 至 4 人协作。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
+游戏大厅提供协作冒险「元素远征」和四路塔防「霜环守望」。支持单人存档和 1 至 4 人协作。守卫、敌人、建筑、地表贴图、部分技能网格和声音来自本机提供的 War3 资源库。资源包生成后，运行时只需启动 game 服务。
 
 ## 在线游玩与自动发布
 
-[打开 GitHub Pages 单人版](https://ihaiucom.github.io/game_zeng_war/)。支持 WebGPU、WebGL 2、音效和本地存档。组队和断线重连需要 Node.js 服务，使用下方局域网模式。
+[打开 GitHub Pages 单人版](https://war.ihaiu.com/)。支持 WebGPU、WebGL 2、音效和本地存档。组队和断线重连需要 Node.js 服务，使用下方局域网模式。
 
 推送到 `main` 的游戏目录或[发布工作流](../.github/workflows/pages.yml)有改动时，GitHub Actions 会先执行测试，再构建并发布 `game/dist`。可在 [Actions](https://github.com/ihaiucom/game_zeng_war/actions/workflows/pages.yml) 查看部署结果或手动运行。发布源为 GitHub Actions。
 
@@ -39,9 +39,20 @@ npm start
 
 当前使用的资源文件已加入版本控制。`assets/` 中新增文件默认忽略，增加材质或音频时要检查清单，确认可发布后用 `git add -f` 添加对应文件。
 
-战役标题旁和右上角齿轮里会显示渲染方式和资源版本。浏览器优先使用 WebGPU，启动失败会尝试 WebGL 2。加载失败时可以重试或手动进入 2D 兼容版。触屏设备和窄屏使用经典低模，普通桌面使用高清包。也可直接打开[轻量 3D 版](https://ihaiucom.github.io/game_zeng_war/?renderer=webgl)。单独重建手机包可运行 `npm run assets:mobile`。请参阅[渲染与资源管线](../game-design/rendering.md)。
+战役标题旁和右上角齿轮里会显示渲染方式和资源版本。浏览器优先使用 WebGPU，启动失败会尝试 WebGL 2。加载失败时可以重试，霜环守望另有 2D 兼容版。触屏设备和窄屏使用经典低模，普通桌面使用高清包。也可直接打开[轻量 3D 版](https://war.ihaiu.com/?renderer=webgl)。单独重建手机包可运行 `npm run assets:mobile`。请参阅[渲染与资源管线](../game-design/rendering.md)。
 
-## 开始远征
+## 元素远征
+
+从大厅进入营地，选择职业和难度。三个推荐法术可以直接出战。点技能位打开法术书，连续选择两个元素合成，或从 15 个配方中选一个。装备铺用金币强化法强、护甲、回蓝和攻速，每件最高 3 阶。单独重新打包本玩法的高清和经典资源可运行 `npm run assets:elements`。
+
+- 每座遗迹有三批守军和一位领主。击败领主后回营整备，五关全胜或全队倒地后查看战报。
+- 普攻自动索敌。点怪物锁定追击，点地面取消锁定并移动。电脑用 WASD 或方向键移动，Q、E、R 或 1、2、3 施法，空格闪避。手机使用左侧摇杆和右侧技能按钮。
+- 红色区域即将受到攻击。坠星和撼地可以打断首领蓄力，打断后首领暂时免疫打断。靠近倒地伙伴 1.8 秒可救援。
+- 房间内由全部在线玩家准备后出发。队友掉线由伙伴接管，全员离线暂停，10 分钟内可从大厅重连。返回大厅保留席位，点击房号再选「释放席位」可立即离队。
+
+参阅[调研](../game-references/elements.md)、[玩法设计](../game-design/elements.md)和[接入其他玩法](../game-design/platform.md)。
+
+## 霜环守望
 
 在战役菜单上方切换区域。每区首章都可以直接进入，普通通关后解锁本区下一章和该章的精英难度。接受重新出征会替换当前单人对局，历史战绩保留。
 
@@ -106,6 +117,9 @@ npm run lan
 
 | 文件 | 责任 |
 | --- | --- |
+| [catalog.js](src/platform/catalog.js) 和 [lifetime.js](src/platform/lifetime.js) | 大厅注册、战局暂停与资源释放 |
+| [elements/engine.js](src/elements/engine.js) 和 [magic.js](src/elements/magic.js) | 元素远征的分队、战斗步进、首领、法术和伙伴 |
+| [elements/client.js](src/elements/client.js) 和 [view.js](src/elements/view.js) | 营地、战场交互、联机同步、3D 场景和预警 |
 | [core/world.js](src/core/world.js) | ECS 组件列、指令、攻击系统、固定步进、存档与快照 |
 | [core/rules.js](src/core/rules.js) | 塔与怪物的属性、费用、升级和冷却 |
 | [core/skills.js](src/core/skills.js) | 施毒、禁疗、圣印、震击、破盾与状态计时 |

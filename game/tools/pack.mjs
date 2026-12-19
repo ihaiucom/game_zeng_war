@@ -16,6 +16,7 @@ import { classic } from './classic.mjs'
 import { makeBundle } from './bundle.mjs'
 import { resizeUnitOrm } from './unit-orm.mjs'
 const mobile = process.argv.includes('--mobile')
+const elements = process.argv.includes('--elements')
 const files = {}
 const dir = path.resolve(import.meta.dirname, '../assets')
 fs.mkdirSync(dir, { recursive: true })
@@ -23,7 +24,7 @@ const list = (type) => JSON.parse(fs.readFileSync(path.join(out, type + '.json')
 const models = list('models'),
   textures = new Set(list('textures'))
 function write(name, b) {
-  if (mobile) files[name] = Buffer.from(b)
+  if (mobile || elements) files[name] = Buffer.from(b)
   else fs.writeFileSync(path.join(dir, name), b)
 }
 const manifest = { models: {}, materials: [], sounds: {}, icons: [] }
@@ -105,6 +106,22 @@ const selection = {
   healer: ['necromancer', 'mob', 3],
   shield: ['footman', 'mob', 3],
   shade: ['banshee', 'mob', 3],
+}
+if (elements) {
+  for (const k of [
+    'gun',
+    'ranger',
+    'doctor',
+    'breaker',
+    'keep',
+    'lily',
+    'bridge',
+    'bush',
+    'lamp',
+    'harpy',
+  ])
+    delete selection[k]
+  for (const def of Object.values(selection)) if (['tower', 'mob'].includes(def[1])) def[1] = 'actor'
 }
 function material(paths) {
   const file = paths[0]
@@ -340,7 +357,14 @@ async function packTexture([color, normal, orm, teamLayer], id) {
   write('n' + id + '.webp', await sharp(detail, { raw }).webp({ quality: 87, alphaQuality }).toBuffer())
 }
 for (let i = 0; i < manifest.materials.length; i++) await packTexture(manifest.materials[i], i)
-if (mobile) {
+if (elements) {
+  manifest.variant = mobile ? 'classic' : 'hd'
+  manifest.game = 'elements'
+  write('pack.json', JSON.stringify(manifest))
+  const bundle = makeBundle(files, mobile)
+  fs.writeFileSync(path.join(dir, mobile ? 'elementssd.bin' : 'elementshd.bin'), bundle)
+  console.log('Expedition 3D', bundle.length)
+} else if (mobile) {
   manifest.variant = 'classic'
   write('pack.json', JSON.stringify(manifest))
   const bundle = makeBundle(files, true)

@@ -33,6 +33,8 @@ export function lifetime({ save, resume, team, sound, gpu, freeze }, page = wind
   })
   return {
     run(draw) {
+      // Loading can finish after the user has already backgrounded the tab.
+      if (doc.hidden) suspend()
       const loop = (now) => {
         if (disposed) return
         frame = page.requestAnimationFrame(loop)

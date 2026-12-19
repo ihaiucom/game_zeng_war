@@ -5,7 +5,7 @@ import { landscape, runeTextures } from './land.js'
 // WebGL 2 is available to many browsers on plain HTTP LAN origins.
 // Keep the render list, mesh format, timeline and camera shared with WebGPU.
 import { progress } from './loading.js'
-export async function glRenderer(map, canvas, assets) {
+export async function glRenderer(map, canvas, assets, makeLand = landscape) {
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -64,7 +64,7 @@ export async function glRenderer(map, canvas, assets) {
   const brighten = program('bloom', code.fullVertex, code.preFragment)
   const finish = program('grading', code.fullVertex, code.postFragment)
 
-  const land = landscape(map)
+  const land = makeLand(map)
   const { meshList, fxList, drawMesh, sprite, drain } = batches(pack)
 
   function buffer(target, data) {
@@ -295,7 +295,7 @@ export async function glRenderer(map, canvas, assets) {
     resize,
     land: land.objects,
     setMap(map) {
-      const next = landscape(map)
+      const next = makeLand(map)
       gl.bindBuffer(ab, ground)
       gl.bufferSubData(ab, 0, next.verts)
       bind(3, tex2, roads)

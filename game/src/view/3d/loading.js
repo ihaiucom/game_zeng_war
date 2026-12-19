@@ -124,16 +124,19 @@ async function fetchFiles() {
   await Promise.all(Array.from({ length: 6 }, worker))
   return files
 }
-export async function loadAssets(small) {
+export async function loadAssets(small, bundles) {
   let files
   const meta = document.documentElement.dataset.packs
-  if (meta || small) {
+  if (meta || small || bundles) {
     try {
-      const entry = meta ? JSON.parse(meta)[small ? 'mobile' : 'desktop'] : { file: 'mobile.bin?pack=5' }
+      const type = small ? 'mobile' : 'desktop'
+      const entry = meta
+        ? JSON.parse(meta)[type]
+        : { file: bundles ? bundles[type] + '?pack=1' : 'mobile.bin?pack=5' }
       files = await fetchBundle(entry, small)
     } catch (error) {
       // Never follow a failed mobile download with a much larger HD transfer.
-      if (small) throw error
+      if (small || bundles) throw error
       console.warn('Bundle failed, loading individual files', error.message)
       progress(4, '切换到分文件下载')
     }

@@ -1,6 +1,6 @@
 import { games } from '../src/platform/catalog.js'
 import { build } from 'esbuild'
-import { bundleAssets } from './bundle.mjs'
+import { bundleAssets, publishBundle } from './bundle.mjs'
 import {
   copyFileSync,
   existsSync,
@@ -44,6 +44,7 @@ export async function buildSite() {
     entryPoints: pages.flatMap((p) => [p.entry, p.style]),
     bundle: true,
     loader: { '.svg': 'dataurl' },
+    external: ['./covers/*.webp'],
     splitting: true,
     minify: true,
     format: 'esm',
@@ -78,7 +79,15 @@ export async function buildSite() {
   mkdirSync(join(dist, 'covers'))
   for (const g of games) copyFileSync(join(root, 'covers', g.cover), join(dist, 'covers', g.cover))
   for (const p of pages) {
-    const packs = p.id ? " data-packs='" + JSON.stringify({ mobile, desktop }) + "'" : ''
+    const selected = p.bundles
+      ? Object.fromEntries(
+          Object.entries(p.bundles).map(([type, file]) => [
+            type,
+            publishBundle(dist, p.id + '-' + type, readFileSync(join(src, file))),
+          ]),
+        )
+      : { mobile, desktop }
+    const packs = p.id ? " data-packs='" + JSON.stringify(selected) + "'" : ''
     const html = readFileSync(join(root, p.page), 'utf8')
       .replace('<html lang="zh-CN">', '<html lang="zh-CN" data-solo' + packs + '>')
       .replace('./' + p.entry, entry(basename(p.entry, '.js'), '.js'))

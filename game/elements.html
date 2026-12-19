@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <meta name="theme-color" content="#081819" />
+    <title>元素远征 · 星环战纪</title>
+    <link rel="icon" href="./icon.svg" />
+    <link rel="stylesheet" href="./elements.css" />
+  </head>
+  <body>
+    <canvas id="field" aria-label="遗迹战场"></canvas>
+    <canvas id="marks" aria-hidden="true"></canvas>
+    <header>
+      <div id="identity"><small>星 环 战 纪</small><strong>元素远征</strong></div>
+      <div id="status" hidden></div>
+      <div id="mission"></div>
+      <nav>
+        <button id="team" data-open="party">组队</button>
+        <button id="sound" aria-label="声音">♫</button>
+        <button data-open="menu" aria-label="游戏菜单">☰</button>
+        <button data-act="hall">大厅</button>
+      </nav>
+    </header>
+    <aside id="party"></aside>
+    <div id="warning"></div>
+    <section id="camp" hidden></section>
+    <footer id="play" hidden>
+      <div id="stick" aria-label="虚拟摇杆"><i></i></div>
+      <div id="skills"></div>
+    </footer>
+    <dialog id="panel"></dialog>
+    <div id="tip" role="status"></div>
+    <div id="loading">
+      <div>
+        <small>星 环 战 纪 ・ 遗 迹 回 响</small>
+        <h1>元素远征</h1>
+        <p><span id="loadValue">0%</span><span id="loadLabel">准备远征</span></p>
+        <progress id="loadBar" max="100" value="0"></progress>
+        <p id="loadNote"></p>
+        <div id="loadActions" hidden>
+          <button id="again">重试</button><button id="light">轻量 3D</button>
+        </div>
+        <a href="./">返回大厅</a>
+      </div>
+    </div>
+    <script type="module" src="./src/elements/client.js"></script>
+  </body>
+</html>

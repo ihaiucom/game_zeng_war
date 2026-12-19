@@ -15,14 +15,14 @@ function layout(array) {
   })
   return { arrayStride: bytes, attributes }
 }
-export async function renderer(map, canvas, assets) {
+export async function renderer(map, canvas, assets, makeLand = landscape) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw Error('WebGPU unavailable')
   const device = await adapter.requestDevice()
   const { pack, get, side, small } = assets
   device.pushErrorScope('validation')
   device.pushErrorScope('out-of-memory')
-  const land = landscape(map)
+  const land = makeLand(map)
   const format = navigator.gpu.getPreferredCanvasFormat()
   const queue = device.queue
   const U = GPUBufferUsage,
@@ -324,7 +324,7 @@ export async function renderer(map, canvas, assets) {
     land: land.objects,
     setMap(map) {
       // The grid topology is fixed. Elevations, roads and props change together.
-      const next = landscape(map)
+      const next = makeLand(map)
       queue.writeBuffer(ground, 0, next.verts)
       queue.copyExternalImageToTexture({ source: next.canvas }, { texture: mask }, [1800, 1800])
       this.land = next.objects

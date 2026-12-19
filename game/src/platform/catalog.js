@@ -12,6 +12,19 @@ export const games = [
     tagline: '集结八职业守卫，抵御四路军团，守住山谷中的晶塔。',
     key: 'frostwatch',
   },
+  {
+    id: 'elements',
+    title: '元素远征',
+    page: 'elements.html',
+    entry: 'src/elements/client.js',
+    style: 'elements.css',
+    cover: 'elements.webp',
+    genre: '协作冒险',
+    detail: '5 座遗迹 · 15 种法术',
+    tagline: '操控英雄，融合元素，与伙伴迎战五位遗迹领主。',
+    key: 'elements',
+    bundles: { mobile: 'elementssd.bin', desktop: 'elementshd.bin' },
+  },
 ]
 export const gameById = (id) => games.find((game) => game.id === id)
 export function gameUrl(game, options = {}) {

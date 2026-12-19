@@ -77,6 +77,36 @@ test('hide suspends the seat, foreground resumes once, pagehide unloads every ow
     'reload',
   ])
 })
+test('a game that finishes loading in the background waits for its first visible frame', () => {
+  const page = new EventTarget(),
+    doc = new EventTarget()
+  const events = []
+  let callback
+  doc.hidden = true
+  page.requestAnimationFrame = (fn) => {
+    callback = fn
+    return 1
+  }
+  page.cancelAnimationFrame = () => {}
+  const session = lifetime(
+    {
+      save: () => events.push('save'),
+      resume: () => events.push('resume'),
+      team: { suspend: () => events.push('pause socket'), resume: () => events.push('resume socket') },
+    },
+    page,
+    doc,
+  )
+  session.run(() => events.push('draw'))
+  callback(0)
+  assert.deepEqual(events, ['save', 'pause socket'])
+  doc.hidden = false
+  doc.dispatchEvent(new Event('visibilitychange'))
+  callback(20)
+  assert.deepEqual(events.slice(2), ['resume', 'resume socket', 'draw'])
+  session.dispose()
+})
+
 test('a disconnected tab keeps its ticket only under the current game key', () => {
   const c = new Team(() => {}, 'sample', 'sample')
   const ticket = { kind: 'resume', code: '654321', token: 'a'.repeat(48) }

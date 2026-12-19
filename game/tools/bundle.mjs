@@ -29,8 +29,12 @@ export function bundleAssets(src, dest, names, small) {
       files[name] = readFileSync(join(src, name))
     }
   const data = small ? readFileSync(join(src, 'mobile.bin')) : makeBundle(files, false)
+  return publishBundle(dest, small ? 'mobile' : 'desktop', data)
+}
+
+export function publishBundle(dest, label, data) {
   const hash = createHash('sha256').update(data).digest('hex').slice(0, 16)
-  const file = (small ? 'mobile-' : 'desktop-') + hash + '.bin'
+  const file = label + '-' + hash + '.bin'
   writeFileSync(join(dest, 'assets', file), data)
   console.log(file, data.length + ' bytes')
   return { file, bytes: data.length }

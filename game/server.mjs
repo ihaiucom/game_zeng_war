@@ -124,7 +124,10 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       player.ws = null
       if (leaving) room.players.splice(room.players.indexOf(player), 1)
       if (!room.players.length) rooms.delete(room.code)
-      else roster(room)
+      else {
+        roster(room)
+        if (room.rules.roster) broadcast(room)
+      }
       player = null
     }
     ws.on('close', () => detach())
@@ -221,7 +224,10 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
         rooms.delete(code)
         continue
       }
-      if (prev !== r.players.length) roster(r)
+      if (prev !== r.players.length) {
+        roster(r)
+        if (r.rules.roster) broadcast(r)
+      }
       if (!r.players.some((p) => p.ws) || r.world.phase !== 'battle') continue
       r.rules.step(r.world)
       if (ticks % 2 === 0 || r.world.phase !== 'battle') broadcast(r)
@@ -257,6 +263,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
             .map((n) => n.address)
         : [HOST]
     for (const addr of addresses)
-      console.log('Frostwatch ' + (tls ? 'https' : 'http') + '://' + addr + ':' + PORT)
+      console.log('Star Ring ' + (tls ? 'https' : 'http') + '://' + addr + ':' + PORT)
   })
 }

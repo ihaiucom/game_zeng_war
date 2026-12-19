@@ -52,13 +52,15 @@ export function bake(m, motion) {
   const clips = {},
     frames = []
   const clipsWanted =
-    motion === 'tower'
-      ? ['stand', 'attack']
-      : motion === 'mob'
-        ? ['walk']
-        : motion === 'fx'
-          ? ['birth']
-          : ['stand']
+    motion === 'actor'
+      ? ['stand', 'walk', 'attack']
+      : motion === 'tower'
+        ? ['stand', 'attack']
+        : motion === 'mob'
+          ? ['walk']
+          : motion === 'fx'
+            ? ['birth']
+            : ['stand']
   for (const name of clipsWanted) {
     const seq = m.sequences.find((s) => s.name.toLowerCase().startsWith(name)) ||
       m.sequences.find((s) => s.name.toLowerCase().includes(name)) ||
