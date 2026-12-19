@@ -1,6 +1,33 @@
+// Size the default view from the outermost build sites. Leave a touch margin
+// above the deck and below the order buttons even on maps with wider lanes.
+export function framePads(
+  pads,
+  { height, above, below, rowBottom = above },
+  portrait,
+  scale,
+  slope,
+  lift,
+) {
+  let low = 0,
+    high = 0
+  for (const pad of pads) {
+    const y = pad[portrait ? 0 : 1] * slope
+    low = Math.min(low, y)
+    high = Math.max(high, y)
+  }
+  const space = height - below - rowBottom
+  const margin = Math.min(20, space * 0.12)
+  const top = rowBottom + margin,
+    bottom = height - below - margin
+  if (high > low) scale = Math.min(scale, (bottom - top) / (high - low))
+  const ideal = (height + above - below) / 2 + scale * lift
+  return { scale, cy: Math.max(top - low * scale, Math.min(ideal, bottom - high * scale)) }
+}
+
 // The board and HUD can settle on different frames during a mobile orientation change.
 // Measure their real layout together. Keep the last valid camera if the view briefly collapses.
 export function watchBoard(field, header, footer, apply, cancel, page = window) {
+  const orders = field.ownerDocument?.getElementById('orders')
   let pending = 0,
     last
   function measure(force = false) {
@@ -8,8 +35,11 @@ export function watchBoard(field, header, footer, apply, cancel, page = window) 
     if (!(width > 0 && height > 0)) return
     const above = Math.max(0, header.getBoundingClientRect().bottom - top)
     const below = Math.max(0, top + height - footer.getBoundingClientRect().top)
-    if (above + below >= height) return
-    const next = { left, top, width, height, above, below, dpr: page.devicePixelRatio }
+    // A short landscape screen puts orders in a side column instead of a row.
+    const bar = orders?.getBoundingClientRect()
+    const rowBottom = bar && bar.width > 2 * bar.height ? Math.max(above, bar.bottom - top) : above
+    if (rowBottom + below >= height) return
+    const next = { left, top, width, height, above, below, rowBottom, dpr: page.devicePixelRatio }
     if (!force && last && Object.keys(next).every((k) => next[k] === last[k])) return
     cancel()
     apply(next)
@@ -33,7 +63,7 @@ export function watchBoard(field, header, footer, apply, cancel, page = window) 
   page.addEventListener('blur', cancel)
   if (page.ResizeObserver) {
     const observer = new page.ResizeObserver(schedule)
-    for (const node of [field, header, footer]) observer.observe(node)
+    for (const node of [field, header, footer, orders]) if (node) observer.observe(node)
     page.addEventListener(
       'pagehide',
       () => {

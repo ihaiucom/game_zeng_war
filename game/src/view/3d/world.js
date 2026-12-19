@@ -1,3 +1,4 @@
+import { framePads } from '../battlefield.js'
 import { themes } from './themes.js'
 import { highTide, windPad, stormRadius } from '../../core/conditions.js'
 import { power, novaRadius } from '../../core/tactics.js'
@@ -40,31 +41,27 @@ export class World3D {
       rnd() * 20,
     ])
   }
-  resize(bg, { width, height, above: top, below: bottom }, dpr) {
-    this.gpu.resize(width, height, dpr)
-    this.width = width
-    this.height = height
-    this.top = top
-    this.bottom = bottom
+  resize(bg, layout, dpr) {
+    this.gpu.resize(layout.width, layout.height, dpr)
+    this.layout = layout
     this.camera()
   }
   camera() {
-    const w = this.width,
-      h = this.height
-    const available = Math.max(h * 0.6, h - this.top - this.bottom)
+    const { width: w, height: h, above, below } = this.layout
+    const available = Math.max(h * 0.6, h - above - below)
     const vertical = (this.vertical = w / available < 0.97)
     const angle = this.rotate + (vertical ? Math.PI * 0.5 : 0)
     // Look down a little more in portrait so the central spire clears the rear guard.
     const p = (Math.min(78, this.pitch + (vertical && !this.orbiting ? 11 : 0)) * Math.PI) / 180,
       sp = Math.sin(p),
       cp = Math.cos(p)
-    const scale =
-      this.zoom *
-      (vertical
-        ? Math.min(w / 546, available / (1110 * sp + 116 * cp))
-        : Math.min(w / 1130, available / (475 * sp + 133 * cp)))
+    const base = vertical
+      ? Math.min(w / 546, available / (1110 * sp + 116 * cp))
+      : Math.min(w / 1130, available / (475 * sp + 133 * cp))
+    const fit = framePads(this.map.pads, this.layout, vertical, base, sp, cp * 47)
     const cx = w / 2,
-      cy = (h + this.top - this.bottom) / 2 + scale * cp * 47
+      cy = fit.cy,
+      scale = this.zoom * fit.scale
     this.cam = { width: w, height: h, cx, cy, scale, c: Math.cos(angle), s: Math.sin(angle), sp, cp }
     this.pads = this.map.pads.map(([x, y]) => this.xy(x, y))
     this.updatePads?.()
@@ -196,10 +193,10 @@ export class World3D {
       type >= 0 && selection >= 0 ? power(s, type, b?.[1] ?? 1, b?.[2], undefined, selection).range : -1
     const [sx, sy] = map.pads[selection] || [0, 0]
     const params = new Float32Array([
-      (2 * scale) / this.width,
-      (2 * scale) / this.height,
-      (2 * cx) / this.width - 1,
-      1 - (2 * cy) / this.height,
+      (2 * scale) / cam.width,
+      (2 * scale) / cam.height,
+      (2 * cx) / cam.width - 1,
+      1 - (2 * cy) / cam.height,
       c,
       sn,
       sp,
@@ -220,7 +217,7 @@ export class World3D {
     for (const o of gpu.land) {
       const [x, y] = this.xy(o.x, o.y, o.s * 62)
       const pad = Math.max(18, o.s * 300) * scale
-      if (x < -pad || x > this.width + pad || y < -pad || y > this.height + pad) continue
+      if (x < -pad || x > cam.width + pad || y < -pad || y > cam.height + pad) continue
       mesh(o.name, o.x, o.y, o.h, o.angle, o.s, o.tint, o.tag)
     }
     for (const side of [-1, 1]) {

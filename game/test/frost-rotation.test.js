@@ -163,6 +163,29 @@ test('a resize burst, collapsed viewport and late HUD reflow keep the camera and
   assert.equal(scene.vertical, true)
 })
 
+test('all nine maps keep default build targets clear of the hand and order bar in either orientation', () => {
+  const layouts = [
+    [390, 844, 48, 155, 87],
+    [844, 390, 42, 86, 76],
+    [375, 667, 48, 146, 87],
+    [667, 285, 42, 73, 42],
+    [430, 932, 78, 194, 117],
+    [932, 430, 42, 86, 76],
+  ]
+  for (const map of missions) {
+    const scene = new World3D(map, { resize() {} })
+    for (const [width, height, above, below, rowBottom] of layouts) {
+      scene.resize(null, { width, height, above, below, rowBottom }, 1.35)
+      for (const [slot, [x, y]] of scene.pads.entries()) {
+        const id = map.id + ' at ' + width + 'x' + height + ' slot ' + slot
+        assert.ok(x >= 19 && x <= width - 19, id)
+        assert.ok(y >= rowBottom + 19 && y <= height - below - 19, id)
+        assert.equal(scene.hit(x, y), slot, id)
+      }
+    }
+  }
+})
+
 test('mouse drag clicks are filtered, keyboard and ordinary mouse selection still work', () => {
   const { finger, click, selections } = fixture()
   const mouse = (type, x) => finger(type, 1, x, 200, true, 'mouse')

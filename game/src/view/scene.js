@@ -1,4 +1,5 @@
 import { windPad, stormRadius, highTide } from '../core/conditions.js'
+import { framePads } from './battlefield.js'
 import { terrain } from './terrain.js'
 import { power, novaRadius } from '../core/tactics.js'
 
@@ -11,14 +12,15 @@ export class Scene {
     this.prior = new Map()
     this.effects = []
   }
-  resize(bg, { width, height, above: top, below: bottom }, dpr) {
+  resize(bg, layout, dpr) {
+    const { width, height, above: top, below: bottom } = layout
     const available = Math.max(height * 0.58, height - top - bottom)
     const portrait = width / available < 0.94
-    const scale = portrait
+    const base = portrait
       ? Math.min(width / 550, available / 1150)
       : Math.min(width / 1110, available / 567)
-    const cx = width / 2,
-      cy = (height + top - bottom) / 2 + 24 * scale
+    const { scale, cy } = framePads(this.map.pads, layout, portrait, base, 1, 24)
+    const cx = width / 2
     this.cam = { width, height, portrait, scale, cx, cy, project: portrait ? vertical : horizontal }
     this.pads = this.map.pads.map((p) => this.xy(...p))
     this.gpu.resize(width, height, dpr)
