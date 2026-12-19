@@ -40,15 +40,17 @@ export class World3D {
       rnd() * 20,
     ])
   }
-  resize(bg, top, bottom, dpr) {
-    this.gpu.resize(innerWidth, innerHeight, dpr)
+  resize(bg, { width, height, above: top, below: bottom }, dpr) {
+    this.gpu.resize(width, height, dpr)
+    this.width = width
+    this.height = height
     this.top = top
     this.bottom = bottom
     this.camera()
   }
   camera() {
-    const w = innerWidth,
-      h = innerHeight
+    const w = this.width,
+      h = this.height
     const available = Math.max(h * 0.6, h - this.top - this.bottom)
     const vertical = (this.vertical = w / available < 0.97)
     const angle = this.rotate + (vertical ? Math.PI * 0.5 : 0)
@@ -63,7 +65,7 @@ export class World3D {
         : Math.min(w / 1130, available / (475 * sp + 133 * cp)))
     const cx = w / 2,
       cy = (h + this.top - this.bottom) / 2 + scale * cp * 47
-    this.cam = { cx, cy, scale, c: Math.cos(angle), s: Math.sin(angle), sp, cp }
+    this.cam = { width: w, height: h, cx, cy, scale, c: Math.cos(angle), s: Math.sin(angle), sp, cp }
     this.pads = this.map.pads.map(([x, y]) => this.xy(x, y))
     this.updatePads?.()
   }
@@ -86,8 +88,12 @@ export class World3D {
     this.camera()
     this.shift((x - this.cam.cx) * delta, (y - this.cam.cy) * delta)
   }
+  turn(dx, dy) {
+    this.rotate += dx * 0.006
+    this.pitch = clamp(this.pitch + 0.21 * dy, 24, 76)
+    this.camera()
+  }
   controls(field, refresh) {
-    const points = new Map()
     const orbit = document.getElementById('orbit')
     const stop = () => {
       this.orbiting = false
@@ -100,12 +106,7 @@ export class World3D {
       this.x = this.y = 0
       orbit.setAttribute('aria-pressed', 'true')
     }
-    let moved = false,
-      start
-    const distance = () => {
-      const [a, b] = [...points.values()]
-      return Math.hypot(a.x - b.x, a.y - b.y)
-    }
+    this.stopOrbit = stop
     field.addEventListener(
       'wheel',
       (e) => {
@@ -116,42 +117,6 @@ export class World3D {
       { passive: false },
     )
     field.oncontextmenu = (e) => e.preventDefault()
-    field.onpointerdown = (e) => {
-      stop()
-      if (!points.size) {
-        moved = false
-        start = e
-      }
-      points.set(e.pointerId, e)
-    }
-    window.addEventListener('pointermove', (e) => {
-      const prev = points.get(e.pointerId)
-      if (!prev) return
-      const before = points.size === 2 ? distance() : 0
-      points.set(e.pointerId, e)
-      if (!moved && points.size === 1 && Math.hypot(e.x - start.x, e.y - start.y) < 5) return
-      moved = true
-      if (points.size === 2 && before > 0) {
-        const [a, b] = [...points.values()]
-        this.magnify(distance() / before, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
-      } else if (e.buttons === 2 || e.shiftKey) {
-        this.rotate += (e.x - prev.x) * 0.006
-        this.pitch = clamp(this.pitch + 0.21 * (e.y - prev.y), 24, 76)
-        this.camera()
-      } else this.shift(e.x - prev.x, e.y - prev.y)
-    })
-    for (const event of ['pointerup', 'pointercancel'])
-      window.addEventListener(event, (e) => points.delete(e.pointerId))
-    field.addEventListener(
-      'click',
-      (e) => {
-        if (moved && e.detail) {
-          e.stopImmediatePropagation()
-          moved = false
-        }
-      },
-      true,
-    )
     document.getElementById('home').onclick = () => {
       stop()
       this.zoom = 1
@@ -231,10 +196,10 @@ export class World3D {
       type >= 0 && selection >= 0 ? power(s, type, b?.[1] ?? 1, b?.[2], undefined, selection).range : -1
     const [sx, sy] = map.pads[selection] || [0, 0]
     const params = new Float32Array([
-      (2 * scale) / innerWidth,
-      (2 * scale) / innerHeight,
-      (2 * cx) / innerWidth - 1,
-      1 - (2 * cy) / innerHeight,
+      (2 * scale) / this.width,
+      (2 * scale) / this.height,
+      (2 * cx) / this.width - 1,
+      1 - (2 * cy) / this.height,
       c,
       sn,
       sp,
@@ -255,7 +220,7 @@ export class World3D {
     for (const o of gpu.land) {
       const [x, y] = this.xy(o.x, o.y, o.s * 62)
       const pad = Math.max(18, o.s * 300) * scale
-      if (x < -pad || x > innerWidth + pad || y < -pad || y > innerHeight + pad) continue
+      if (x < -pad || x > this.width + pad || y < -pad || y > this.height + pad) continue
       mesh(o.name, o.x, o.y, o.h, o.angle, o.s, o.tint, o.tag)
     }
     for (const side of [-1, 1]) {

@@ -28,6 +28,7 @@ import { towers, price, refund, HZ, posts, enemies } from './core/rules.js'
 import { makeAtlas } from './view/sprites.js'
 import { batch } from './view/gpu.js'
 import { Scene } from './view/scene.js'
+import { boardGestures, watchBoard } from './view/battlefield.js'
 import { Team } from './net.js'
 import { World3D } from './view/3d/world.js'
 import { Sound } from './audio.js'
@@ -80,7 +81,7 @@ async function initialize3D(api) {
         : (await import('./view/3d/webgl.js')).glRenderer
     const backend = await create(map, canvas, resources)
     // Check framebuffer creation before committing to this canvas.
-    backend.resize(innerWidth, innerHeight, pixelRatio())
+    backend.resize(Math.max(1, innerWidth), Math.max(1, innerHeight), pixelRatio())
     backend.name += ' · ' + (resources.pack.variant === 'classic' ? '经典低模' : small ? '轻量' : '高清')
     $('actors').replaceWith(canvas)
     return backend
@@ -188,13 +189,32 @@ const pads = map.pads.map((p, i) => {
 function baseDensity() {
   return Math.min(pixelRatio(), eco ? 1 : 2)
 }
-function resize() {
-  const top = document.querySelector('header').getBoundingClientRect().bottom
-  const bottom = innerHeight - document.querySelector('footer').getBoundingClientRect().top
-  density = baseDensity()
-  scene.resize($('ground'), top, bottom, density)
-  positionPads()
+const field = $('field')
+function activateField(e) {
+  if (aiming) return castMeteor(e)
+  const { left, top } = field.getBoundingClientRect()
+  const i = scene.hit(e.clientX - left, e.clientY - top)
+  if (i < 0) clearSelection()
+  else tap(i)
 }
+function cancelInput() {
+  resetGestures()
+  scene.aim = null
+  hover = -1
+  dirty = true
+}
+const resize = watchBoard(
+  field,
+  document.querySelector('header'),
+  document.querySelector('footer'),
+  (layout) => {
+    density = baseDensity()
+    scene.resize($('ground'), layout, density)
+    if (!scene.controls) positionPads()
+  },
+  cancelInput,
+)
+const resetGestures = boardGestures(field, scene, activateField)
 function positionPads() {
   const size = Math.max(40, scene.cam.scale * 68)
   scene.pads.forEach(([x, y], i) =>
@@ -207,17 +227,9 @@ function positionPads() {
   )
   dirty = true
 }
-scene.controls?.($('field'), positionPads)
-let resizeRequest
-addEventListener('resize', () => {
-  cancelAnimationFrame(resizeRequest)
-  resizeRequest = requestAnimationFrame(resize)
-})
-$('field').onclick = (e) => {
-  if (e.target !== $('field')) return
-  const i = scene.hit(e.clientX, e.clientY)
-  if (i < 0) clearSelection()
-  else tap(i)
+scene.controls?.(field, positionPads)
+field.onclick = (e) => {
+  if (e.target === field) activateField(e)
 }
 
 function notify(msg) {
@@ -368,8 +380,9 @@ function changeMap(next) {
 }
 function groundPoint(e) {
   const { cx, cy, scale, c, s, sp, portrait } = scene.cam
-  const x = (e.clientX - cx) / scale,
-    y = (e.clientY - cy) / scale
+  const { left, top } = field.getBoundingClientRect()
+  const x = (e.clientX - left - cx) / scale,
+    y = (e.clientY - top - cy) / scale
   if (!scene.controls) return portrait ? [y, -x] : [x, y]
   return [scene.x + c * x + (s * y) / sp, scene.y - s * x + (c * y) / sp]
 }
@@ -385,14 +398,17 @@ $('field').addEventListener('pointermove', (e) => {
   scene.aim = groundPoint(e)
   dirty = true
 })
-$('field').addEventListener(
+function castMeteor(e) {
+  const [x, y] = groundPoint(e)
+  setAim(false)
+  act('meteor', { x, y })
+}
+field.addEventListener(
   'click',
   (e) => {
     if (!aiming) return
     e.stopImmediatePropagation()
-    const [x, y] = groundPoint(e)
-    setAim(false)
-    act('meteor', { x, y })
+    castMeteor(e)
   },
   true,
 )
@@ -1059,7 +1075,7 @@ function profile(clock) {
     slow = fps < 53 ? slow + 1 : 0
     if (slow >= 3 && density > 0.85) {
       density = Math.max(0.85, density * 0.83)
-      gpu.resize(innerWidth, innerHeight, density)
+      gpu.resize(scene.cam.width, scene.cam.height, density)
       slow = 0
     }
   }
@@ -1069,7 +1085,7 @@ function profile(clock) {
 function frame(clock) {
   const dt = Math.min(200, clock - last)
   last = clock
-  if (document.hidden || !state) return
+  if (document.hidden || !state || !scene.cam) return
   if (dialog && mode !== 'team') {
     if (dirty) {
       scene.draw(now, focus, choice, hover)
@@ -1103,7 +1119,9 @@ function hide() {
 }
 const session = lifetime({
   save: hide,
+  freeze: cancelInput,
   resume() {
+    resize()
     last = performance.now()
     lastDraw = -1000
     dirty = true
@@ -1114,7 +1132,7 @@ const session = lifetime({
 })
 resize()
 receive(snapshot(solo))
-scene.draw(now, -1, -1, -1)
+if (scene.cam) scene.draw(now, -1, -1, -1)
 progress(100, '战场已就绪', gpu.name)
 requestAnimationFrame(() => $('loading').remove())
 const options = new URLSearchParams(location.search)

@@ -11,9 +11,7 @@ export class Scene {
     this.prior = new Map()
     this.effects = []
   }
-  resize(bg, top, bottom, dpr) {
-    const width = innerWidth,
-      height = innerHeight
+  resize(bg, { width, height, above: top, below: bottom }, dpr) {
     const available = Math.max(height * 0.58, height - top - bottom)
     const portrait = width / available < 0.94
     const scale = portrait
