@@ -1,3 +1,4 @@
+import { relief } from '../relief.js'
 import { themes } from './themes.js'
 import { random } from '../paint.js'
 
@@ -109,15 +110,7 @@ export function landscape(map) {
   function add(name, x, y, s, h, tag = 1, tint = [1, 1, 1]) {
     objects.push({ name, x, y, s, h, tag, tint, angle: between(0, TAU) })
   }
-  const lake = (x, y) =>
-    Math.abs(y) - 331 - 15 * Math.cos(0.022 * x) - Math.sin(0.039 * x + y * 0.02) * 8
-  function height(x, y) {
-    const hills = Math.max(0, Math.abs(x) - 530, Math.abs(y) - 390)
-    const ridge = 0.47 + 0.26 * Math.sin(0.025 * y) + 0.17 * Math.cos(0.025 * x)
-    return (
-      Math.min(150, hills * 0.48) * ridge - Math.max(0, Math.min(14, (47 - Math.abs(lake(x, y))) * 0.72))
-    )
-  }
+  const height = relief(map)
   function shade(x, y, r) {
     const g = c.createRadialGradient(x, y, 0, x, y, r)
     g.addColorStop(0, '#0000ff')
@@ -130,10 +123,10 @@ export function landscape(map) {
     const x = between(-990, 990),
       y = between(-770, 770)
     const outside = Math.abs(x) > 552 || Math.abs(y) > 295
-    const bank = Math.abs(lake(x, y))
-    if (bank < 47 || Math.hypot(x, y) < 124 || (Math.abs(x) < 100 && Math.abs(y) < 429)) continue
+    const z = height(x, y)
+    if (z < -4 || Math.hypot(x, y) < 124 || (Math.abs(x) < 100 && Math.abs(y) < 429)) continue
     if (map.lanes.some((l) => Math.hypot(x - l.nodes[0].x, y - l.nodes[0].y) < 94)) continue
-    const rock = rand() < 0.31 || bank < 45
+    const rock = rand() < [0.31, 0.71, 0.49, 0.31, 0.78, 0.76, 0.43, 0.68, 0.73][map.index] || z > 9
     if (!outside) {
       if (!rock && ((Math.abs(x) < 438 && Math.abs(y) < 251) || rand() < 0.44)) continue
       if (map.lanes.some((l) => l.nodes.some((a) => Math.hypot(a.x - x, a.y - y) < (rock ? 46 : 91))))
@@ -141,12 +134,12 @@ export function landscape(map) {
       if (map.pads.some((p) => Math.hypot(p[0] - x, p[1] - y) < (rock ? 54 : 81))) continue
     }
     const h = height(x, y) - 2
-    if ((map.condition === 'split' || map.condition === 'storm') && outside && rock && rand() < 0.4) {
+    if ((map.condition === 'split' || map.condition === 'storm') && rock && rand() < 0.42) {
       add(
         'crystal',
         x,
         y,
-        between(0.08, 0.27),
+        outside ? between(0.08, 0.26) : between(0.04, 0.09),
         h,
         6,
         map.condition === 'split' ? [1.6, 0.3, 2.4] : [0.32, 1.4, 2.7],
@@ -156,7 +149,11 @@ export function landscape(map) {
       add('rock', x, y, s, h - 7 * s)
       shade(x, y, s * 101)
     } else {
-      const s = outside ? between(0.21, 0.47) : between(0.14, 0.28)
+      const crown = Math.max(Math.abs(x) - 475, Math.abs(y) - 275)
+      const s = Math.min(
+        outside ? between(0.21, 0.47) : between(0.14, 0.28),
+        0.14 + Math.max(0, crown) * 0.002,
+      )
       const key = rand() < 0.4 ? 'pine' : rand() < 0.54 ? 'oak' : 'tree'
       const tint = themes[map.index]?.leaves ?? (key === 'oak' ? [0.82, 1.02, 1.12] : [0.6, 1.03, 1.28])
       add(key, x, y, s, h, 2, rand() < 0.12 ? [1.66, 0.92, 0.43] : tint)
@@ -166,13 +163,15 @@ export function landscape(map) {
   for (let i = 0; i < 95; i++) {
     const x = between(-662, 662),
       y = (rand() > 0.5 ? 1 : -1) * (331 + 15 * Math.cos(0.022 * x) + between(-30, 30))
-    if (Math.abs(x) > 90) add('lily', x, y, between(0.16, 0.44), height(x, y) + 0.7)
+    if (Math.abs(x) > 90 && height(x, y) < -9 && [0, 3, 7].includes(map.index))
+      add('lily', x, y, between(0.16, 0.44), height(x, y) + 0.7)
   }
   for (let i = 0; i < 1280; i++) {
     const x = between(-620, 620),
       y = between(-335, 335)
     if (
-      Math.abs(lake(x, y)) < 41 ||
+      height(x, y) < -2 ||
+      rand() > [1, 0.31, 0.48, 0.76, 0.18, 0.28, 0.95, 0.33, 0.2][map.index] ||
       Math.hypot(x, y) < 94 ||
       map.pads.some((p) => Math.hypot(p[0] - x, p[1] - y) < 41)
     )
@@ -196,7 +195,7 @@ export function landscape(map) {
       const dist = between(29, 39) * (rand() > 0.5 ? 1 : -1)
       const x = a.x + Math.cos(t) * dist,
         y = a.y + Math.sin(t) * dist
-      if (Math.hypot(x, y) > 77) add('rock', x, y, between(0.016, 0.073), -0.52)
+      if (Math.hypot(x, y) > 77) add('rock', x, y, between(0.016, 0.073), height(x, y) - 0.52)
     }
   }
   const verts = [],

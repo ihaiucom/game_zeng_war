@@ -165,8 +165,8 @@ test('wind rotates every wave, with identical bonuses in preview, simulation and
     assert.equal(slots.length, 4)
     const slot = slots[0]
     const stats = power(w, 2, 1, 0, undefined, slot)
-    assert.equal(stats.range, 218)
-    assert.equal(stats.gap, 17)
+    assert.equal(stats.range, w.posts[slot] === 'ridge' ? 258 : 218)
+    assert.equal(stats.gap, w.posts[slot] === 'spring' ? 14 : 17)
     assert.equal(command(w, { action: 'start' }), undefined)
     assert.deepEqual(power(snapshot(w), 2, 1, 0, undefined, slot), stats)
     assert.ok(!windPad({ ...w, phase: 'ready' }, slot))

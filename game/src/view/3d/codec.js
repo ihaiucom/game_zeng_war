@@ -1,4 +1,4 @@
-// Packed mobile vertex attributes. Keep mesh topology, bone IDs, weights and all pose matrices.
+// Packed vertex attributes. Keep mesh topology, bone IDs, weights and all pose matrices.
 const columns = Array.from({ length: 21 }, (_, i) => {
   if (i < 3) return [2, 64]
   if (i === 6 || i === 7) return [2, 8192]
@@ -27,7 +27,7 @@ export function packVertices(bytes) {
 }
 export function unpackVertices(packed) {
   const count = packed.length / 26
-  if (!Number.isInteger(count)) throw Error('Invalid mobile mesh')
+  if (!Number.isInteger(count)) throw Error('Invalid packed mesh')
   const v = new Float32Array(count * 21)
   let n = 0
   for (const [i, [width, scale]] of columns.entries()) {
@@ -39,4 +39,40 @@ export function unpackVertices(packed) {
     }
   }
   return new Uint8Array(v.buffer)
+}
+
+// Column-major affine matrices. The last row is constant. Store each
+// component as a separate stream so adjacent animation samples compress.
+export function packPoses(bytes, translationScale = 128) {
+  const m = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
+  const count = m.length / 16
+  if (!Number.isInteger(count)) throw Error('Invalid pose count')
+  const data = new Int16Array(count * 12)
+  let next = 0
+  for (let i = 0; i < 16; i++) {
+    const scale = i < 12 ? 16384 : translationScale
+    for (let j = i; j < m.length; j += 16) {
+      if (i % 4 === 3) {
+        if (m[j] !== Number(i === 15)) throw Error('Non-affine pose')
+        continue
+      }
+      const x = Math.round(m[j] * scale)
+      if (!Number.isFinite(x) || x < -32768 || x > 32767) throw Error('Pose out of range')
+      data[next++] = x
+    }
+  }
+  return new Uint8Array(data.buffer)
+}
+
+export function unpackPoses(bytes, translationScale = 128) {
+  const count = bytes.length / 24
+  if (!Number.isInteger(count)) throw Error('Invalid packed poses')
+  const data = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
+  const m = new Float32Array(count * 16)
+  let next = 0
+  for (let i = 0; i < 16; i++) {
+    const scale = i < 12 ? 16384 : translationScale
+    for (let j = i; j < m.length; j += 16) m[j] = i % 4 === 3 ? Number(i === 15) : data[next++] / scale
+  }
+  return new Uint8Array(m.buffer)
 }

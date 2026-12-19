@@ -163,7 +163,7 @@ export async function glRenderer(map, canvas, assets) {
   const instances = buffer(ab, maxObjects * 64)
   attrs([4, 4, 4, 4], 7, true)
   const groundVAO = vao()
-  buffer(ab, land.verts)
+  const ground = buffer(ab, land.verts)
   attrs([3])
   buffer(ib, land.faces)
   const fxVAO = vao()
@@ -293,6 +293,8 @@ export async function glRenderer(map, canvas, assets) {
     land: land.objects,
     setMap(map) {
       const next = landscape(map)
+      gl.bindBuffer(ab, ground)
+      gl.bufferSubData(ab, 0, next.verts)
       bind(3, tex2, roads)
       gl.texSubImage2D(tex2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, next.canvas)
       this.land = next.objects

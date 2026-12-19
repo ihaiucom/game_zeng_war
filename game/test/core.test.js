@@ -39,62 +39,74 @@ test('a different map can supply a lane, a custom objective and five cooperating
   assert.equal(w.phase, 'won')
 })
 for (const map of missions)
-  for (const heroic of [false, true]) {
-    test(map.name + (heroic ? ' elite' : ' normal') + ' can be cleared using only earned funds', () => {
-      const w = createWorld(map, { heroic, seed: 73 })
-      const order = [6, 14, 2, 10, 5, 13, 1, 9, 4, 12, 0, 8, 3, 11, 7, 15]
-      function build(n) {
-        for (const slot of order.slice(0, n))
-          if (!w.buildings[slot]) command(w, { action: 'build', slot, type: [2, 1, 0, 3][slot % 4] })
-      }
-      function train() {
-        for (const slot of order) {
-          const b = w.buildings[slot]
-          if (b && b.level < 3)
-            command(w, {
-              action: 'upgrade',
-              slot,
-              branch: b.level === 2 ? (b.type === 1 ? 2 : 1) : undefined,
-            })
+  for (const { heroic, loot } of [false, true].flatMap((heroic) =>
+    [false, true].map((loot) => ({ heroic, loot })),
+  )) {
+    test(
+      map.name +
+        (heroic ? ' elite' : ' normal') +
+        (loot ? ' with relics' : ' without relics') +
+        ' can be cleared using only earned funds',
+      () => {
+        const w = createWorld(map, { heroic, seed: 73, loot })
+        const order = [6, 14, 2, 10, 5, 13, 1, 9, 4, 12, 0, 8, 3, 11, 7, 15]
+        // Cover mixed parties in every region and keep the original four-guard strategy viable.
+        const lineup = [0, 4, 7].includes(map.index) ? [7, 6, 2, 3, 1, 5, 4, 0] : [2, 1, 0, 3]
+        function build(n) {
+          for (const slot of order.slice(0, n))
+            if (!w.buildings[slot])
+              command(w, { action: 'build', slot, type: lineup[slot % lineup.length] })
         }
-      }
-      for (const [wave] of map.waves.entries()) {
-        if (w.draft.length) {
-          assert.equal(new Set(w.draft).size, 3)
-          const id =
-            ['shatter', 'hunt', 'fury', 'forge', 'gold', 'storm', 'eagle'].find((key) =>
-              w.draft.includes(key),
-            ) || w.draft[0]
-          assert.equal(command(w, { action: 'draft', id, wave }), undefined)
-        }
-        build(10)
-        train()
-        train()
-        if (w.buildings[order[9]]?.level === 3) {
-          build(16)
-          train()
-        }
-        if ([0, 4, 8].includes(wave))
-          assert.equal(command(w, { action: 'bounty', active: true, wave }), undefined)
-        assert.ok(w.gold >= 0)
-        assert.equal(command(w, { action: 'start' }), undefined)
-        for (let i = 0; i < 1600 && w.phase === 'battle'; i++) {
-          step(w)
-          if (w.time === 150) command(w, { action: 'spell' })
-          if (w.time >= 120 && w.time % 40 === 0 && w.energy === 100 && w.count) {
-            const j = w.units.id.findIndex(Boolean)
-            command(w, { action: 'meteor', x: w.units.x[j], y: w.units.y[j] })
+        function train() {
+          for (const slot of order) {
+            const b = w.buildings[slot]
+            if (b && b.level < 3)
+              command(w, {
+                action: 'upgrade',
+                slot,
+                branch: b.level === 2 ? (b.type === 1 ? 2 : 1) : undefined,
+              })
           }
-          w.events.length = 0
         }
-      }
-      assert.equal(w.phase, 'won')
-      assert.equal(w.wave, 12)
-      assert.equal(w.contracts, 3)
-      assert.equal(new Set(w.relics).size, 6)
-      assert.ok(w.hp > 0)
-      if (!heroic) assert.equal(starsFor(w), 3)
-    })
+        for (const [wave] of map.waves.entries()) {
+          if (w.draft.length) {
+            assert.equal(new Set(w.draft).size, 3)
+            const id =
+              ['shatter', 'hunt', 'fury', 'forge', 'gold', 'storm', 'eagle'].find((key) =>
+                w.draft.includes(key),
+              ) || w.draft[0]
+            assert.equal(command(w, { action: 'draft', id, wave }), undefined)
+          }
+          build(10)
+          train()
+          train()
+          if (w.buildings[order[9]]?.level === 3) {
+            build(16)
+            train()
+          }
+          if ((map.condition === 'cargo' ? [0, 4, 8] : [0, 2, 6]).includes(wave))
+            assert.equal(command(w, { action: 'bounty', active: true, wave }), undefined)
+          assert.ok(w.gold >= 0)
+          assert.equal(command(w, { action: 'start' }), undefined)
+          for (let i = 0; i < 1600 && w.phase === 'battle'; i++) {
+            step(w)
+            if (w.time === 150) command(w, { action: 'spell' })
+            if (w.time >= 120 && w.time % 40 === 0 && w.energy === 100 && w.count) {
+              const j = w.units.id.findIndex(Boolean)
+              command(w, { action: 'meteor', x: w.units.x[j], y: w.units.y[j] })
+            }
+            w.events.length = 0
+          }
+        }
+        assert.equal(w.phase, 'won')
+        assert.equal(w.wave, 12)
+        assert.equal(w.contracts, 3)
+        assert.equal(new Set(w.relics).size, loot ? 6 : 0)
+        assert.equal(w.drills, loot ? 0 : 6)
+        assert.ok(w.hp > 0)
+        if (!heroic) assert.equal(starsFor(w), 3)
+      },
+    )
   }
 test('build, upgrade, invalid commands and sell', () => {
   const w = createWorld(valley)

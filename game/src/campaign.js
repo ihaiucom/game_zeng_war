@@ -1,8 +1,18 @@
 import { missions, regions, threats } from './maps/valley.js'
 import { fieldRules } from './core/conditions.js'
 import { panorama } from './view/frontier-art.js'
-import { towers, price, enemies } from './core/rules.js'
-import { supplies, relics, paths, bonds, countTypes, scoreFor, starsFor } from './core/tactics.js'
+import { towers, price, enemies, posts } from './core/rules.js'
+import {
+  supplies,
+  relics,
+  paths,
+  bonds,
+  pairs,
+  paired,
+  countTypes,
+  scoreFor,
+  starsFor,
+} from './core/tactics.js'
 const recordKey = 'frostwatch.campaign.v1'
 let book = {}
 try {
@@ -154,7 +164,7 @@ export function campaign(ui, s, map, mode, selected, heroic, play, choose, leave
     el.onclick = () => choose(m.index, false)
     grid.append(el)
   }
-  add('<p class="brief"><b>' + chosen.title + '</b>　' + chosen.desc + '</p>')
+  add('<p class="brief"><b>' + chosen.biome + '</b>　' + chosen.desc + '</p>')
   if (available) {
     const rec = best(chosen, heroic)
     add(
@@ -245,7 +255,7 @@ export function specialize(ui, s, slot, act) {
     paths[type].map(([name, body], idx) => [
       name,
       body,
-      glyph(['ice', 'fire', 'bolt', 'bow'][type]),
+      glyph(['ice', 'fire', 'bolt', 'bow', 'bow', 'ice', 'fire', 'bolt'][type]),
       () => act('upgrade', { slot, branch: idx + 1 }),
     ]),
   )
@@ -280,6 +290,9 @@ export function report(ui, s, map, act) {
         .join('') +
       '</div>',
   )
+  for (const [i, amount] of wave.counts.entries())
+    if (amount && enemies[i].tip)
+      add('<small class="scout"><b>' + enemies[i].name + '</b>　' + enemies[i].tip + '</small>')
   add('<p>每波可在开战前接取悬赏。敌人生命 +22%、移速 +12%，无人漏过才可获得额外金币。</p>')
   if (s.phase === 'ready' && !s.draft.length) {
     add('<div class="ribbon">战前补给 <span>' + s.gold + ' 金币 · 每波限一次</span></div>')
@@ -330,6 +343,45 @@ export function report(ui, s, map, act) {
         .join('') +
       '</div>',
   )
+  add(
+    '<div class="ribbon">' +
+      map.biome +
+      '<span>地形加成</span></div><div class="troops">' +
+      [...new Set(map.posts.filter(Boolean))]
+        .map((key) => {
+          const [name, text, color] = posts[key]
+          return '<span style="color:' + color + '">' + name + ' · ' + text + '</span>'
+        })
+        .join('') +
+      '</div>',
+  )
+  add(
+    '<div class="ribbon">双职业配合 <span>各 1 名生效</span></div><div class="lineup">' +
+      pairs
+        .map(
+          ([name, effect], i) =>
+            '<div class="' +
+            (paired(counts, i) ? 'on' : '') +
+            '">' +
+            name +
+            '<small>' +
+            effect +
+            '</small></div>',
+        )
+        .join('') +
+      '</div>',
+  )
+  add(
+    '<p>全军练兵 ' +
+      s.drills +
+      ' 阶 · 伤害 +' +
+      s.drills * 12 +
+      '% · 射程 +' +
+      s.drills * 4 +
+      '。每个奇数波结束后' +
+      (s.loot ? '选择战利品' : '自动练兵') +
+      '，可在设置中切换。</p>',
+  )
   if (s.relics.length)
     add(
       '<div class="ribbon">战利品</div><div class="lineup">' +
@@ -338,7 +390,7 @@ export function report(ui, s, map, act) {
           .join('') +
         '</div>',
     )
-  add('<p>通关得 1 星，耐久至少 20、完成 3 次悬赏各加 1 星。每个奇数波结束时可选一件战利品。</p>')
+  add('<p>通关得 1 星，耐久至少 20、完成 3 次悬赏各加 1 星。</p>')
   button('返回战场', close, 'primary')
 }
 

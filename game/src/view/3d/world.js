@@ -7,12 +7,17 @@ const cyan = [0.08, 1.4, 2.65],
   fire = [2.8, 0.29, 0.035],
   purple = [1.42, 0.36, 2.64],
   leaf = [0.46, 2.25, 0.57]
-const hues = [cyan, fire, purple, leaf],
+const venom = [0.05, 2.15, 1.13],
+  rose = [2.45, 0.27, 1.22],
+  earth = [2.12, 0.49, 0.16]
+const hues = [cyan, fire, purple, leaf, venom, [2.28, 1.8, 0.38], earth, rose],
   amber = [2.6, 1.06, 0.24],
   pure = [1, 1, 1],
   white = [2.4, 2.7, 3]
-const units = ['bow', 'gun', 'mage', 'ranger'],
-  foes = ['skeleton', 'wolf', 'heavy', 'lord']
+const units = ['bow', 'gun', 'mage', 'ranger', 'doctor', 'priest', 'brute', 'breaker'],
+  foes = ['skeleton', 'wolf', 'heavy', 'lord', 'harpy', 'healer', 'shield', 'shade']
+const enemyDyes = [fire, fire, fire, fire, cyan, venom, amber, purple]
+const siteColors = { ridge: cyan, spring: venom, forge: fire }
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
 
 export class World3D {
@@ -254,7 +259,8 @@ export class World3D {
       mesh(o.name, o.x, o.y, o.h, o.angle, o.s, o.tint, o.tag)
     }
     for (const side of [-1, 1]) {
-      mesh('bridge', 0, side * 333, -13, 0, 0.251, [0.13, 0.69, 1], 1)
+      if (map.index === 0 || map.index === 3)
+        mesh('bridge', 0, side * 333, -13, 0, 0.251, [0.13, 0.69, 1], 1)
       if (!map.condition) mesh('banner', side * 73, -49, 1, Math.PI * 0.5, 0.69, cyan, 1)
       else mesh('banner', side * 61, -274, 1, 0, 0.48, cyan, 1)
       mesh('lamp', side * 80, -288, 0, 0, 0.34, amber, 1)
@@ -356,6 +362,15 @@ export class World3D {
           star(x + 40 * Math.cos(t), y + 40 * Math.sin(t), 14 + 12 * Math.sin(t), 23, leaf, 1.3)
         }
       }
+      const site = map.posts?.[i]
+      if (site) {
+        const r = tower ? 84 : 72
+        decal(2, x, y, 2, r, siteColors[site], 0, tower ? 0.58 : 0.95)
+        if (!tower) {
+          const color = siteColors[site]
+          for (const d of [-1, 1]) star(x + 29 * d, y, 10, 15, color, 1.15)
+        }
+      }
       const platform = tower ? 1.08 : hot ? 0.97 : 0.84
       mesh('plinth', x, y, 0, 0, platform, pure, 8)
       if (!tower) {
@@ -388,7 +403,7 @@ export class World3D {
         y,
         11.4,
         aim,
-        [0.77, 0.92, 0.83, 0.91][which] * (0.96 + 0.076 * lvl),
+        [0.77, 0.92, 0.83, 0.91, 0.63, 0.88, 0.55, 0.75][which] * (0.96 + 0.076 * lvl),
         color,
         0,
         firing ? 'attack' : 'stand',
@@ -398,13 +413,18 @@ export class World3D {
         for (let n = 0; n < lvl; n++) star(x + (n - (lvl - 1) / 2) * 11, y, 98, 17, amber, 1.4)
     }
     const mix = clamp((now - this.changed) / this.interval, 0, 1)
-    for (const [id, kind, tx, ty, hp, status, aura, mark] of s.mobs) {
+    for (const [id, kind, tx, ty, hp, status, aura, mark, effects] of s.mobs) {
       const prev = this.prior.get(id)
       const x = prev ? prev[2] + (tx - prev[2]) * mix : tx,
         y = prev ? prev[3] + (ty - prev[3]) * mix : ty
-      const size = mark === 2 ? 0.29 : [0.44, 0.265, 0.51, 0.36][kind]
+      const size = mark === 2 ? 0.29 : [0.44, 0.265, 0.51, 0.36, 0.27, 0.36, 0.43, 0.36][kind]
       const angle = this.direction.get(id) || 0
-      const z = kind === 3 ? 92 : kind === 1 ? 33 : 47
+      const z = [47, 33, 47, 92, 57, 57, 52, 58][kind]
+      const flying = kind === 4 || kind === 7
+      const lift = flying ? (kind === 4 ? 18 : 25) + 3 * Math.sin(time * 4 + id) : 0
+      if (effects & 1) glint(x, y, 17, 45, venom, 0.47)
+      if (effects & 2) star(x, y, z - 6, 23, amber, 1.15)
+      if (effects & 4) fx(3, x, y, z - 5, 24, 9, rose, 0.82)
       if (mark === 1) {
         decal(2, x, y, 2, 80, amber, time * 2, 1.6)
         star(x, y, z + 20, 36, amber, 2)
@@ -413,15 +433,15 @@ export class World3D {
       if (aura === 1) fx(3, x, y, z * 0.44, z * 1.42, z * 1.52, cyan, 0.98)
       if (aura === 2) glint(x, y, 19, z * 1.9, fire, 1)
       if (kind === 3) decal(5, x, y, 1, 123, fire, -time, 1)
-      decal(4, x, y, 0.8, z * 1.57)
+      decal(4, x, y, 0.8, z * 1.32, pure, 0, flying ? 0.32 : 0.56)
       mesh(
         foes[kind],
         x,
         y,
-        0,
+        lift,
         angle,
         size,
-        fire,
+        enemyDyes[kind],
         5,
         'walk',
         status === 2 ? 100 : now + id * 72,
@@ -492,7 +512,23 @@ export class World3D {
             k = z
           }
         } else if (p < 1) {
-          if (which !== 3)
+          if (which === 4) {
+            for (let j = 1; j <= 3; j++)
+              glint(
+                u - j * 6 * Math.cos(angle),
+                v - j * 6 * Math.sin(angle),
+                high + j * 2,
+                17,
+                venom,
+                1.3,
+              )
+          } else if (which === 5) {
+            streak(a, b, 12, a, b, 112, 16, col, 0.84)
+            star(a, b, 72, 43, amber, 1.3)
+          } else if (which === 7) {
+            fx(3, u, v, high, 41, 17, rose, 1.3, age * 0.026)
+          }
+          if (which === 0 || which === 1)
             mesh(
               which === 1 ? 'bomb' : 'ice',
               u,
@@ -516,6 +552,19 @@ export class World3D {
             star(a + Math.cos(j * 2) * step, b + Math.sin(j * 2) * step, 18 + step, 10, col, fade)
           }
         }
+      } else if (e[0] === 'shock' || e[0] === 'heal' || e[0] === 'blink') {
+        const [, x, y, r] = e
+        const color = e[0] === 'shock' ? earth : e[0] === 'heal' ? venom : purple
+        decal(2, x, y, 5, Math.max(4, (r || 75) * 2 * (1 - fade)), color, time, fade * 1.4)
+        for (let j = 0; j < 6; j++)
+          star(
+            x + Math.cos(j * 1.047) * 31,
+            y + Math.sin(j * 1.047) * 31,
+            48 * (1 - fade),
+            18,
+            color,
+            fade,
+          )
       } else if (e[0] === 'cargo') {
         star(e[1], e[2], 15 + age * 0.16, 72, amber, fade * 2)
       } else if (e[0] === 'thunder') {

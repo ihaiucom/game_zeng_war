@@ -1,5 +1,5 @@
 import { paint, tau, random } from './paint.js'
-import { towers } from '../core/rules.js'
+import { towers, enemies } from '../core/rules.js'
 
 export function makeAtlas() {
   const canvas = document.createElement('canvas')
@@ -7,22 +7,22 @@ export function makeAtlas() {
   const c = canvas.getContext('2d')
   const { circle: E, poly: P, path: D, line: L, grad: G, glow: R, at } = paint(c)
   const sprites = {},
-    tile = 256
+    tile = 200
   const ink = '#182333',
     gold = '#ffdc75',
     bronze = '#af6527',
     ice = '#94f9ff'
   function add(name, size, base, draw) {
     const i = Object.keys(sprites).length,
-      x = (i % 8) * tile,
-      y = (i >> 3) * tile
-    if (y >= 2048) throw Error('Sprite atlas full')
+      x = (i % 10) * tile,
+      y = Math.floor(i / 10) * tile
+    if (y + tile > 2048) throw Error('Sprite atlas full')
     c.save()
-    c.translate(x + 128, y + 128)
+    c.translate(x + 100, y + 100)
     c.beginPath()
-    c.rect(-127, -127, 254, 254)
+    c.rect(-99, -99, 198, 198)
     c.clip()
-    c.scale(248 / size, 248 / size)
+    c.scale(192 / size, 192 / size)
     c.translate(0, base)
     draw()
     c.restore()
@@ -166,6 +166,10 @@ export function makeAtlas() {
       ['#fff4a0', '#ffb845', '#ea5421', '#ab2e26', '#5d1b2c'],
       ['#ffeaff', '#efacff', '#aa64ed', '#6932ba', '#2c216b'],
       ['#fcffc5', '#c6f667', '#62bc47', '#237352', '#154631'],
+      ['#dcfff7', '#7cffe6', '#1cb39e', '#156b5e', '#223141'],
+      ['#fffbe6', '#ffe7a6', '#ffb659', '#8d5814', '#61413c'],
+      ['#ffebd2', '#fba06a', '#dd4c38', '#873123', '#462937'],
+      ['#ffe6ee', '#ff88da', '#f04a89', '#992676', '#572053'],
     ][type]
     for (const s of [-1, 1]) {
       at(s * 8, -5, 1, () => E(0, 0, 7, 5, '#51322e', ink, 2))
@@ -240,7 +244,15 @@ export function makeAtlas() {
     }
     D('M-16 -31 Q-1 -24 18 -32 L13 -21 L2 -16 L-10 -22Z', shade, ink, 2)
     L([-13, -30, 3, -25, 15, -30], light, 2)
-    if (type === 2) {
+    if (type === 6 || type === 7) {
+      for (const s of [-1, 1]) P([s * 14, -47, s * 33, -71, s * 25, -43, s * 12, -33], gold, ink, 2)
+      P([-25, -39, -17, -67, 0, -74, 17, -67, 25, -39, 4, -45, 0, -25, -4, -45], mid, ink, 2)
+      jewel(0, -55, 9, [lit, light, mid, shade, dark])
+      if (type === 6) {
+        L([23, 1, 28, -37], bronze, 5)
+        P([14, -48, 44, -44, 42, -27, 12, -31], light, ink, 2)
+      } else E(23, -9, 16, 20, shade, gold, 3)
+    } else if (type === 2 || type === 4 || type === 5) {
       D(
         'M-34 -44 Q-22 -48 -18 -59 L-9 -77 L8 -85 L3 -74 Q16 -66 21 -56 L34 -49 Q20 -42 -1 -47 Q-28 -39 -34 -44Z',
         G(-85, -43, light, mid, shade, dark),
@@ -271,7 +283,7 @@ export function makeAtlas() {
       P([30, -26, 41, -23, 31, -18], lit, shade, 1.3)
     }
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < towers.length; i++) {
     add('tower' + i, 118, 36, () => {
       foundation(0, 1, 31, 10)
       at(0, -13, 0.94, () => hero(i))
@@ -279,12 +291,39 @@ export function makeAtlas() {
     add('face' + i, 80, 46, () => hero(i))
   }
 
-  for (let kind = 0; kind < 4; kind++)
+  for (let kind = 0; kind < enemies.length; kind++)
     for (let frame = 0; frame < 4; frame++) {
       add('mob' + kind + frame, 64, 19, () => {
-        const col = ['#eb5943', '#db8bfc', '#8c9bae', '#f04e2f'][kind]
-        const light = ['#ffbd65', '#ffd4ff', '#dbddcd', '#ffaf3c'][kind]
-        const shade = ['#862340', '#7438a3', '#434564', '#982136'][kind]
+        const col = [
+          '#eb5943',
+          '#db8bfc',
+          '#8c9bae',
+          '#f04e2f',
+          '#70cfff',
+          '#45f2aa',
+          '#e4ab36',
+          '#916dec',
+        ][kind]
+        const light = [
+          '#ffbd65',
+          '#ffd4ff',
+          '#dbddcd',
+          '#ffaf3c',
+          '#bffaff',
+          '#bdffd3',
+          '#fff6c8',
+          '#fab1ff',
+        ][kind]
+        const shade = [
+          '#862340',
+          '#7438a3',
+          '#434564',
+          '#982136',
+          '#316ea6',
+          '#20856b',
+          '#a77022',
+          '#4f2b9a',
+        ][kind]
         const stride = [0, 1, 0, -1][frame]
         for (const s of [-1, 1]) {
           E(6 * s, -3 + s * stride * 2, 5, 3.5, '#64362e', ink, 1.8)
@@ -299,6 +338,8 @@ export function makeAtlas() {
             P([s * 3, -21, s * 10, -24, s * 8, -20, s * 4, -18], '#ffed66')
             c.save()
             c.scale(s, 1)
+            if (kind === 4 || kind === 7)
+              P([11, -22, 29, -35 + stride * 6, 23, -12, 12, -9], light, ink, 1.4)
             if (kind === 0 || kind === 1) P([11, -28, 21, -33, 18, -24, 13, -21], col, ink, 1.8)
             if (kind === 2 || kind === 3)
               P(
@@ -367,8 +408,8 @@ export function makeAtlas() {
     const s = sprites[name],
       out = document.createElement('canvas')
     out.width = out.height = 160
-    out.getContext('2d').drawImage(canvas, s.x, s.y, 248, 248, 0, 0, 160, 160)
+    out.getContext('2d').drawImage(canvas, s.x, s.y, 192, 192, 0, 0, 160, 160)
     return out.toDataURL()
   }
-  return { canvas, sprites, icon }
+  return { canvas, sprites, icon, pixels: 192 }
 }

@@ -1,4 +1,46 @@
+import { relief } from './relief.js'
 import { paint, random, tau } from './paint.js'
+
+// The fallback uses the same elevation samples as the 3D mesh.
+function paintBiome(ctx, map, height, portrait) {
+  const [soil, water] = [
+    [],
+    [0x913b29, 0xf45c1c],
+    [0xaccce2, 0x3485cf],
+    [0x388976, 0x119fbd],
+    [0xd69d48, 0x996328],
+    [0x7540a5, 0xb779ef],
+    [0x96a85a, 0x4e8faf],
+    [0x374e8a, 0x4b9bf3],
+    [0x833d5d, 0xd93253],
+  ][map.index]
+  const layer = document.createElement('canvas')
+  layer.width = layer.height = 241
+  const ink = layer.getContext('2d')
+  const image = ink.createImageData(241, 241)
+  const data = image.data
+  for (let i = 0; i < 241; i++)
+    for (let j = 0; j < 241; j++) {
+      const x = (j - 120) * 12,
+        y = (i - 120) * 12
+      const z = height(x, y)
+      const tint = z < -5 ? water : soil
+      const k = (i * 241 + j) * 4
+      const light =
+        z < -5
+          ? 3 * (z + 14) + 8 * Math.cos(i + j * 0.6)
+          : Math.min(48, z + height(x + 12, y) - height(x - 12, y))
+      data[k] = (tint >> 16) + light
+      data[k + 1] = ((tint >> 8) & 255) + light
+      data[k + 2] = (tint & 255) + light
+      data[k + 3] = z < -5 ? 247 : 194
+    }
+  ink.putImageData(image, 0, 0)
+  ctx.save()
+  if (portrait) ctx.rotate(Math.PI / 2)
+  ctx.drawImage(layer, -1446, -1446, 2892, 2892)
+  ctx.restore()
+}
 
 // A single cached painting, rebuilt only when the camera changes.
 export function terrain(canvas, map, cam) {
@@ -53,64 +95,67 @@ export function terrain(canvas, map, cam) {
   // A glacial stream winds through the outer banks.
   const stream = (x, s) =>
     s * (311 + 24 * Math.sin(x * 0.011 + s) + 10 * Math.sin(x * 0.028) + 0.00026 * x * x)
-  for (const s of [-1, 1]) {
-    const pts = []
-    for (let x = -X - 18; x < X + 20; x += 5) pts.push(...project(x, stream(x, s)))
-    for (const [w, color] of [
-      [119, '#48814c'],
-      [109, '#b4b165'],
-      [103, '#745f46'],
-      [97, '#423f3c'],
-      [90, '#a2e6bd'],
-      [84, '#49bfb7'],
-      [71, '#248f9f'],
-      [51, '#1f8498'],
-    ])
-      line(pts, color, w)
-    for (let i = 0; i < X * 1.2; i++) {
-      const x = range(-X, X),
-        d = range(-48, 48),
-        [a, b] = project(x, stream(x, s) + d)
-      if (Math.abs(d) > 39 && rnd() > 0.44) rock(a, b, range(0.35, 1.35))
-      else
-        line([a, b, a + range(2, 14), b], pick(['#a9fff869', '#b5fdd237', '#154e7733']), range(1, 2.2))
-    }
-    // Wooden footbridge.
-    const x = s * 26,
-      y = stream(x, s)
-    at(
-      ...project(x, y),
-      1,
-      () => {
-        for (const a of [-24, 24]) line([a, -63, a, 60], '#4a3429', 7)
-        for (let j = -6; j < 7; j++) {
-          at(
-            0,
-            j * 10,
-            1,
-            () => {
-              poly(
-                [-31, -5, 31, -5, 31, 5, -31, 5],
-                pick(['#b57436', '#a46332', '#c48642']),
-                '#5d402d',
-                1.6,
-              )
-              line([-28, -3, 29, -3], '#e8b96a', 1.4)
-              line([-20, 1, range(1, 28), 1], '#60331788', 1)
-              for (const k of [-24, 24]) circle(k, 0, 1.2, 1.2, '#49312c')
-            },
-            range(-0.04, 0.04),
-          )
-        }
-        for (const a of [-30, 30])
-          for (const b of [-55, 0, 55]) {
-            line([a, b, a, b - 10], '#503024', 8)
-            circle(a, b - 10, 4, 3, '#f0ba70', '#693f26', 1)
+  const surface = relief(map)
+  if (map.index) paintBiome(c, map, surface, portrait)
+  else
+    for (const s of [-1, 1]) {
+      const pts = []
+      for (let x = -X - 18; x < X + 20; x += 5) pts.push(...project(x, stream(x, s)))
+      for (const [w, color] of [
+        [119, '#48814c'],
+        [109, '#b4b165'],
+        [103, '#745f46'],
+        [97, '#423f3c'],
+        [90, '#a2e6bd'],
+        [84, '#49bfb7'],
+        [71, '#248f9f'],
+        [51, '#1f8498'],
+      ])
+        line(pts, color, w)
+      for (let i = 0; i < X * 1.2; i++) {
+        const x = range(-X, X),
+          d = range(-48, 48),
+          [a, b] = project(x, stream(x, s) + d)
+        if (Math.abs(d) > 39 && rnd() > 0.44) rock(a, b, range(0.35, 1.35))
+        else
+          line([a, b, a + range(2, 14), b], pick(['#a9fff869', '#b5fdd237', '#154e7733']), range(1, 2.2))
+      }
+      // Wooden footbridge.
+      const x = s * 26,
+        y = stream(x, s)
+      at(
+        ...project(x, y),
+        1,
+        () => {
+          for (const a of [-24, 24]) line([a, -63, a, 60], '#4a3429', 7)
+          for (let j = -6; j < 7; j++) {
+            at(
+              0,
+              j * 10,
+              1,
+              () => {
+                poly(
+                  [-31, -5, 31, -5, 31, 5, -31, 5],
+                  pick(['#b57436', '#a46332', '#c48642']),
+                  '#5d402d',
+                  1.6,
+                )
+                line([-28, -3, 29, -3], '#e8b96a', 1.4)
+                line([-20, 1, range(1, 28), 1], '#60331788', 1)
+                for (const k of [-24, 24]) circle(k, 0, 1.2, 1.2, '#49312c')
+              },
+              range(-0.04, 0.04),
+            )
           }
-      },
-      portrait ? 1.57 : 0.05,
-    )
-  }
+          for (const a of [-30, 30])
+            for (const b of [-55, 0, 55]) {
+              line([a, b, a, b - 10], '#503024', 8)
+              circle(a, b - 10, 4, 3, '#f0ba70', '#693f26', 1)
+            }
+        },
+        portrait ? 1.57 : 0.05,
+      )
+    }
   const routes = map.lanes.map((l) => l.nodes.map((p) => project(p.x, p.y)))
   for (const [width, color] of [
     [71, '#487d34'],
@@ -202,11 +247,12 @@ export function terrain(canvas, map, cam) {
     const [a, b] = project(x, y)
     const outer = Math.abs(x) > 555 || Math.abs(y) > 365
     const bank = Math.abs(y - stream(x, Math.sign(y) || 1))
-    if (bank < 56) continue
+    if (map.index ? surface(x, y) < -3 : bank < 56) continue
     const edge = Math.abs(x) > 437 || Math.abs(y) > 249
     if (!edge && rnd() < 0.83) continue
     const type = rnd()
-    const tree = type < 0.66 && edge
+    const tree =
+      type < ([0.66, 0.24, 0.52, 0.66, 0.16, 0.24, 0.72, 0.29, 0.21][map.index] ?? 0.66) && edge
     const size = range(0.57, outer ? 1.65 : 1.14)
     if (
       !outer &&
@@ -236,7 +282,7 @@ export function terrain(canvas, map, cam) {
       y = range(-H, H)
     const wx = portrait ? y : x,
       wy = portrait ? -x : y
-    if (Math.abs(wy - stream(wx, Math.sign(wy) || 1)) < 60) continue
+    if (map.index ? surface(wx, wy) < -2 : Math.abs(wy - stream(wx, Math.sign(wy) || 1)) < 60) continue
     if (routes.some((arr) => arr.some(([u, v]) => Math.hypot(x - u, y - v) < 35))) continue
     const color = pick(['#ffec87', '#ffe5da', '#dbabff', '#ff9962'])
     for (let n = 0; n < 4; n++) {

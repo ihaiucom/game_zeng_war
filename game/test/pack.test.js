@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { makeServer } from '../server.mjs'
 import { unzipSync } from 'fflate'
-import { unpackVertices } from '../src/view/3d/codec.js'
+import { unpackVertices, unpackPoses, packPoses } from '../src/view/3d/codec.js'
 import sharp from 'sharp'
 import { resizeUnitOrm } from '../tools/unit-orm.mjs'
 const asset = (name) => new URL('../assets/' + name, import.meta.url)
@@ -35,9 +35,9 @@ function checkMeshes(read) {
       assert.ok(v[base + 20] < pack.materials.length)
     }
   }
-  for (const key of ['bow', 'gun', 'mage', 'ranger'])
+  for (const key of ['bow', 'gun', 'mage', 'ranger', 'doctor', 'priest', 'brute', 'breaker'])
     assert.ok(pack.models[key].clips.attack.samples > 1)
-  for (const key of ['skeleton', 'wolf', 'heavy', 'lord'])
+  for (const key of ['skeleton', 'wolf', 'heavy', 'lord', 'harpy', 'healer', 'shield', 'shade'])
     assert.ok(pack.models[key].clips.walk.samples > 1)
   for (const key of ['ice', 'nova', 'bomb']) assert.ok(pack.models[key].clips.birth)
   for (const [i] of pack.materials.entries()) {
@@ -46,8 +46,27 @@ function checkMeshes(read) {
   }
   return pack
 }
+test('pose quantization preserves affine transforms and rejects unrepresentable data', () => {
+  const m = new Float32Array([
+    1, 0, 0, 0, 0, 0.704, -0.704, 0, 0, 0.704, 0.704, 0, -44.393, 150.81, 0.9, 1,
+  ])
+  const bytes = new Uint8Array(m.buffer)
+  const data = packPoses(bytes)
+  assert.equal(data.byteLength, 24)
+  const out = new Float32Array(unpackPoses(data).buffer)
+  for (const [i, v] of m.entries()) assert.ok(Math.abs(v - out[i]) <= 0.5 / (i < 12 ? 16384 : 128))
+  assert.throws(() => unpackPoses(data.subarray(1)), /Invalid packed poses/)
+  m[12] = 290
+  assert.throws(() => packPoses(bytes), /out of range/)
+  m[3] = 1
+  assert.throws(() => packPoses(bytes), /Non-affine/)
+})
+
 test('3D asset pack has valid triangles, bone indices, clip offsets and materials', { skip }, () => {
   const pack = checkMeshes(read)
+  assert.equal(pack.icons.length, 8)
+  for (const i of pack.icons.keys())
+    assert.equal(read('icon' + i + '.webp').toString('ascii', 8, 12), 'WEBP')
   for (const name of Object.keys(pack.sounds))
     assert.equal(read(name + '.flac').toString('ascii', 0, 4), 'fLaC')
 })
@@ -75,7 +94,10 @@ test('packed HD units retain roughness outside the team-color mask', { skip }, a
   let checked = 0
   for (const [i, [file]] of materials.entries()) {
     if (!file.includes('/units/') || !file.endsWith('_main_diffuse.dds')) continue
-    const detail = await sharp(read('n' + i + '.webp')).ensureAlpha().raw().toBuffer()
+    const detail = await sharp(read('n' + i + '.webp'))
+      .ensureAlpha()
+      .raw()
+      .toBuffer()
     let count = 0,
       roughness = 0
     for (let j = 0; j < detail.length; j += 4) {
@@ -93,7 +115,9 @@ test('mobile bundle uses classic characters and scenery with sampled poses and 2
   const bytes = read('mobile.bin')
   assert.ok(bytes.length < 3000000)
   const files = unzipSync(bytes)
+  assert.equal(JSON.parse(new TextDecoder().decode(files['pack.json'])).translationScale, 128)
   files['vertices.bin'] = unpackVertices(files['vertices.bin'])
+  files['poses.bin'] = unpackPoses(files['poses.bin'])
   const pack = checkMeshes((name) => Buffer.from(files[name]))
   const hd = JSON.parse(read('pack.json'))
   assert.equal(pack.variant, 'classic')
@@ -139,7 +163,16 @@ test('both 3D renderers and their shader modules are available over plain HTTP',
   assert.equal(zip.status, 200)
   await zip.body.cancel()
   assert.equal((await fetch(base + '/node_modules/fflate/package.json')).status, 404)
-  for (const name of ['renderer', 'shaders', 'webgl', 'glsl', 'unit-lighting', 'batches', 'loading', 'codec']) {
+  for (const name of [
+    'renderer',
+    'shaders',
+    'webgl',
+    'glsl',
+    'unit-lighting',
+    'batches',
+    'loading',
+    'codec',
+  ]) {
     const res = await fetch(base + '/src/view/3d/' + name + '.js')
     assert.equal(res.status, 200, name)
     assert.match(res.headers.get('content-type'), /javascript/)

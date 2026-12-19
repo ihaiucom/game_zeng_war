@@ -1,3 +1,5 @@
+import { enemies } from '../core/rules.js'
+import { biomes, sitesFor, reinforcement } from './biomes.js'
 import { route } from '../core/path.js'
 import { frontiers } from './frontiers.js'
 export const regions = ['霜环山脉', '远海群岛', '天穹遗迹']
@@ -214,13 +216,14 @@ function waveFor(chapter, index, i) {
         const leaders = chapter.bossLanes?.[n / 4 - 1]
         kind = !leaders || leaders.includes(lane) ? 3 : 2
       }
+      kind = reinforcement(index, n, j, k, kind)
       const cargo = chapter.condition === 'cargo' && j === 1
       if (cargo) kind = 1
       if (chapter.condition === 'split' && n < 3 && j === 2) kind = 2
       spawns.push({ at: j * gap + k, lane, kind, ...(cargo ? { cargo } : {}) })
     }
   }
-  const counts = [0, 0, 0, 0]
+  const counts = enemies.map(() => 0)
   for (const p of spawns) counts[p.kind]++
   return {
     name: chapter.names[i],
@@ -260,6 +263,8 @@ export const missions = chapters.map((c, index) => {
     index,
     region: Math.floor(index / 3),
     condition: c.condition,
+    biome: biomes[index].name,
+    posts: sitesFor(index, pads),
     lanes,
     pads,
     waves,

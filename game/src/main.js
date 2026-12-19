@@ -5,6 +5,8 @@ import {
   power,
   priorities,
   bonds,
+  pairs,
+  paired,
   countTypes,
   paths,
   relics,
@@ -21,7 +23,7 @@ import {
   specialize,
 } from './campaign.js'
 import { createWorld, step, snapshot, command, save, restore, stressWorld } from './core/world.js'
-import { towers, price, refund, HZ } from './core/rules.js'
+import { towers, price, refund, HZ, posts, enemies } from './core/rules.js'
 import { makeAtlas } from './view/sprites.js'
 import { batch } from './view/gpu.js'
 import { Scene } from './view/scene.js'
@@ -37,8 +39,8 @@ let gpu,
   elite = false,
   aiming = false
 const soloKey = 'frostwatch.solo.v1'
-const battle = (map, heroic = false) =>
-  createWorld(map, { heroic, seed: Math.floor(Math.random() * 2 ** 32) })
+const battle = (map, heroic = false, loot = false) =>
+  createWorld(map, { heroic, loot, seed: Math.floor(Math.random() * 2 ** 32) })
 let solo
 try {
   const json = localStorage.getItem(soloKey)
@@ -101,7 +103,7 @@ if (!gpu) await recovery(failures.join(' / ') + '。请检查网络，或用支�
 progress(97, '绘制战场', map.name)
 if (gpu) {
   scene = new World3D(map, gpu)
-  atlas = { icon: (name) => './assets/icon' + name.slice(-1) + '.webp?pack=3' }
+  atlas = { icon: (name) => './assets/icon' + name.slice(-1) + '.webp?pack=5' }
   document.body.classList.add('world')
 } else {
   $('camera').hidden = true
@@ -129,7 +131,7 @@ let speed = 1,
   acc = 0,
   dirty = true
 let density = baseDensity()
-const colors = ['#164c80', '#8e3319', '#4f2c77', '#145335']
+const colors = ['#164c80', '#8e3319', '#4f2c77', '#145335', '#06665d', '#957236', '#902b25', '#892759']
 const cards = towers.map((t, i) => {
   const b = document.createElement('button')
   b.className = 'card'
@@ -150,6 +152,21 @@ const cards = towers.map((t, i) => {
   $('deck').append(b)
   return b
 })
+
+const swap = document.createElement('button')
+swap.id = 'swapDeck'
+swap.title = '切换守卫阵容'
+function deckPage(second) {
+  $('deck').classList.toggle('second', second)
+  swap.innerHTML = '<span>⇄</span>' + (second ? '2/2' : '1/2')
+  swap.setAttribute('aria-label', second ? '切换到第一组守卫' : '切换到第二组守卫')
+}
+swap.onclick = () => {
+  deckPage(!$('deck').classList.contains('second'))
+  if (choice >= 0) clearSelection()
+}
+deckPage(false)
+$('deck').append(swap)
 
 const pads = map.pads.map((p, i) => {
   const b = document.createElement('button')
@@ -222,6 +239,7 @@ function clearSelection() {
   inspect()
 }
 function select(i) {
+  deckPage(i >= 4)
   setAim(false)
   if (mode === 'stress') return
   if (focus >= 0 && !state.buildings[focus]) return act('build', { slot: focus, type: i })
@@ -246,6 +264,7 @@ function inspect() {
   box.hidden = choice < 0 && focus < 0
   if (box.hidden) return
   const b = state.buildings[focus]
+  const post = posts[state.posts?.[focus]]
   box.classList.toggle('hint', !b)
   let text = '',
     actions = ''
@@ -260,7 +279,8 @@ function inspect() {
       ' · ' +
       lvl +
       ' 级</b>　<small>' +
-      (windPad(state, focus) ? '风台强化 · ' : '') +
+      (post ? post[0] + ' · ' : '') +
+      (windPad(state, focus) ? '风台 · ' : '') +
       (stun ? '震慑中' : same >= 3 ? '羁绊生效' : '羁绊 ' + same + '/3') +
       '</small>' +
       '<p>伤害 ' +
@@ -269,7 +289,12 @@ function inspect() {
       v.range +
       '　间隔 ' +
       v.gap / HZ +
-      ' 秒</p>'
+      ' 秒<br>历练 ' +
+      b[5] +
+      '/8 · ' +
+      (v.rank === 3 ? '满阶 · 伤害 +24%' : '再战 ' + ([2, 5, 8][v.rank] - b[5]) + ' 波晋阶') +
+      (v.pair ? ' · ' + pairs[type % 4][0] : '') +
+      '</p>'
     actions =
       '<div class="actions">' +
       (lvl < 3
@@ -286,11 +311,22 @@ function inspect() {
   } else if (choice >= 0) {
     const t = towers[choice]
     text =
-      '<b>' + t.name + ' · 选择建造点</b><p>' + t.desc + '<br>同职业 3 名 · ' + bonds[choice] + '</p>'
+      '<b>' +
+      t.name +
+      ' · 选择建造点</b><p>' +
+      t.desc +
+      '<br>同职业 3 名 · ' +
+      bonds[choice] +
+      '<br>' +
+      pairs[choice % 4][1] +
+      '</p>'
   } else
-    text = windPad(state, focus)
-      ? '<b>风台强化</b><p>射程 +36 · 攻击间隔减少 25%</p>'
-      : '<b>已选中地块</b><p>点击下方卡片建造防御塔</p>'
+    text =
+      '<b>' +
+      (post ? post[0] + ' · ' + post[1] : '已选中地块') +
+      '</b><p>' +
+      (windPad(state, focus) ? '风台 · 射程 +36 · 间隔 −25%' : '点击下方卡片建造守卫') +
+      '</p>'
   const html =
     '<div>' + text + '</div>' + actions + '<button class="dismiss" aria-label="取消选择">×</button>'
   if (box.dataset.source === html) return
@@ -414,6 +450,7 @@ function orders(s, prev) {
   const showTip = ready && !s.draft.length && mode !== 'stress'
   $('objective').hidden = !showTip
   if (showTip) {
+    const special = enemies.find((k, i) => k.tip && v.counts[i])
     const hints = {
       dash: '迅足过半会冲刺，冰弓可减速',
       ward: '铁卫携盾，点击星陨再点敌群破盾',
@@ -435,13 +472,15 @@ function orders(s, prev) {
       'objective',
       s.bounty
         ? '悬赏已接取 · 无漏怪可获额外金币'
-        : map.condition && (!s.wave || !v.boss)
-          ? fieldHints[map.condition]
-          : map.condition === 'eclipse' && s.wave === 11
-            ? '永夜之王 · 治疗、震慑、狂暴同时生效'
-            : s.wave === 0 && s.gold === map.gold
-              ? '点下方守卫，再点金色 + 号建造 · 左右各补一座'
-              : hints[v.trait] || '守住 12 波 · 点击现有守卫升级或更改目标',
+        : special && s.wave && !v.boss
+          ? special.name + ' · ' + special.tip
+          : map.condition && (!s.wave || !v.boss)
+            ? fieldHints[map.condition]
+            : map.condition === 'eclipse' && s.wave === 11
+              ? '永夜之王 · 治疗、震慑、狂暴同时生效'
+              : s.wave === 0 && s.gold === map.gold
+                ? '点下方守卫，再点金色 + 号建造 · 左右各补一座'
+                : hints[v.trait] || '守住 12 波 · 点击现有守卫升级或更改目标',
     )
   }
   if (!battle && aiming) setAim(false)
@@ -461,7 +500,9 @@ function orders(s, prev) {
   if (prev && s.events.some((e) => e[0] === 'build')) {
     const was = countTypes(prev.buildings),
       has = countTypes(s.buildings)
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < pairs.length; i++)
+      if (!paired(was, i) && paired(has, i)) notify(pairs[i][0] + '生效 · ' + pairs[i][1])
+    for (let i = 0; i < towers.length; i++)
       if (was[i] < 3 && has[i] >= 3) notify(towers[i].name + '羁绊生效 · ' + bonds[i])
   }
 }
@@ -469,17 +510,27 @@ function display(id, value) {
   const node = $(id)
   if (node.textContent !== String(value)) node.textContent = value
 }
+function lootHint(data) {
+  if (data.draft.length) return '关闭后，本次未领取的奖励将换成一阶练兵。已获效果保留。'
+  return data.loot
+    ? '奇数波结束后选择一件战利品，已获练兵效果保留。'
+    : '奇数波结束后自动练兵，全军每阶伤害 +12%、射程 +4。开启后三选一，已获效果保留。'
+}
 function receive(data) {
   const prev = state,
     phase = prev?.phase
   if (data.mapId !== map.id) changeMap(missions.find((m) => m.id === data.mapId))
   state = data
-  if (!data.draft && mode === 'team') {
+  if (typeof data.loot !== 'boolean' && mode === 'team') {
     team.leave()
     connection = ''
     close()
     switchMode('solo')
     return notify('组队服务需要更新，已返回单人游戏')
+  }
+  if ($('lootSwitch') && dialog === 'settings') {
+    $('lootSwitch').setAttribute('aria-checked', String(data.loot))
+    display('lootHint', lootHint(data))
   }
   orders(data, prev)
   scene.sync(data, now, mode === 'team' ? 100 : 50 / speed)
@@ -508,13 +559,25 @@ function receive(data) {
   $('spell').classList.toggle('cool', !!data.cooldown)
   for (const [i, b] of cards.entries()) b.classList.toggle('poor', data.gold < towers[i].cost)
   data.buildings.forEach((b, i) => {
-    if (prev && String(prev.buildings[i]) === String(b)) return
+    if (prev && prev.mapId === data.mapId && String(prev.buildings[i]) === String(b)) return
     pads[i].setAttribute(
       'aria-label',
       (b ? towers[b[0]].name + ' ' + b[1] + ' 级' : '建造点') + ' ' + (i + 1),
     )
+    const site = posts[data.posts?.[i]]
+    pads[i].setAttribute('aria-description', site ? site[0] + ' · ' + site[1] : '普通地块')
     if (focus === i) inspect()
   })
+  if (
+    focus >= 0 &&
+    prev &&
+    (prev.drills !== data.drills ||
+      prev.wave !== data.wave ||
+      prev.relics.length !== data.relics.length ||
+      prev.supply !== data.supply ||
+      data.events.some((e) => e[0] === 'build'))
+  )
+    inspect()
   if (phase !== data.phase) restartSamples()
   if (phase === 'battle' && data.phase === 'ready' && data.last) {
     clearSelection()
@@ -523,7 +586,8 @@ function receive(data) {
         (data.last.clean ? '完美防守' : '守住了 · 失去 ' + data.last.leaks + ' 耐久') +
           '　+' +
           data.last.bonus +
-          ' 金币',
+          ' 金币' +
+          (data.drills > prev.drills ? ' · 全军练兵 ' + data.drills + ' 阶' : ''),
       )
   }
   if (data.draft.length && (!prev || String(data.draft) !== String(prev.draft)) && dialog !== 'team')
@@ -594,7 +658,11 @@ function act(action, fields = {}) {
       clearNotice()
       clearSelection()
       state = undefined
-      solo = battle(missions.find((m) => m.id === fields.map) || map, fields.heroic ?? solo.heroic)
+      solo = battle(
+        missions.find((m) => m.id === fields.map) || map,
+        fields.heroic ?? solo.heroic,
+        solo.loot,
+      )
       acc = 0
       speed = 1
       $('speed').textContent = '1×'
@@ -766,11 +834,13 @@ function show(which) {
           solo.map.name +
           '」' +
           (solo.heroic ? '精英' : '普通') +
-          '难度第 1 波开始。</p>',
+          '难度第 1 波开始，' +
+          (solo.loot ? '开启战利品选择' : '自动练兵') +
+          '。</p>',
       )
       button(
         '创建房间',
-        () => team.connect({ kind: 'create', map: solo.map.id, heroic: solo.heroic }),
+        () => team.connect({ kind: 'create', map: solo.map.id, heroic: solo.heroic, loot: solo.loot }),
         'primary',
       )
       add(
@@ -797,6 +867,19 @@ function show(which) {
         (mode === 'team' ? '组队战斗继续中' : '已暂停') +
         '</p>',
     )
+    if (mode !== 'stress') {
+      add(
+        '<button type="button" role="switch" id="lootSwitch" aria-checked="' +
+          state.loot +
+          '"><span>选择战利品' +
+          (mode === 'team' ? ' · 全队共享' : '') +
+          '</span><i aria-hidden="true"></i></button>' +
+          '<small class="lootHint" id="lootHint" aria-live="polite">' +
+          lootHint(state) +
+          '</small>',
+      )
+      $('lootSwitch').onclick = () => act('loot', { active: !state.loot })
+    }
     if (!scene.controls || preferGL) button('重新检测 3D 渲染', () => chooseRenderer(''))
     else button('切换到轻量 3D · WebGL 2', () => chooseRenderer('webgl'))
     if (!scene.controls)
@@ -853,7 +936,7 @@ function show(which) {
         '</div>',
     )
     add(
-      '<p>2 级后可转职。同职业 3 名触发羁绊，点敌情查看奖励和阵容。选中守卫后可切换优先攻击的目标。</p><p><b>星陨 E</b>　点击敌群破盾，造成 24 点加 76% 最大生命的伤害，对领主为 32%。击杀充能，空放保留能量。</p><p><b>霜爆 Q</b>　冷却 32 秒，冻结全场 3 秒并扣除 22% 最大生命。领主抗冻。</p><p>数字 1–4 选塔，Q 霜爆，空格开波，P 暂停，Esc 取消。单人进度自动保存在本机。</p>',
+      '<p>2 级后可转职。同职业 3 名触发羁绊，点敌情查看地形和双职业搭配。参战 2、5、8 波各增加 8% 伤害，第二阶另加 12 射程，第三阶另减 10% 攻击间隔。出售会清空个人历练。选中守卫后可切换优先攻击的目标。</p><p><b>星陨 E</b>　点击敌群破盾，造成 24 点加 76% 最大生命的伤害，对领主为 32%。击杀充能，空放保留能量。</p><p><b>霜爆 Q</b>　冷却 32 秒，冻结全场 3 秒并扣除 22% 最大生命。领主抗冻。</p><p>数字 1–8 选塔，窄屏点 ⇄ 翻页，Q 霜爆，空格开波，P 暂停，Esc 取消。单人进度自动保存在本机。</p>',
     )
     button('返回', () => show('settings'), 'primary')
   } else if (which === 'confirm') {
@@ -903,7 +986,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') sound.toggle()
   if (e.code === 'KeyC' && scene.controls) $('orbit').click()
   if (!state) return
-  if (/^[1-4]$/.test(e.key)) select(+e.key - 1)
+  if (/^[1-8]$/.test(e.key)) select(+e.key - 1)
   if (e.code === 'Space') {
     e.preventDefault()
     $('start').click()

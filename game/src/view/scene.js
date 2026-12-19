@@ -80,6 +80,8 @@ export class Scene {
     }
     this.pads.forEach(([x, y], slot) => {
       const a = s.buildings[slot]
+      const site = map.posts?.[slot]
+      if (site) d('burst' + { ridge: 0, forge: 1, spring: 4 }[site], x, y, k * 1.65, 0.84)
       if (windPad(s, slot)) d('highlight', x, y, k * 1.35, 0.95)
       if (slot === selected) d('highlight', x, y, k, 1)
       if (a) {
@@ -108,11 +110,12 @@ export class Scene {
       const [id, kind, tx, ty, hp, status, aura, mark] = m
       const p = this.prior.get(id)
       const [x, y] = this.xy(p ? p[2] + (tx - p[2]) * mix : tx, p ? p[3] + (ty - p[3]) * mix : ty)
-      const scale = k * (mark === 2 ? 0.59 : [0.9, 0.8, 1.02, 1.72][kind])
+      const scale = k * (mark === 2 ? 0.59 : [0.9, 0.8, 1.02, 1.72, 0.89, 1, 1.14, 0.93][kind])
       if (mark === 1) d('shine', x, y - 32 * k, k * 0.65, 1)
       if (aura === 1) d('burst0', x, y - 16 * k, k * 1.15, 0.63)
       d('shadow', x, y, scale)
       d('mob' + kind + (status === 2 ? 0 : Math.floor(t * 10 + id) % 4), x, y, scale)
+      if (m[8]) d('burst' + (m[8] & 1 ? 4 : m[8] & 2 ? 5 : 7), x, y - 18 * k, k * 0.78, 0.71)
       if (status === 2) d('frozen', x, y, scale)
       if (hp < 100 || kind === 3) {
         const by = y - scale * (kind === 3 ? 51 : 43)
@@ -166,6 +169,13 @@ export class Scene {
         else if (q < 1 && type !== 2)
           d('bolt' + type, x + (u - x) * q, start + (end - start) * q, k * 0.85, 1, angle)
         if (q === 1) d('burst' + type, u, end, k * (type === 1 ? 2.1 : 0.76), fade * fade * 2)
+      } else if (['heal', 'blink', 'shock'].includes(e[0])) {
+        d(
+          'burst' + { heal: 4, blink: 2, shock: 6 }[e[0]],
+          ...this.xy(e[1], e[2]),
+          k * 3 * (1 - fade),
+          fade,
+        )
       } else if (e[0] === 'kill') {
         const [x, y] = this.xy(e[1], e[2])
         d('light', x, y - age * 0.06 * k, k * 0.54, fade)

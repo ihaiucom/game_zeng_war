@@ -1,4 +1,4 @@
-import { unpackVertices } from './codec.js'
+import { unpackVertices, unpackPoses } from './codec.js'
 
 const $ = (id) => document.getElementById(id)
 export const compact = () =>
@@ -98,11 +98,15 @@ async function fetchBundle(meta, small) {
     if (!file.includes(hash)) throw Error('资源校验失败')
   }
   const files = unzipSync(zip)
-  if (small) files['vertices.bin'] = unpackVertices(files['vertices.bin'])
+  const format = parse(files['pack.json'])
+  if (small || format.vertexFormat === 'packed26')
+    files['vertices.bin'] = unpackVertices(files['vertices.bin'])
+  if (format.poseFormat === 'affine16')
+    files['poses.bin'] = unpackPoses(files['poses.bin'], format.translationScale)
   return files
 }
 async function fetchFiles() {
-  const revision = '?pack=4'
+  const revision = '?pack=5'
   const files = { 'pack.json': await download('pack.json' + revision) }
   const names = ['vertices.bin', 'indices.bin', 'poses.bin']
   for (const i of parse(files['pack.json']).materials.keys())
@@ -125,7 +129,7 @@ export async function loadAssets(small) {
   const meta = document.documentElement.dataset.packs
   if (meta || small) {
     try {
-      const entry = meta ? JSON.parse(meta)[small ? 'mobile' : 'desktop'] : { file: 'mobile.bin' }
+      const entry = meta ? JSON.parse(meta)[small ? 'mobile' : 'desktop'] : { file: 'mobile.bin?pack=5' }
       files = await fetchBundle(entry, small)
     } catch (error) {
       // Never follow a failed mobile download with a much larger HD transfer.

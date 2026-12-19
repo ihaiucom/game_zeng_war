@@ -319,8 +319,9 @@ export async function renderer(map, canvas, assets) {
     flush,
     land: land.objects,
     setMap(map) {
-      // Chapters share the same terrain grid. Replace roads and scenery in place.
+      // The grid topology is fixed. Elevations, roads and props change together.
       const next = landscape(map)
+      queue.writeBuffer(ground, 0, next.verts)
       queue.copyExternalImageToTexture({ source: next.canvas }, { texture: mask }, [1800, 1800])
       this.land = next.objects
     },

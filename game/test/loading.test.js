@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { makeBundle } from '../tools/bundle.mjs'
 import { loadAssets } from '../src/view/3d/loading.js'
 
 const bytes = readFileSync(new URL('../assets/mobile.bin', import.meta.url))
@@ -50,11 +51,38 @@ test('Pages verifies a streamed classic pack, retries interrupted download and r
   assert.ok(loaded.get('vertices.bin').byteLength > 0)
   loaded.release()
 })
+test('HD bundle decodes all mesh attributes and poses, including long translations', async (t) => {
+  const read = (name) => readFileSync(new URL('../assets/' + name, import.meta.url))
+  const names = ['pack.json', 'vertices.bin', 'poses.bin', 'indices.bin']
+  const files = Object.fromEntries(names.map((n) => [n, read(n)]))
+  const zip = makeBundle(files, false)
+  const file = 'desktop-' + createHash('sha256').update(zip).digest('hex').slice(0, 16) + '.bin'
+  const { requests } = setup(t, async (url) => {
+    assert.equal(url, './assets/' + file)
+    return new Response(zip)
+  })
+  document.documentElement.dataset.packs = JSON.stringify({ desktop: { file, bytes: zip.length } })
+  const loaded = await loadAssets(false)
+  assert.equal(requests.callCount(), 1)
+  assert.equal(loaded.pack.translationScale, 64)
+  for (const key of ['vertices.bin', 'poses.bin']) {
+    const bytes = files[key]
+    const src = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4)
+    const decoded = new Float32Array(loaded.get(key))
+    assert.equal(src.length, decoded.length)
+    assert.ok(
+      decoded.every((v, i) => Math.abs(v - src[i]) <= 1 / 128),
+      key,
+    )
+  }
+  loaded.release()
+})
+
 test('LAN loads the classic pack from a single request without a Pages manifest', async (t) => {
   const { requests } = setup(
     t,
     async (url) => {
-      assert.equal(url, './assets/mobile.bin')
+      assert.equal(url, './assets/mobile.bin?pack=5')
       return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } })
     },
     true,

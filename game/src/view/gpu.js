@@ -176,8 +176,8 @@ export async function batch(canvas, atlas) {
       a[n++] = h ?? s.size * k
       a[n++] = s.x
       a[n++] = s.y
-      a[n++] = 248
-      a[n++] = 248
+      a[n++] = atlas.pixels
+      a[n++] = atlas.pixels
       a[n++] = angle
       a[n++] = Math.min(alpha, 1)
     },

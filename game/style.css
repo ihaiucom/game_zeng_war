@@ -1766,3 +1766,129 @@ dialog::backdrop {
     grid-area: 1/2/3/3;
   }
 }
+
+#lootSwitch {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  color: #ffdf97;
+  border: 1px solid #bca16b73;
+  background: #0a1925;
+  padding-inline: 16px;
+}
+#lootSwitch i {
+  display: flex;
+  align-items: center;
+  width: 46px;
+  height: 25px;
+  border-radius: 16px;
+  background: #37495b;
+  box-shadow: inset 0 1px 4px #0009;
+  padding-inline: 4px;
+}
+#lootSwitch i::after {
+  content: '';
+  border-radius: 50%;
+  background: #c6d2dd;
+  width: 17px;
+  height: 17px;
+  transition: transform 0.15s;
+}
+#lootSwitch[aria-checked='true'] i {
+  background: #168678;
+}
+#lootSwitch[aria-checked='true'] i::after {
+  transform: translateX(21px);
+  background: #c9fff1;
+}
+.lootHint,
+.scout {
+  color: #c2d6db;
+  line-height: 1.55;
+  font-size: 13px;
+}
+#swapDeck {
+  display: none;
+}
+#deck .card {
+  min-width: 0;
+}
+@media (min-width: 1081px) {
+  #deck {
+    gap: 6px;
+  }
+  #deck .card {
+    width: clamp(75px, calc((100vw - 505px) / 8), 95px);
+    height: clamp(80px, 7vw, 96px);
+  }
+  #deck .card .cost {
+    gap: 3px;
+    font-size: 14px;
+    height: 24px;
+  }
+  #deck .card .cost strong {
+    font-size: 13px;
+  }
+  #deck .card em {
+    display: none;
+  }
+}
+@media (max-width: 1080px) {
+  #deck:not(.second) .card:nth-child(n + 5),
+  #deck.second .card:nth-child(-n + 4) {
+    display: none;
+  }
+  #swapDeck {
+    display: flex;
+    align-self: stretch;
+    flex-direction: column;
+    justify-content: center;
+    width: 43px;
+    padding: 0;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.15;
+    background: linear-gradient(#394f62, #142334);
+    border: 1px solid #a58d5d;
+    color: #ffdf94;
+  }
+  #swapDeck span {
+    font-size: 22px;
+  }
+  #deck .card em {
+    display: none;
+  }
+}
+@media (min-width: 611px) and (max-width: 1080px) {
+  #deck .card {
+    width: clamp(53px, calc((100vw - 414px) / 4), 84px);
+  }
+  #deck .card .cost {
+    font-size: 12px;
+    gap: 3px;
+  }
+  #deck .card .cost strong {
+    font-size: 12px;
+  }
+}
+@media (max-width: 700px) {
+  #swapDeck {
+    width: 38px;
+  }
+  #deck .card .cost {
+    font-size: 12px;
+    gap: 2px;
+  }
+  #deck .card .cost strong {
+    font-size: 11px;
+  }
+  #deck {
+    gap: 4px;
+  }
+}
+@media (max-height: 510px) and (min-width: 611px) {
+  #deck .card {
+    height: 56px;
+  }
+}

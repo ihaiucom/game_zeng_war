@@ -1,7 +1,7 @@
-import { stats, HZ } from './rules.js'
+import { stats, HZ, towers } from './rules.js'
 import { windPad } from './conditions.js'
 
-export const priorities = ['最靠前', '最强敌', '迅足优先']
+export const priorities = ['最靠前', '最强敌', '疾行优先', '祭司优先', '护盾优先']
 export const supplies = {
   repair: { cost: 110, label: '修复晶塔', effect: '恢复 4 点耐久，每局限 2 次' },
   mana: { cost: 80, label: '魔力泉水', effect: '立刻充满星陨和霜爆' },
@@ -24,8 +24,41 @@ export const paths = [
     ['穿心神射', '命中生命不高于 25% 的普通敌人时直接击杀，对低血领主伤害翻倍'],
     ['逐风连弩', '射程增加 36，攻击间隔缩短至 0.25 秒'],
   ],
+  [
+    ['瘟疫行者', '毒矛同时感染目标周围 90 距离内的所有敌人'],
+    ['炼毒师', '每跳毒伤翻倍，持续时间增加至 5 秒'],
+  ],
+  [
+    ['曙光使者', '圣印扩散至目标周围 105 距离内的敌人'],
+    ['裁决使者', '圣印增伤额外提高 20 个百分点，命中回复 2 点星陨能量'],
+  ],
+  [
+    ['连震勇士', '每两锤触发一次震击，击退距离增加至 50'],
+    ['山岳巨灵', '震击半径扩大至 140，额外眩晕 1 秒，领主减半'],
+  ],
+  [
+    ['回旋月刃', '飞刃继续弹射两次，后续命中造成 70% 伤害并破盾'],
+    ['禁魔猎手', '对骨祭司和领主伤害翻倍，命中后封锁其主动技能 2 秒'],
+  ],
 ]
-export const bonds = ['寒意需求减少 1 层', '溅射半径增加 18', '闪电多跳 1 次', '伤害提高 25%']
+export const bonds = [
+  '寒意需求减少 1 层',
+  '溅射半径增加 18',
+  '闪电多跳 1 次',
+  '伤害提高 25%',
+  '持续毒伤增加 40%',
+  '圣印增伤再加 10 个百分点',
+  '震击半径增加 25',
+  '飞刃伤害提高 25%',
+]
+export const pairs = [
+  ['寒毒', '冰弓与巫医攻击减速或中毒目标时，直接伤害 +25%'],
+  ['圣焰', '炎炮与圣使射程 +22'],
+  ['雷震', '雷法与蛮锤攻击间隔 −12%'],
+  ['追猎', '游侠与破法对半血以下目标直接伤害 +35%'],
+]
+export const paired = (counts, type) => counts[type % 4] > 0 && counts[(type % 4) + 4] > 0
+export const rankOf = (xp) => (xp >= 8 ? 3 : xp >= 5 ? 2 : xp >= 2 ? 1 : 0)
 export const relics = {
   shatter: ['碎冰刃', '对减速或冻结的目标增伤 35%', 'ice'],
   furnace: ['烈火药剂', '炎炮伤害提升 32%，爆炸半径增加 15', 'fire'],
@@ -64,7 +97,7 @@ export const scoreFor = (s) =>
       (s.heroic ? 1.6 : 1),
   )
 export function countTypes(buildings) {
-  const totals = [0, 0, 0, 0]
+  const totals = towers.map(() => 0)
   for (const b of buildings) if (b) totals[b.type ?? b[0]]++
   return totals
 }
@@ -73,6 +106,20 @@ export function power(state, type, level, branch = 0, counts = countTypes(state.
   const v = stats(type, level)
   const has = (id) => state.relics?.includes(id)
   const linked = counts[type] >= 3
+  const b = state.buildings?.[slot]
+  v.rank = rankOf(b?.xp ?? b?.[5])
+  v.pair = paired(counts, type)
+  v.damage *= 1 + v.rank * 0.08
+  v.damage *= 1 + (state.drills || 0) * 0.12
+  v.range += (state.drills || 0) * 4
+  if (v.rank >= 2) v.range += 12
+  if (v.rank >= 3) v.gap = Math.round(v.gap * 0.9)
+  if (v.pair && type % 4 === 1) v.range += 22
+  if (v.pair && type % 4 === 2) v.gap = Math.round(v.gap * 0.88)
+  const post = state.posts?.[slot]
+  if (post === 'ridge') v.range += 40
+  if (post === 'forge') v.damage *= 1.24
+  if (post === 'spring') v.gap = Math.round(v.gap * 0.82)
   if (has('eagle')) v.range += 28
   if (has('forge')) v.damage *= 1.16
   if (state.supply === 'banner') v.damage *= 1.25
@@ -97,6 +144,10 @@ export function power(state, type, level, branch = 0, counts = countTypes(state.
       v.gap = 5
     }
   }
+  if (type === 4) v.poison = Math.round(v.damage * (branch === 2 ? 0.7 : 0.35) * (linked ? 1.4 : 1))
+  if (type === 5) v.mark = 25 + (linked ? 10 : 0) + (branch === 2 ? 20 : 0)
+  if (type === 6) v.radius = (branch === 2 ? 140 : 92) + (linked ? 25 : 0)
+  if (type === 7 && linked) v.damage *= 1.25
   if (has('fury')) v.gap = Math.round(v.gap * 0.85)
   v.damage = Math.round(v.damage)
   if (windPad(state, slot)) {
@@ -122,5 +173,13 @@ export function award(w) {
   w.cooldown = Math.max(0, w.cooldown - 4 * HZ)
   w.bounty = false
   w.supply = ''
-  if (w.phase === 'ready' && w.map.rewards?.includes(w.wave)) w.draft = draftFor(w)
+  for (const b of w.buildings) {
+    if (!b?.fought) continue
+    b.xp = Math.min(8, (b.xp || 0) + 1)
+    b.fought = false
+  }
+  if (w.phase === 'ready' && w.map.rewards?.includes(w.wave)) {
+    if (w.loot) w.draft = draftFor(w)
+    else w.drills++
+  }
 }

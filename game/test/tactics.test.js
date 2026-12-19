@@ -6,7 +6,7 @@ import { bountyReward, countTypes, power, starsFor } from '../src/core/tactics.j
 
 const issue = (w, action, params = {}) => command(w, { action, ...params })
 test('specializations are paid once, preserve aim and unlock distinct abilities', () => {
-  for (let type = 0; type < 4; type++)
+  for (let type = 0; type < 8; type++)
     for (const branch of [1, 2]) {
       const w = createWorld(valley)
       w.gold = 1000
@@ -21,7 +21,7 @@ test('specializations are paid once, preserve aim and unlock distinct abilities'
       assert.equal(issue(w, 'upgrade', { slot, branch }), undefined)
       assert.ok(issue(w, 'upgrade', { slot, branch }))
       issue(w, 'aim', { slot, aim: 2 })
-      assert.deepEqual(snapshot(restore(valley, save(w))).buildings[slot], [type, 3, branch, 2, 0])
+      assert.deepEqual(snapshot(restore(valley, save(w))).buildings[slot], [type, 3, branch, 2, 0, 0])
     }
   const w = createWorld(valley)
   assert.equal(power(w, 0, 1).freeze, 5)
@@ -34,7 +34,7 @@ test('specializations are paid once, preserve aim and unlock distinct abilities'
   assert.equal(power(w, 3, 3, 2).gap, 5)
 })
 test('draft, reroll and bounty are deterministic, duplicate selections cannot pay twice', () => {
-  const w = createWorld(valley)
+  const w = createWorld(valley, { loot: true })
   assert.equal(issue(w, 'bounty', { active: true, wave: 0 }), undefined)
   issue(w, 'build', { slot: 6, type: 2 })
   issue(w, 'build', { slot: 14, type: 1 })

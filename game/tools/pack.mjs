@@ -61,6 +61,14 @@ const classicScale = {
   lily: 1,
   lion: 0.61,
   lamp: 1.23,
+  doctor: 0.96,
+  priest: 0.94,
+  brute: 1.2,
+  breaker: 0.81,
+  harpy: 1.35,
+  healer: 1.06,
+  shield: 1,
+  shade: 0.88,
 }
 const selection = {
   bow: ['highelfarcher', 'tower', 0],
@@ -89,6 +97,14 @@ const selection = {
   lily: ['lilypad1'],
   lion: ['lionstatue'],
   lamp: ['lanternpost0'],
+  doctor: ['witchdoctor', 'tower', 2],
+  priest: ['priest', 'tower', 2],
+  brute: ['tauren', 'tower', 2],
+  breaker: ['bloodelfspellthief', 'tower', 2],
+  harpy: ['harpy', 'mob', 3],
+  healer: ['necromancer', 'mob', 3],
+  shield: ['footman', 'mob', 3],
+  shade: ['banshee', 'mob', 3],
 }
 function material(paths) {
   const file = paths[0]
@@ -122,7 +138,11 @@ let offset = 0,
   base = 0
 for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
   let file = models.find(
-    (f) => f.startsWith(hd) && !f.includes('teen') && f.endsWith('/' + name + '.mdx'),
+    (f) =>
+      f.startsWith(hd) &&
+      !f.includes('teen') &&
+      !f.includes('/voljin/') &&
+      f.endsWith('/' + name + '.mdx'),
   )
   const sd = mobile && motion !== 'fx'
   if (sd) file = classicPaths[key] ?? file.slice(hd.length)
@@ -332,7 +352,10 @@ if (mobile) {
     'rifleman',
     'sorceress',
     'assassin',
-    'frostbolt',
+    'witchdoctor',
+    'priest',
+    'tauren',
+    'spellbreaker',
   ].entries()) {
     const file = hd + 'replaceabletextures/commandbuttons/btn' + name + '.dds'
     manifest.icons.push(file)

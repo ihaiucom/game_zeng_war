@@ -66,7 +66,11 @@ async function serve(req, res) {
 
 function newBattle(options, previous) {
   const map = missions.find((item) => item.id === options.map) || previous?.map || missions[0]
-  return createWorld(map, { heroic: options.heroic ?? previous?.heroic, seed: randomInt(2 ** 32) })
+  return createWorld(map, {
+    heroic: options.heroic ?? previous?.heroic,
+    seed: randomInt(2 ** 32),
+    loot: previous?.loot ?? options.loot,
+  })
 }
 
 const emit = (ws, body) => {

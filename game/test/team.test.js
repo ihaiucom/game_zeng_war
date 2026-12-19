@@ -43,12 +43,16 @@ for (const [map, condition] of [
           },
         }
       }
-      const a = await client({ kind: 'create', map, heroic: true })
+      const startLoot = condition === 'wind'
+      const a = await client({ kind: 'create', map, heroic: true, ...(startLoot ? { loot: true } : {}) })
       const { code, token } = await a.wait((m) => m.kind === 'welcome')
       const b = await client({ kind: 'join', code })
       const second = await b.wait((m) => m.kind === 'welcome')
       assert.notEqual(second.token, token)
       await a.wait((m) => m.players?.length === 2)
+      await b.wait((m) => m.state?.loot === startLoot)
+      b.send({ kind: 'command', cmd: { action: 'loot', active: !startLoot } })
+      await a.wait((m) => m.state?.loot === !startLoot)
       const c = await client({ kind: 'join', code })
       const d = await client({ kind: 'join', code })
       await a.wait((m) => m.players?.length === 4)
@@ -77,6 +81,7 @@ for (const [map, condition] of [
       assert.equal(alive.state.mapId, map)
       assert.equal(alive.state.condition, condition)
       assert.equal(alive.state.heroic, true)
+      assert.equal(alive.state.loot, !startLoot)
       assert.equal(alive.state.bounty, true)
       re.ws.terminate()
       b.ws.terminate()

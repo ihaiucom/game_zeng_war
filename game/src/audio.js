@@ -149,7 +149,11 @@ export class Sound {
     }
     for (const e of s.events) {
       if (e[0] === 'shot' && e[6] === 45)
-        this.play(['ice', 'bomb', 'bolt', 'arrow'][e[1]], pan(e[2], e[3]), [174, 320, 352, 166][e[1]])
+        this.play(
+          ['ice', 'bomb', 'bolt', 'arrow', 'arrow', 'ice', 'bomb', 'bolt'][e[1]],
+          pan(e[2], e[3]),
+          [174, 320, 352, 166, 210, 280, 350, 250][e[1]],
+        )
       if (e[0] === 'spell') this.play('spell')
       if (e[0] === 'meteor') this.play('bomb', pan(e[1], e[2]))
       if (e[0] === 'reward') this.play('upgrade')

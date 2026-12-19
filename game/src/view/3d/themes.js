@@ -95,9 +95,23 @@ export function terrainStyle(webgpu) {
       return `if(${selected}==${index}.){a=${vec([...lamps[0], 13])};b=${vec([...lamps[1], 15])};${tint}}`
     })
     .join('\n')
+  // Signed altitude is shared by the two renderers. Add shallow water and a sand lip to the harbor.
   return `${webgpu ? 'var a:vec3f;var b:vec3f;' : 'vec3 a,b;'}
  ${cases}
  ${webgpu ? 'let' : 'float'} d1=nearLight(abs(p),a,52.);
  ${webgpu ? 'let' : 'float'} d2=nearLight(abs(p),b,58.);
- rgb+=fire*(d1*d1+d2*d2)*.62;`
+ rgb+=fire*(d1*d1+d2*d2)*.62;
+ if(${selected}==3.){
+   rgb=mix(rgb,${v}(.47,.31,.135)*shade*(.58+.55*n),smoothstep(.6,3.5,-p.z)*(1.-water));
+   rgb=mix(rgb,${v}(.10,.62,.56)*(.72+waves*.56),water*smoothstep(-16.,-8.,p.z));
+   rgb+=${v}(.43,.57,.51)*smoothstep(.62,.88,waves)*water*(1.-smoothstep(10.,14.,-p.z));
+ }
+ if(${selected}==6.){
+   ${webgpu ? 'let' : 'float'} mist=${webgpu ? 'noise' : 'hashNoise'}(f*${webgpu ? 'vec2f' : 'vec2'}(.008,.017)+time*${webgpu ? 'vec2f' : 'vec2'}(.065,.012));
+   rgb=mix(rgb,${v}(.16,.11,.065)*(.45+rock.r+n*.4),smoothstep(1.,6.,-p.z));
+   rgb=mix(rgb,mix(${v}(.056,.17,.4),${v}(.78,.9,1.),smoothstep(.28,.82,mist*.79+large*.24+n*.12)),water*smoothstep(5.,16.,-p.z));
+ }
+ if(${selected}==8.){
+   rgb+=${v}(1.2,.09,.015)*smoothstep(.4,.95,waves)*water*(1.-smoothstep(9.,14.,-p.z));
+ }`
 }
