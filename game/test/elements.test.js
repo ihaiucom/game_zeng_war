@@ -64,7 +64,10 @@ test('15 unordered recipes equip, cast, spend mana and reject immediate recasts'
     assert.equal(h.mp, 100 - spells[id].mana + (id === '14' ? 12 : 0))
     assert.ok(h.hp > h.max - 200 || h.shield || h.haste || enemy.hp < 500, id)
     assert.equal(command(w, c), '技能冷却中')
-    assert.ok(command(w, { action: 'buy', item: 1 }))
+    const hp = h.hp / h.max
+    assert.equal(command(w, { action: 'buy', item: 1 }), undefined)
+    assert.ok(Math.abs(h.hp / h.max - hp) < 0.002)
+    assert.ok(h.cd[0] > 0)
   }
 })
 test('crew swaps only with bots, spends its own gold and cannot control another seat', () => {
@@ -124,6 +127,9 @@ test('boss casts allow a window for dodge, damage or interrupt', () => {
     const w = create()
     w.stage = stage
     command(w, { action: 'start' })
+    // Keep allied frost spells from freezing the boss before the forced telegraph.
+    for (const hero of w.heroes) hero.cd.fill(10)
+    w.heroes[0].cd.fill(0)
     w.wave = 3
     w.enemies = []
     w.next = 1
@@ -181,12 +187,14 @@ for (const hard of [false, true])
       const waves = new Set()
       for (let i = 0; i < 12000; i++) {
         if (w.phase === 'ready') {
+          if (h.points) command(w, { action: 'rank', slot: 0 })
           for (const item of [0, 1, 3, 2]) command(w, { action: 'buy', item })
           command(w, { action: 'start' })
         }
         if (w.phase !== 'battle') break
         waves.add(w.stage * 4 + w.wave)
         if (i % 5 === 0) {
+          if (w.wave === 4 && !h.ult && h.level >= 3) command(w, { action: 'ultimate' })
           if (!h.lock && w.enemies.length) command(w, { action: 'lock', id: w.enemies[0].id })
           command(w, { action: 'cast', slot: (i / 5) % 3 })
           if (w.zones.some((z) => z.left <= 4)) command(w, { action: 'dash' })
@@ -196,7 +204,8 @@ for (const hard of [false, true])
       }
       assert.equal(w.phase, 'won', roles[role].name)
       assert.equal(waves.size, 20)
-      assert.equal(h.level, 5)
+      assert.equal(h.level, 6)
+      assert.equal(h.points + h.ranks.reduce((v, n) => v + n - 1, 0), 5)
       assert.equal(
         w.heroes.reduce((sum, u) => sum + u.kills, 0),
         w.kills,

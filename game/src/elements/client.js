@@ -3,8 +3,8 @@ import { Team } from '../net.js'
 import { lifetime, lobby } from '../platform/lifetime.js'
 import { chooseRenderer } from '../view/3d/loading.js'
 import { create, step, snapshot, command, restore, save } from './engine.js'
-import { recipe, stages, HZ } from './rules.js'
-import { controls } from './input.js'
+import { recipe, stages, HZ, spells } from './rules.js'
+import { controls, inputMode } from './input.js'
 import { initView } from './view.js'
 import { $, done, hud, dialog } from './ui.js'
 
@@ -22,7 +22,25 @@ async function start() {
   const view = await initView(query.get('renderer') === 'webgl')
   const sound = new Sound()
   const team = new Team(onTeam, 'elements', 'elements')
-  const ui = { open: '', slot: 0, pair: '' }
+  const ui = { open: '', slot: 0, pair: '', controls: 'auto' }
+  const coarse = matchMedia('(pointer: coarse)')
+  try {
+    ui.controls = localStorage.getItem('elements.controls') || 'auto'
+  } catch {}
+  const desktop = () => document.documentElement.dataset.controls === 'desktop'
+  function layout() {
+    document.documentElement.dataset.controls = inputMode(ui.controls, coarse.matches)
+    view.desktop = desktop()
+    view.W = 0
+  }
+  layout()
+  coarse.addEventListener('change', () => {
+    if (ui.controls === 'auto') {
+      input.stop()
+      layout()
+      if (world) hud(world, seat, true)
+    }
+  })
   let rendered = -Infinity,
     solo = localGame(),
     world,
@@ -38,6 +56,8 @@ async function start() {
     send,
     () => world?.phase === 'battle' && !ui.open && world,
     () => open('menu'),
+    () => world.heroes[seat - 1],
+    desktop,
   )
   function saveGame() {
     try {
@@ -63,12 +83,27 @@ async function start() {
       $('message').textContent = text
       return
     }
+    if ($('panel').open) {
+      let msg = $('panel').querySelector('.notice')
+      if (!msg) {
+        msg = document.createElement('div')
+        msg.className = 'notice'
+        $('panel').append(msg)
+      }
+      msg.textContent = text
+      setTimeout(() => msg.remove(), 1700)
+      return
+    }
     $('tip').textContent = text
     clearTimeout(toast)
     toast = setTimeout(() => ($('tip').textContent = ''), 1900)
   }
   function open(name) {
     if (name && name !== ui.open) input.stop()
+    if (name === 'shop' && ui.open !== 'shop') {
+      ui.item = undefined
+      ui.group = 0
+    }
     ui.open = name
     if (!name && done(world)) ui.open = 'result'
     ui.near = view.near
@@ -78,11 +113,21 @@ async function start() {
   function sync(w, reset = false) {
     const prev = world,
       changed = reset || prev?.phase !== w.phase
+    const old = prev?.heroes[seat - 1],
+      h = w.heroes[seat - 1]
+    const inventory =
+      !!old &&
+      (h.gold !== old.gold ||
+        h.order !== old.order ||
+        h.level !== old.level ||
+        h.points !== old.points ||
+        h.role !== old.role)
     world = w
     $('team').textContent = online ? team.ticket.code : '组队'
     view.sync(w, performance.now(), reset)
     hud(w, seat, changed)
     if (changed) {
+      input.stop()
       open(done(w) ? 'result' : '')
       if (!reset) {
         sound.play(
@@ -94,11 +139,13 @@ async function start() {
                 ? 'start'
                 : 'upgrade',
         )
-        if (w.phase === 'ready') tip('领主已击败 · 全队升级并补给')
+        if (w.phase === 'ready')
+          tip(prev.phase === 'battle' ? '通关 · 升至 Lv.' + h.level + '　技能点 +1' : '已返回战备营地')
       }
     } else if (
-      ['shop', 'book'].includes(ui.open) ||
-      (ui.open === 'party' &&
+      ((ui.open === 'shop' || ui.open === 'training') && inventory) ||
+      ui.open === 'book' ||
+      ((ui.open === 'party' || ui.open === 'result') &&
         online &&
         prev.heroes.some(
           (u, i) =>
@@ -110,6 +157,15 @@ async function start() {
     ) {
       open(ui.open)
     }
+    if (!changed && inventory) {
+      if (h.points < old.points) {
+        const i = h.ranks.findIndex((n, i) => n > old.ranks[i])
+        if (i >= 0) {
+          tip(spells[h.deck[i]].name + '　Lv.' + h.ranks[i])
+          sound.play('upgrade')
+        }
+      } else if (h.gold < old.gold) sound.play('upgrade')
+    }
     for (const [type, x, , id, , role] of w.events) {
       if (type === 'wave' && id > 1) sound.play('start')
       if (type === 'cast')
@@ -118,7 +174,8 @@ async function start() {
       if (type === 'impact' || type === 'warn') sound.play(type === 'warn' ? 'leak' : 'bomb')
       if (type === 'revive' || type === 'interrupt') sound.play('upgrade')
     }
-    if (!online && (changed || w.phase !== 'battle' || solo.clock - saved >= HZ * 2)) saveGame()
+    if (!online && (inventory || changed || w.phase !== 'battle' || solo.clock - saved >= HZ * 2))
+      saveGame()
   }
   function send(c) {
     if (online) {
@@ -189,14 +246,60 @@ async function start() {
     const button = e.target.closest('button')
     if (!button || button.disabled) return
     const d = button.dataset
+    if (d.open === 'training' && world.phase !== 'ready') return
     if (d.open) return d.open === 'book' ? book(0) : open(d.open)
     if (d.role !== undefined) return send({ action: 'role', role: +d.role })
     if (d.slot !== undefined) return book(+d.slot)
-    if (d.cast !== undefined)
-      return send(+d.cast === 3 ? { action: 'dash' } : { action: 'cast', slot: +d.cast })
+    if (d.cast !== undefined || d.attack !== undefined) {
+      if (e.detail !== 0) return
+      if (+d.cast === 4) return send({ action: 'ultimate' })
+      return send(
+        d.attack !== undefined
+          ? { action: 'attack' }
+          : +d.cast === 3
+            ? { action: 'dash' }
+            : { action: 'cast', slot: +d.cast },
+      )
+    }
+    if (d.controls) {
+      ui.controls = d.controls
+      try {
+        localStorage.setItem('elements.controls', d.controls)
+      } catch {}
+      input.stop()
+      layout()
+      hud(world, seat, true)
+      return open('menu')
+    }
+    if (d.inspect !== undefined) {
+      open('shop')
+      ui.group = 5
+      ui.item = +d.inspect
+      open('shop')
+      $('panel').querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    if (d.rank !== undefined && world.phase === 'ready') return send({ action: 'rank', slot: +d.rank })
+    if (d.group !== undefined) {
+      ui.group = +d.group
+      ui.item = undefined
+      open('shop')
+      $('panel').querySelector('.paths').scrollTop = 0
+      return
+    }
+    if (d.select !== undefined || d.owned !== undefined) {
+      if (d.owned !== undefined) ui.group = 5
+      ui.item = +(d.owned ?? d.select)
+      open('shop')
+      if (d.owned !== undefined)
+        $('panel').querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    if (d.order !== undefined) return send({ action: 'order', item: +d.order })
+    if (d.sell !== undefined) return send({ action: 'sell', item: +d.sell, tier: +d.tier })
     if (d.item !== undefined) {
-      sound.play('upgrade')
-      return send({ action: 'buy', item: +d.item })
+      ui.item = +d.item
+      return send({ action: 'buy', item: +d.item, tier: +d.tier })
     }
     if (d.element || d.recipe) {
       ui.pair = d.recipe || (ui.pair.length === 1 ? recipe(ui.pair, d.element) : d.element)
@@ -212,6 +315,7 @@ async function start() {
         return lobby()
       case 'start':
       case 'difficulty':
+      case 'retry':
       case 'restart':
         return send({ action: d.act })
       case 'equip':

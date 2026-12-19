@@ -44,7 +44,7 @@ export async function buildSite() {
     entryPoints: pages.flatMap((p) => [p.entry, p.style]),
     bundle: true,
     loader: { '.svg': 'dataurl' },
-    external: ['./covers/*.webp'],
+    external: ['./covers/*.webp', './assets/relics.webp'],
     splitting: true,
     minify: true,
     format: 'esm',
@@ -72,6 +72,7 @@ export async function buildSite() {
   mkdirSync(join(dist, 'assets'), { recursive: true })
   writeFileSync(marker, '')
   for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
+  copyFileSync(join(src, 'relics.webp'), join(dist, 'assets', 'relics.webp'))
   for (const name of files) copyFileSync(join(src, name), join(dist, 'assets', name))
   copyFileSync(join(root, 'icon.svg'), join(dist, 'icon.svg'))
   const mobile = await bundleAssets(src, dist, files, true)

@@ -1,7 +1,24 @@
-import { HZ, stages, roles, spells, attributes, cost, monsters, home, bound, distance } from './rules.js'
-import { nearest, target, cast, hit, hurt, heroAttack, danger } from './magic.js'
+import {
+  HZ,
+  stages,
+  encounters,
+  rageTime,
+  roles,
+  spells,
+  attributes,
+  equipment,
+  monsters,
+  home,
+  bound,
+  distance,
+  ratio,
+  edge,
+  onPad,
+} from './rules.js'
+import { nearest, target, cast, hit, hurt, heroAttack, danger, ultimate } from './magic.js'
 
-const version = 'elements-v1'
+import { rank, trade, outfitBot } from './progression.js'
+const version = 'elements-v4'
 function refresh(h) {
   const { max, capacity } = attributes(h)
   const [x, y] = home[h.seat - 1]
@@ -16,6 +33,9 @@ function refresh(h) {
     ready: false,
     cd: [0, 0, 0],
     dash: 0,
+    ult: 0,
+    halt: false,
+    advance: false,
     immune: 0,
     attack: 0,
     haste: 0,
@@ -24,7 +44,9 @@ function refresh(h) {
     taunt: 0,
     hurt: 0,
     rescue: 0,
+    lastVolley: 0,
     swing: 0,
+    combo: 0,
     walk: false,
     to: null,
     dir: null,
@@ -60,7 +82,11 @@ export function create(options = {}, previous) {
         claimed: !team && !i,
         role: i,
         deck: [...r.deck],
-        gear: [0, 0, 0, 0],
+        gear: equipment.map(() => 0),
+        slots: Array(6).fill(-1),
+        order: -1,
+        points: 0,
+        ranks: [1, 1, 1],
         gold: 90,
         level: 1,
         damage: 0,
@@ -78,6 +104,8 @@ export function roster(w, players) {
     h.claimed = !!p
     if (!h.online) {
       h.ready = false
+      h.halt = false
+      h.advance = false
       h.dir = null
       h.to = null
       h.lock = 0
@@ -90,8 +118,36 @@ function checkStart(w) {
   if (members.length && members.every((h) => h.ready)) {
     w.phase = 'battle'
     for (const h of w.heroes) h.ready = false
+    // Keep the departure state private to the authority. A failed attempt earns no loot.
+    // Lock party scaling when the group departs, even if a player reconnects mid-wave.
+    w.partySize = members.length
+    w.checkpoint = { stage: w.stage, kills: w.kills, clock: w.clock, heroes: structuredClone(w.heroes) }
     wave(w)
   }
+}
+export const canRestart = (w, seat) => w.heroes.find((h) => h.online)?.seat === seat
+function retry(w, seat) {
+  const cp = w.checkpoint
+  if (w.phase !== 'lost' || cp?.stage !== w.stage) return '当前无法重试'
+  if (!canRestart(w, seat)) return '请由队长重试'
+  // Membership can change while fighting or viewing the results.
+  const heroes = cp.heroes.map((saved, i) => {
+    const { online, claimed } = w.heroes[i]
+    return refresh({ ...saved, online, claimed })
+  })
+  Object.assign(w, {
+    heroes,
+    phase: 'ready',
+    partySize: 0,
+    wave: 0,
+    next: 0,
+    kills: cp.kills,
+    clock: cp.clock,
+    events: [],
+    enemies: [],
+    zones: [],
+    checkpoint: null,
+  })
 }
 function camp(w, h, c) {
   switch (c.action) {
@@ -126,16 +182,6 @@ function camp(w, h, c) {
       h.deck[c.slot] = c.id
       return
     }
-    case 'buy': {
-      const i = c.item
-      if (!Number.isInteger(i) || i < 0 || i >= h.gear.length || h.gear[i] >= 3) return '不可强化'
-      const price = cost(h.gear[i])
-      if (price > h.gold) return '金币不足'
-      h.gold -= price
-      h.gear[i]++
-      refresh(h)
-      return
-    }
     default:
       return '请先进入遗迹'
   }
@@ -143,6 +189,11 @@ function camp(w, h, c) {
 export function command(w, c, seat = 1) {
   const h = w.heroes[seat - 1]
   if (!h?.online || typeof c?.action !== 'string') return '无效操作'
+  if (c.action === 'retry') return retry(w, seat)
+  if (w.phase === 'ready' || w.phase === 'battle') {
+    if (c.action === 'rank') return w.phase === 'ready' ? rank(h, c.slot) : '回战备营地后分配技能点'
+    if (['buy', 'sell', 'order'].includes(c.action)) return trade(h, c, w.phase === 'ready')
+  }
   if (w.phase === 'ready') return camp(w, h, c)
   if (w.phase !== 'battle') return '战斗已结束'
   if (h.hp <= 0) return '等待队友救援'
@@ -157,29 +208,61 @@ export function command(w, c, seat = 1) {
         return '无效坐标'
       h.dir = null
       h.to = null
+      h.halt = false
+      h.advance = c.action === 'move' && c.attack === true
       if (c.action === 'move') {
-        h.to = bound({ x: c.x, y: c.y })
+        h.to = bound({ x: c.x, y: c.y }, w.stage)
         h.lock = 0
-      } else if (c.x || c.y) h.dir = { x: c.x, y: c.y, ttl: 10 }
+      } else if (c.x || c.y) {
+        h.dir = { x: c.x, y: c.y, ttl: 10 }
+        h.lock = 0
+      }
       return
     }
+    case 'stop':
+      h.to = null
+      h.dir = null
+      h.lock = 0
+      h.advance = false
+      h.halt = true
+      return
+    case 'ultimate':
+      return ultimate(w, h)
     case 'lock':
       if (!w.enemies.some((u) => u.id === c.id && u.hp)) return '目标已消失'
-      h.lock = h.lock === c.id ? 0 : c.id
+      h.halt = false
+      h.advance = false
+      h.lock = h.lock === c.id && !c.chase ? 0 : c.id
       h.to = null
       return
-    case 'cast':
-      return cast(w, h, c.slot)
+    case 'attack': {
+      const victim = nearest(w.enemies, h, (e) => e.hp > 0)
+      if (!victim) return
+      h.to = null
+      h.halt = false
+      h.advance = false
+      h.lock = victim.id
+      if (!h.attack) heroAttack(w, h)
+      return
+    }
+    case 'cast': {
+      if (c.offset && (!Number.isFinite(c.offset.x) || !Number.isFinite(c.offset.y)))
+        return '无效施法方向'
+      return cast(w, h, c.slot, false, c.offset ? { x: h.x + c.offset.x, y: h.y + c.offset.y } : c.aim)
+    }
     case 'dash': {
       if (h.dash) return '闪避冷却中'
-      const x = h.dir?.x ?? (h.to ? h.to.x - h.x : Math.cos(h.angle))
-      const y = h.dir?.y ?? (h.to ? h.to.y - h.y : Math.sin(h.angle))
+      if (c.aim && (!Number.isFinite(c.aim.x) || !Number.isFinite(c.aim.y))) return '无效方向'
+      const x = c.aim?.x ?? h.dir?.x ?? (h.to ? h.to.x - h.x : Math.cos(h.angle))
+      const y = c.aim?.y ?? h.dir?.y ?? (h.to ? h.to.y - h.y : Math.sin(h.angle))
       const angle = Math.atan2(y, x)
       w.events.push(['dash', h.x, h.y, h.seat])
       h.x += 106 * Math.cos(angle)
       h.y += 106 * Math.sin(angle)
-      bound(h)
-      h.dash = 64
+      bound(h, w.stage)
+      h.halt = false
+      h.advance = false
+      h.dash = attributes(h).dash
       h.immune = 9
       h.to = null
       return
@@ -188,23 +271,32 @@ export function command(w, c, seat = 1) {
       return '战斗中无法调整配置'
   }
 }
-function spawn(w, kind, angle, boss = false) {
+function spawn(w, kind, angle, boss = false, elite = false, summon = false) {
   const s = w.stage
+  const budget = encounters[s]
+  const partyHP = 1 + ((w.partySize ?? 1) - 1) * budget.coop
   const [, , health, speed, damage, reach] = monsters[kind]
-  const hp = Math.round((boss ? 4350 + s * 2300 : health * (1 + 0.31 * s)) * (w.hard ? 1.29 : 1))
+  const hp = Math.round(
+    (boss ? budget.bossHP : health * budget.hp * (elite ? 2.6 : 1) * (summon ? 0.8 : 1)) *
+      partyHP *
+      (w.hard ? 1.21 : 1),
+  )
   w.enemies.push({
     id: ++w.seq,
     kind,
     boss,
     hp,
     max: hp,
-    x: Math.cos(angle) * (boss ? 200 : 450),
-    y: Math.sin(angle) * (boss ? 224 : 285),
+    ...edge(s, angle, boss ? 0.79 : 0.97),
+    elite,
+    summon,
     angle: angle + Math.PI,
-    size: boss ? 45 : 13,
-    speed: boss ? 62 : speed,
+    size: boss ? 45 : elite ? 21 : 13,
+    speed: boss ? 62 : elite ? speed * 1.12 : speed,
     reach: boss ? 90 : reach,
-    damage: Math.round((boss ? 91 + s * 22 : damage * (1.45 + 0.45 * s)) * (w.hard ? 1.36 : 1)),
+    damage: Math.round(
+      (boss ? budget.bossHit : damage * budget.damage * (elite ? 1.32 : 1)) * (w.hard ? 1.33 : 1),
+    ),
     attack: 12,
     special: boss ? 56 : 40,
     cycle: 0,
@@ -222,20 +314,36 @@ function wave(w) {
   if (pattern) {
     const count = 6 + 2 * w.stage + w.wave
     for (let i = 0; i < count; i++) {
-      const side = (i % 2) * Math.PI + w.wave * 1.43 + w.stage
-      spawn(w, +pattern[i % pattern.length], side + Math.floor(i / 2) * 0.17)
+      const stage = stages[w.stage],
+        elite = i === 0 && w.wave >= 2
+      const sector = [w.wave * 1.43, Math.PI / 4, 0, Math.PI / 2, -Math.PI / 2][w.stage]
+      const lanes = [2, 4, 2, 4, 5][w.stage]
+      const angle =
+        sector +
+        (Math.PI * 2 * (i % lanes)) / lanes +
+        (Math.floor(i / lanes) - 1) * [0.23, 0.19, 0.135, 0.115, 0.24][w.stage]
+      spawn(w, elite ? stage.champion : +pattern[i % pattern.length], angle, false, elite)
     }
-  } else spawn(w, 2, -Math.PI / 2, true)
+  } else spawn(w, 2, [-0.5, 0.38, Math.PI - 0.19, 0, Math.PI / 8][w.stage], true)
   w.events.push(['wave', 0, 0, w.wave])
 }
 function telegraph(w, e, t) {
   const s = w.stage
-  const enraged = s === 4 && e.hp < e.max / 2
-  e.special = enraged ? 60 : 91
+  const enraged = e.rage || (s === 4 && e.hp < e.max / 2)
+  e.special = enraged ? 61 : encounters[s].period
   e.cycle++
   const warn = (p, r, cross = false, delay = 0) => {
-    const total = (enraged ? 22 : 30) + delay
-    w.zones.push({ x: p.x, y: p.y, r, cross, left: total, total, damage: Math.round(e.damage * 2.7) })
+    const total = (enraged ? 23 : encounters[s].warning) + delay
+    w.zones.push({
+      x: p.x,
+      y: p.y,
+      r,
+      cross,
+      left: total,
+      total,
+      volley: s === 1 ? w.clock : 0,
+      damage: Math.round(e.damage * (s === 1 ? 1.95 : 2.55)),
+    })
   }
   if (s === 0) warn(e, 175)
   if (s === 1 || (s === 4 && e.cycle % 2 === 0)) {
@@ -244,21 +352,36 @@ function telegraph(w, e, t) {
   }
   if (s === 2 || (s === 4 && enraged)) {
     if (w.enemies.length < 6) {
-      spawn(w, s === 2 ? 4 : 5, e.cycle * 1.61)
-      spawn(w, 2, e.cycle * 1.61 + Math.PI)
+      spawn(w, s === 2 ? 4 : 5, e.cycle * 1.61, false, false, true)
+      spawn(w, 2, e.cycle * 1.61 + Math.PI, false, false, true)
     }
     if (s === 2) warn(t, 151)
   }
   if (s === 3 || (s === 4 && e.cycle % 2 === 1)) warn(t, 54, true)
+  if (s === 3 && e.cycle % 2 === 0) {
+    const back = nearest(w.heroes, { x: -e.x, y: -e.y }, (u) => u.hp && u !== t)
+    if (back) warn(back, 87, false, 10)
+  }
+  if (e.rage) for (const u of w.heroes) if (u.hp) warn(u, 75, false, 6)
   w.events.push(['warn', t.x, t.y])
 }
-function move(u, x, y, speed) {
+function move(w, u, x, y, speed, steer = false) {
+  // Re-route across the central bridge when a direct segment cuts through the void.
+  if (steer && w.stage >= 2) {
+    for (let j = 1; j < 8; j++) {
+      if (ratio(w.stage, u.x + (x * j) / 8, u.y + (y * j) / 8) > 1.001) {
+        x = -u.x
+        y = -u.y
+        break
+      }
+    }
+  }
   const length = Math.hypot(x, y)
   if (length < 0.001) return
   const k = Math.min(1, speed / HZ / length)
   u.x += x * k
   u.y += y * k
-  bound(u)
+  bound(u, w.stage)
   u.walk = true
   u.angle = Math.atan2(y, x)
 }
@@ -273,6 +396,15 @@ function monster(w, e) {
     hit(w, e, 12 * attributes(h).power, h)
   }
   if (!e.hp) return
+  if (e.boss && !e.rage) {
+    e.elapsed = (e.elapsed || 0) + 1
+    if (e.elapsed >= HZ * rageTime(w)) {
+      e.rage = true
+      e.special = 1
+      e.damage = Math.round(e.damage * 1.4)
+      e.speed *= 1.35
+    }
+  }
   if (e.freeze) {
     e.freeze--
     return
@@ -282,29 +414,44 @@ function monster(w, e) {
   const d = distance(t, e)
   if (--e.special <= 0) {
     if (e.boss) telegraph(w, e, t)
-    else if (e.kind === 4) {
+    else if (e.elite && w.stage === 0) {
+      for (const wolf of w.enemies) if (wolf.kind === 1) wolf.frenzy = 46
+      e.special = 109
+    } else if (e.elite && w.stage === 4) {
+      w.zones.push({ x: t.x, y: t.y, r: 68, total: 27, left: 27, damage: e.damage * 2 })
+      e.special = 94
+    } else if (e.kind === 4) {
       const u = nearest(w.enemies, e, (u) => u.hp && u.hp < u.max && u !== e && distance(e, u) < 345)
       if (u) {
-        u.hp = Math.min(u.max, u.hp + Math.round(e.max * 0.54))
+        u.hp = Math.min(u.max, u.hp + Math.round(e.max * (e.elite ? 0.54 : 0.31)))
         w.events.push(['bless', u.x, u.y, '44'])
-        e.special = 55
+        e.special = e.elite ? 34 : 55
       }
     } else if (e.kind === 5 && d > 95 && d < 248) {
       w.events.push(['dash', e.x, e.y, 0])
-      move(e, t.x - e.x, t.y - e.y, 2400)
-      e.special = 80
+      move(w, e, t.x - e.x, t.y - e.y, 2400)
+      e.special = e.elite ? 34 : 80
     }
   }
-  if (d > e.reach) move(e, t.x - e.x, t.y - e.y, e.speed)
+  if (e.frenzy) e.frenzy--
+  if (d > e.reach)
+    move(
+      w,
+      e,
+      t.x - e.x,
+      t.y - e.y,
+      e.speed * (e.frenzy ? 1.68 : 1) * (w.stage === 2 && onPad(2, e) ? 0.48 : 1),
+      true,
+    )
   else if (!e.attack) {
     hurt(w, t, e.damage)
-    e.attack = e.boss ? 22 : 26
+    e.attack = e.rage ? 13 : e.boss ? 22 : 26
     e.swing = 8
     e.angle = Math.atan2(t.y - e.y, t.x - e.x)
     w.events.push(['shot', e.x, e.y, t.x, t.y, -1])
   }
 }
-function separate(list, min) {
+function separate(w, list, min) {
   for (let i = 0; i < list.length; i++) {
     const a = list[i]
     if (!a.hp) continue
@@ -320,8 +467,8 @@ function separate(list, min) {
       a.y += dy
       b.x -= dx
       b.y -= dy
-      bound(a)
-      bound(b)
+      bound(a, w.stage)
+      bound(b, w.stage)
     }
   }
 }
@@ -338,7 +485,7 @@ function resolveContacts(w) {
       const amount = Math.min(12, (min - d) * 0.76)
       e.x += Math.cos(angle) * amount
       e.y += Math.sin(angle) * amount
-      bound(e)
+      bound(e, w.stage)
     }
 }
 function hero(w, h) {
@@ -358,17 +505,18 @@ function hero(w, h) {
     }
     return
   }
-  tick(h, ['attack', 'hurt', 'swing', 'immune', 'ward', 'taunt', 'haste', 'dash'])
+  tick(h, ['attack', 'hurt', 'swing', 'immune', 'ward', 'taunt', 'haste', 'dash', 'ult'])
   tick(h.cd, [0, 1, 2])
   if (!h.ward) h.shield = 0
   const a = attributes(h)
   h.mp = Math.min(h.capacity, h.mp + a.regen / HZ)
+  if (h.halt) return
   const enemy = target(w, h)
   if (h.lock !== enemy?.id) h.lock = 0
   let goal = h.to,
     stop = 2
   if (h.dir) {
-    move(h, h.dir.x * 100, h.dir.y * 100, a.speed)
+    move(w, h, h.dir.x * 100, h.dir.y * 100, a.speed)
     if (!--h.dir.ttl) h.dir = null
   } else {
     if (enemy && (!h.online || h.lock) && !goal) {
@@ -386,16 +534,31 @@ function hero(w, h) {
         goal = { x: h.x + (h.x > zone.x ? 110 : -110), y: h.y + (h.y > zone.y ? 110 : -110) }
         stop = 1
       }
-      if (enemy && (w.clock + h.seat * 4) % 10 === 0)
-        cast(w, h, Math.floor((w.clock + h.seat * 4) / 10) % 3, true)
+      if (enemy && (w.clock + h.seat * 4) % 17 === 0)
+        cast(w, h, Math.floor((w.clock + h.seat * 4) / 17) % 3, true)
     }
-    if (goal && distance(goal, h) > stop) move(h, goal.x - h.x, goal.y - h.y, a.speed)
+    if (h.advance && goal && enemy && distance(h, enemy) <= roles[h.role].reach + enemy.size) {
+      if (!h.attack) heroAttack(w, h)
+      return
+    }
+    if (goal && distance(goal, h) > stop) move(w, h, goal.x - h.x, goal.y - h.y, a.speed, true)
     else h.to = null
   }
   if (!h.attack) heroAttack(w, h)
 }
 function clear(w) {
+  w.partySize = 0
+  w.checkpoint = null
   w.zones = []
+  for (const h of w.heroes) {
+    h.level++
+    h.points++
+    if (w.stage === stages.length - 1) {
+      const old = h.max
+      h.max = attributes(h).max
+      if (h.hp) h.hp += h.max - old
+    }
+  }
   if (w.stage === stages.length - 1) {
     w.phase = 'won'
     return
@@ -404,15 +567,8 @@ function clear(w) {
   w.stage++
   w.wave = 0
   for (const h of w.heroes) {
-    h.gold += 110 + 20 * w.stage
-    h.level++
-    if (!h.claimed && w.stage % 2 === 1) {
-      const i = h.gear[0] < 3 ? 0 : 1
-      if (h.gold >= cost(h.gear[i])) {
-        h.gold -= cost(h.gear[i])
-        h.gear[i]++
-      }
-    }
+    h.gold += 100 + 20 * w.stage
+    outfitBot(h, w.stage)
     refresh(h)
   }
 }
@@ -420,18 +576,37 @@ export function step(w) {
   if (w.phase !== 'battle') return
   w.clock++
   if (w.next && !--w.next) wave(w)
+  for (const h of w.heroes)
+    if (h.hp && onPad(w.stage, h)) {
+      if (w.stage === 3) h.haste = Math.max(h.haste, 4)
+      if (w.clock % HZ === 0) {
+        if (w.stage === 0) h.hp = Math.min(h.max, h.hp + Math.ceil(h.max * 0.04))
+        if (w.stage === 1) hurt(w, h, Math.ceil(h.max * 0.055))
+      }
+    }
+  for (const e of w.enemies)
+    if (e.hp && onPad(w.stage, e)) {
+      if (w.stage === 4) e.exposed = Math.max(e.exposed, 3)
+      if (w.stage === 1 && w.clock % HZ === 0 && !e.boss)
+        hit(w, e, Math.floor(e.max * 0.08), nearest(w.heroes, e))
+    }
   for (const h of w.heroes) hero(w, h)
   for (const e of w.enemies) if (e.hp) monster(w, e)
   for (const z of w.zones)
     if (!--z.left) {
-      for (const h of w.heroes) if (danger(z, h)) hurt(w, h, z.damage)
+      // Staggered circles from one volley can overlap. A hero takes only one impact.
+      for (const h of w.heroes) {
+        if (!danger(z, h) || (z.volley && z.volley === h.lastVolley)) continue
+        if (z.volley) h.lastVolley = z.volley
+        hurt(w, h, z.damage)
+      }
       w.events.push(['impact', z.x, z.y, z.r, z.cross])
     }
   w.zones = w.zones.filter((z) => z.left)
   w.enemies = w.enemies.filter((e) => e.hp)
-  separate(w.heroes, 60)
+  separate(w, w.heroes, 60)
   resolveContacts(w)
-  separate(w.enemies, 32)
+  separate(w, w.enemies, 32)
   if (!w.heroes.some((h) => h.hp)) {
     w.phase = 'lost'
     return
@@ -442,12 +617,22 @@ export function step(w) {
   }
 }
 export function snapshot(w) {
+  const { checkpoint, ...state } = w
   return {
-    ...w,
+    ...state,
+    canRetry: w.phase === 'lost' && checkpoint?.stage === w.stage,
     events: w.events.splice(0),
     enemies: w.enemies.map((e) => ({ ...e })),
     zones: w.zones.map((z) => ({ ...z })),
-    heroes: w.heroes.map((h) => ({ ...h, cd: [...h.cd], dir: h.dir && { ...h.dir } })),
+    heroes: w.heroes.map((h) => ({
+      ...h,
+      cd: [...h.cd],
+      deck: [...h.deck],
+      gear: [...h.gear],
+      slots: [...h.slots],
+      ranks: [...h.ranks],
+      dir: h.dir && { ...h.dir },
+    })),
   }
 }
 export function save(w) {
@@ -456,6 +641,24 @@ export function save(w) {
 export function restore(raw) {
   try {
     const w = JSON.parse(raw)
+    if (w.map.id === 'elements-v1') {
+      for (const h of w.heroes) {
+        if (h.gear.length !== 4) return
+        h.slots = h.gear.flatMap((n, i) => (n ? [i] : []))
+        while (h.slots.length < 6) h.slots.push(-1)
+        h.gear.push(0, 0, 0, 0)
+        if (w.phase === 'won') h.level = stages.length + 1
+        Object.assign(h, { ranks: [1, 1, 1], order: -1, points: h.level - 1, combo: 0 })
+        if (!roles[h.role]) return
+        const a = attributes(h)
+        h.hp = Math.round((h.hp / h.max) * a.max)
+        h.max = a.max
+        bound(h, w.stage)
+        if (h.to) bound(h.to, w.stage)
+      }
+      for (const e of w.enemies) bound(e, w.stage)
+      w.map.id = version
+    }
     if (
       w.map.id !== version ||
       w.team !== false ||
@@ -466,16 +669,51 @@ export function restore(raw) {
       !Array.isArray(w.zones)
     )
       return
-    for (const h of w.heroes) {
+    const cp = w.checkpoint
+    if (
+      cp &&
+      (cp.stage !== w.stage ||
+        !['battle', 'lost'].includes(w.phase) ||
+        !Number.isInteger(cp.clock) ||
+        cp.clock < 0 ||
+        cp.clock > w.clock ||
+        !Number.isInteger(cp.kills) ||
+        cp.kills < 0 ||
+        cp.kills > w.kills ||
+        !Array.isArray(cp.heroes) ||
+        cp.heroes.length !== 4)
+    )
+      return
+    for (const h of [...w.heroes, ...(cp?.heroes || [])]) {
       if (
         !roles[h.role] ||
         h.deck.length !== 3 ||
         !h.deck.every((id) => Object.hasOwn(spells, id)) ||
-        h.gear.length !== 4 ||
+        !Number.isInteger(h.level) ||
+        h.level < 1 ||
+        h.level !== w.stage + 1 + Number(w.phase === 'won') ||
+        !Number.isInteger(h.gold) ||
+        h.gold < 0 ||
+        h.gear.length !== equipment.length ||
+        !h.gear.every((n) => Number.isInteger(n) && n >= 0 && n <= 3) ||
+        h.slots.length !== 6 ||
+        !h.slots.every((i) => Number.isInteger(i) && (i === -1 || h.gear[i] > 0)) ||
+        h.gear.some((n, i) => h.slots.filter((j) => j === i).length !== Number(n > 0)) ||
+        !Number.isInteger(h.order) ||
+        h.order < -1 ||
+        h.order >= equipment.length ||
+        !Number.isInteger(h.points) ||
+        h.points < 0 ||
+        h.ranks.length !== 3 ||
+        !h.ranks.every((n) => Number.isInteger(n) && n >= 1 && n <= 5) ||
+        h.ranks.reduce((v, n) => v + n - 1, h.points) !== h.level - 1 ||
         h.cd.length !== 3
       )
         return
       h.dir = null
+      h.ult ??= 0
+      h.halt ??= false
+      h.advance ??= false
     }
     w.events = []
     return w

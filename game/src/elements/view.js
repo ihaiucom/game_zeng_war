@@ -1,6 +1,6 @@
 import { gameById } from '../platform/catalog.js'
 import { compact, loadAssets, progress } from '../view/3d/loading.js'
-import { roles, stages, monsters, HZ } from './rules.js'
+import { roles, stages, monsters, edge, HZ } from './rules.js'
 import { BattleEffects } from './effects.js'
 import { arenaLand } from './field.js'
 import { Motion, animate } from './motion.js'
@@ -14,7 +14,7 @@ const sp = 0.755,
   tau = Math.PI * 2
 function bodyHeight(h, me = false) {
   if (h.seat) return me ? 94 : h.role === 1 ? 93 : 83
-  return h.boss ? 130 : [51, 37, 60, 52, 55, 48][h.kind]
+  return h.boss ? 130 : (h.elite ? 1.33 : 1) * [51, 37, 60, 52, 55, 48][h.kind]
 }
 function deathTime(model, progress) {
   const seq = model.clips.death
@@ -69,11 +69,13 @@ class View {
     const vertical = W < H * 0.86
     const bottom = camp
       ? document.querySelector('#camp').offsetHeight + 20
-      : vertical
-        ? 128
-        : H < 510
-          ? 72
-          : 107
+      : this.desktop
+        ? Math.min(134, Math.max(80, H * 0.18))
+        : vertical
+          ? 128
+          : H < 510
+            ? 72
+            : 107
     const top = H < 510 ? 55 : vertical ? 120 : 98
     this.gpu.resize(W, H, dpr)
     const marks = this.ctx.canvas
@@ -185,24 +187,45 @@ class View {
       if (px < -86 * k || px > W + 86 * k || py < -74 * k || py > H + 188 * k) continue
       mesh(...o)
     }
-    for (let i = 0; i < 8; i++) {
-      const a = (i * tau) / 8,
-        x = Math.cos(a) * 492,
-        y = Math.sin(a) * 320
-      if (i % 2) {
-        mesh('lion', x, y, -12, a + Math.PI, 0.32, white, 1)
-      } else {
-        mesh('gate', x, y, -4, a + Math.PI, 0.24, tint, 4)
-        fx(5, x * 0.96, y * 0.96, 35, 74, 82, tint, camp ? 0.48 : 0.28)
-      }
-      for (const side of [-1, 1]) {
-        const u = x * 0.98 + Math.sin(a) * side * 58,
-          v = y * 0.98 - Math.cos(a) * side * 58
-        mesh('crystal', u, v, -4, a, 0.128, tint, 6)
-        glow(u, v, 29, 43, tint, 0.77)
-        this.effects.floor('seal', u, v, 43, tint, 0.24, a + t * 0.22)
-      }
+    const portals = [4, 4, 2, 4, 5][w.stage]
+    for (let i = 0; i < portals; i++) {
+      const a = (i * tau) / portals + [0, Math.PI / 4, 0, 0, -Math.PI / 2][w.stage]
+      const { x, y } = edge(w.stage, a, 1.068)
+      mesh('gate', x, y, -7, a + Math.PI, 0.24, tint, 4)
+      fx(5, x * 0.96, y * 0.96, 35, 74, 82, tint, camp ? 0.48 : 0.25)
+      if (w.stage !== 3)
+        for (const side of [-1, 1]) {
+          const { x: u, y: v } = edge(w.stage, a + side * 0.15, 1.047)
+          mesh('crystal', u, v, -4, a, 0.128, tint, 6)
+          glow(u, v, 29, 43, tint, 0.77)
+        }
     }
+    if (!camp)
+      for (const [x, y, r] of current.pads) {
+        const color = current.color
+        this.effects.floor(
+          ['seal', 'fire', 'spiral', 'seal', 'curse'][w.stage],
+          x,
+          y,
+          r * 2.14,
+          color,
+          0.54 + 0.08 * Math.sin(t * 2),
+          t * 0.34,
+        )
+        fx(10, x, y, 1.3, r * 2, r * 2, color, 0.55)
+        for (let j = 0; j < 5; j++) {
+          const a = (j * tau) / 5 + t * 0.39
+          const v = (t * 0.57 + j * 0.2) % 1
+          this.effects.spark(
+            x + r * 0.84 * Math.cos(a),
+            y + r * 0.84 * Math.sin(a),
+            3 + 26 * v,
+            12,
+            color,
+            Math.sin(v * Math.PI),
+          )
+        }
+      }
     this.effects.floor('seal', 0, 0, 279, tint, camp ? 0.19 : 0.063, -t * 0.045)
     this.effects.warnings(w.zones)
     const bars = []
@@ -265,6 +288,11 @@ class View {
         this.label(a, '✚ ' + Math.round((h.rescue * 100) / 36) + '%', '#ffdc84')
         continue
       }
+      if (h.elite) {
+        ring(x, y, z * 1.31, gold, 0.52, -t * 0.85)
+        const pt = this.project(x, y, z * 1.08)
+        this.label({ x: pt.x, y: pt.y - 18 }, current.elite, '#ffdc74')
+      }
       if (camp) mesh('plinth', x, y, 0, 0, me ? 1.55 : 1.2, white, 8)
       const floor = camp ? 12 : 0
       fx(0, x, y, floor + 0.6, z, z, white, 0.8, 0, 4)
@@ -293,6 +321,7 @@ class View {
     if (active.to) fx(10, active.to.x, active.to.y, 1, 35, 35, mint, 0.85)
     this.fx = this.fx.filter((item) => now - item.at < 740)
     this.effects.draw(this.fx, now, seat)
+    if (this.aim && !camp) this.guide(active)
     this.health(bars, clock)
     gpu.flush(
       new Float32Array([
@@ -314,6 +343,47 @@ class View {
         current.index,
       ]),
     )
+  }
+  guide(hero) {
+    const g = this.ctx,
+      a = this.aim,
+      origin = this.motion.get(hero)
+    const dest =
+      a.mode === 'self'
+        ? origin
+        : a.mode === 'dash'
+          ? { x: origin.x + a.dir.x * 106, y: origin.y + a.dir.y * 106 }
+          : a
+    const s = this.project(origin.x, origin.y),
+      d = this.project(dest.x, dest.y)
+    const col = a.cancel ? '#ff654b' : '#70faff'
+    g.save()
+    g.lineWidth = 2
+    g.strokeStyle = col
+    g.fillStyle = col + '22'
+    const circle = (p, r) => {
+      g.beginPath()
+      g.ellipse(p.x, p.y, r * this.k, r * this.k * sp, 0, 0, tau)
+      g.stroke()
+      g.fill()
+    }
+    if (a.mode === 'attack') {
+      circle(s, a.r)
+      circle(d, 23)
+      g.restore()
+      return
+    }
+    if (a.mode !== 'self') {
+      g.setLineDash([5, 6])
+      circle(s, a.mode === 'dash' ? 106 : 420)
+      g.setLineDash([])
+      g.beginPath()
+      g.moveTo(s.x, s.y)
+      g.lineTo(d.x, d.y)
+      g.stroke()
+    }
+    circle(d, a.r)
+    g.restore()
   }
   label(point, text, color, alpha = 1) {
     const g = this.ctx
@@ -370,6 +440,19 @@ class View {
       if (h.shield) {
         g.fillStyle = '#90edff'
         g.fillRect(x + 1, y + height - 2, Math.floor(((width - 2) * h.shield) / h.max), 2)
+      }
+      if (h.seat) {
+        g.fillStyle = '#101e26'
+        g.beginPath()
+        g.arc(x - 7, y + height / 2, 8, 0, tau)
+        g.fill()
+        g.strokeStyle = me ? '#f4d490' : '#71bbbe'
+        g.lineWidth = 1
+        g.stroke()
+        g.fillStyle = '#fff'
+        g.textAlign = 'center'
+        g.font = 'bold 10px sans-serif'
+        g.fillText(h.level, x - 7, y + height / 2 + 3)
       }
       if (me) {
         g.fillStyle = '#ffe6a1'

@@ -8,7 +8,8 @@
   },
   "scripts": {
     "assets": "node tools/pack.mjs && npm run assets:mobile && npm run assets:elements",
-    "assets:elements": "node tools/pack.mjs --elements && node tools/pack.mjs --elements --mobile",
+    "assets:elements": "node tools/pack.mjs --elements && node tools/pack.mjs --elements --mobile && node tools/element-icons.mjs",
+    "balance:elements": "node tools/balance-elements.mjs",
     "assets:mobile": "node tools/pack.mjs --mobile",
     "pages": "node tools/pages.mjs",
     "start": "node server.mjs",

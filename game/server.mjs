@@ -203,6 +203,8 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       }
       if (msg.kind !== 'command') return
       if (msg.cmd?.action === 'restart' && ['won', 'lost'].includes(room.world.phase)) {
+        if (room.rules.canRestart && !room.rules.canRestart(room.world, player.seat))
+          return error('请由队长重开')
         room.world = room.rules.create(msg.cmd, room.world)
         roster(room)
       } else {
