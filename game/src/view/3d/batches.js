@@ -20,12 +20,25 @@ export function batches(pack) {
     time = 0,
     chill = 0,
     height = 1,
+    transition = null,
   ) {
     const m = pack.models[key],
       seq = m.clips[clip] || Object.values(m.clips)[0]
     const frame = ((time % seq.duration) / seq.duration) * seq.samples
     const a = Math.floor(frame)
     const base = m.offset + seq.offset
+    let first = base + a * m.count,
+      second = base + ((a + 1) % seq.samples) * m.count,
+      mix = frame - a
+    if (transition) {
+      // Reuse the two pose slots for the short crossfade between clips.
+      const old = m.clips[transition.clip]
+      const prev =
+        Math.round(((transition.time % old.duration) / old.duration) * old.samples) % old.samples
+      first = m.offset + old.offset + prev * m.count
+      second = base + (Math.round(frame) % seq.samples) * m.count
+      mix = transition.weight
+    }
     lists[key].push(
       x,
       y,
@@ -33,12 +46,12 @@ export function batches(pack) {
       scale * (m.scale ?? 1),
       Math.cos(angle),
       Math.sin(angle),
-      base + a * m.count,
-      base + ((a + 1) % seq.samples) * m.count,
+      first,
+      second,
       color[0],
       color[1],
       color[2],
-      frame - a,
+      mix,
       tag,
       chill,
       height,

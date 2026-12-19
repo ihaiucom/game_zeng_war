@@ -62,7 +62,9 @@ export function controls(view, send, state, menu) {
     let id = 0,
       best = Infinity
     for (const enemy of w.enemies) {
-      const pos = view.project(enemy.x, enemy.y, enemy.boss ? 52 : 18)
+      if (!enemy.hp) continue
+      const rendered = view.motion.get(enemy)
+      const pos = view.project(rendered.x, rendered.y, enemy.boss ? 58 : 22)
       const d = Math.hypot(x - pos.x, y - pos.y)
       if (d < Math.max(21, (enemy.size + 14) * view.k) && d < best) {
         best = d

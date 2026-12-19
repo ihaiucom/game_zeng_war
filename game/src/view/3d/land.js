@@ -82,6 +82,15 @@ export function runeTextures() {
   }
   return result
 }
+export async function effectAtlas(assets) {
+  const images = runeTextures(),
+    layers = {}
+  for (const [name, file] of Object.entries(assets.pack.overlays ?? {})) {
+    layers[name] = images.length
+    images.push(await assets.image(file, 256))
+  }
+  return { images, layers }
+}
 export function landscape(map) {
   const c = canvas(1800)
   c.fillStyle = '#000'

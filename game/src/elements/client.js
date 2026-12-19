@@ -71,6 +71,7 @@ async function start() {
     if (name && name !== ui.open) input.stop()
     ui.open = name
     if (!name && done(world)) ui.open = 'result'
+    ui.near = view.near
     dialog(world, seat, ui, team, sound, view.gpu.name)
     acc = last = 0
   }
@@ -202,6 +203,9 @@ async function start() {
       return open('book')
     }
     switch (d.act) {
+      case 'camera':
+        view.setNear(!view.near)
+        return open('menu')
       case 'close':
         return open('')
       case 'hall':
@@ -272,7 +276,7 @@ async function start() {
     // Camp and open dialogs have no need to render at display refresh rate.
     const interval = ui.open ? 80 : world.phase === 'ready' ? 32 : 0
     if (now - rendered >= interval) {
-      view.draw(world, seat, now)
+      view.draw(world, seat, now, acc)
       rendered = now
     }
   })

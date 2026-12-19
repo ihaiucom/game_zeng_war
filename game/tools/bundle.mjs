@@ -5,11 +5,21 @@ import { zipSync } from 'fflate'
 import { packVertices, packPoses } from '../src/view/3d/codec.js'
 
 export function makeBundle(files, small) {
-  // HD animations can exceed 256 world units of translation.
+  // A falling archer's detached weapon can move more than 700 units.
+  // Choose a uniform fixed-point scale for the full set of clips.
   const meta = JSON.parse(new TextDecoder().decode(files['pack.json']))
   meta.vertexFormat = 'packed26'
   meta.poseFormat = 'affine16'
   meta.translationScale = small ? 128 : 64
+  if (files['poses.bin']) {
+    const poses = files['poses.bin']
+    const bones = new Float32Array(poses.buffer, poses.byteOffset, poses.byteLength / 4)
+    let extent = 0
+    for (let i = 12; i < bones.length; i += 16)
+      extent = Math.max(extent, Math.abs(bones[i]), Math.abs(bones[i + 1]), Math.abs(bones[i + 2]))
+    while (meta.translationScale > 1 && extent * meta.translationScale > 32767)
+      meta.translationScale /= 2
+  }
   const entries = {}
   for (const [name, bytes] of Object.entries(files)) {
     let data = bytes

@@ -234,7 +234,12 @@ struct Out {
   let sn=sin(info.y);
   p=vec2f(p.x*cs-p.y*sn,p.x*sn+p.y*cs);
   var d=rect.xyz-u.center.xyx*vec3f(1,1,0);
-  if(info.z<1.){d+=vec3f(p,0.);p=vec2f(0);}
+  if(info.z==8.){
+    // A vertical plane tangent to the orbit. The unit depth buffer hides its far side.
+    let q=(uv-.5)*vec2f(rect.w,info.x);
+    d+=vec3f(-sn*q.x,cs*q.x,-q.y);
+    p=vec2f(0.);
+  }else if(info.z<1.||info.z==7.||info.z>=10.){d+=vec3f(p,0.);p=vec2f(0.);}
   let r=dot(d.xy,vec2f(u.angle.x,-u.angle.y));
   let dep=dot(d.xy,u.angle.yx);
   let y=d.z*u.angle.w-dep*u.angle.z;
@@ -273,6 +278,28 @@ struct Out {
     let q=max(0.,1.-abs(r-.74+w*.045)*4.);
     let b=pow(q,3.)*1.2+q*.28+max(0.,.83-r)*w*.54;
     return vec4f(v.color.rgb*a*b,.89*(1.-smoothstep(.68,.83,r)));
+  }
+  if(v.kind.x>=7.&&v.kind.x<=9.){
+    let mask=textureSampleLevel(atlas,samp,v.uv,i32(v.kind.y),0.).r;
+    if(v.kind.x==9.){
+      let core=mask*mask;
+      return vec4f((v.color.rgb*core+vec3f(.64)*core*core)*a,0.);
+    }
+    return vec4f(v.color.rgb*mask*a,0.);
+  }
+  if(v.kind.x==10.){
+    let border=1.-smoothstep(.016,.064,abs(r-.87));
+    let narrow=1.-smoothstep(.018,.05,abs(r-.72));
+    let arc=smoothstep(.14,.38,abs(p.x*p.y)*2.);
+    return vec4f(v.color.rgb*a*(border+.44*narrow*arc),a*border*.38);
+  }
+  if(v.kind.x>=11.){
+    let dist=select(r,y,v.kind.x==12.);
+    let border=1.-smoothstep(.01,.046,abs(dist-.96));
+    let wave=1.-smoothstep(.0,.09,abs(dist-v.kind.y));
+    let inner=1.-smoothstep(.95,1.,dist);
+    let strength=border*.82+inner*(.08+.2*wave+.09*v.kind.y);
+    return vec4f(v.color.rgb*a*strength,a*strength*.79);
   }
   let col=select(vec3f(.018,.016,.018),v.color.rgb,v.uv.x<v.kind.y&&y<.6&&x<.96);
   return vec4f(col*a,a);

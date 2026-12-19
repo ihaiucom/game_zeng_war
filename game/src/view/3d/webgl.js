@@ -1,6 +1,6 @@
 import * as code from './glsl.js'
 import { batches, maxObjects, maxFX } from './batches.js'
-import { landscape, runeTextures } from './land.js'
+import { landscape, effectAtlas } from './land.js'
 
 // WebGL 2 is available to many browsers on plain HTTP LAN origins.
 // Keep the render list, mesh format, timeline and camera shared with WebGPU.
@@ -179,11 +179,12 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
   gl.texSubImage2D(tex2, 0, 0, 0, 1024, rows, gl.RGBA, gl.FLOAT, data)
   const roads = texture(3, tex2, land.canvas.width, land.canvas.height, gl.RGBA8)
   gl.texSubImage2D(tex2, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, land.canvas)
-  const runes = runeTextures()
+  const { images: runes, layers } = await effectAtlas(assets)
   texture(5, array, 256, 256, gl.RGBA8, runes.length)
   runes.forEach((tex, i) =>
     gl.texSubImage3D(array, 0, 0, 0, i, 256, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, tex),
   )
+  for (const source of runes) source.close?.()
   check('Poses and ground textures')
 
   function checked(label) {
@@ -293,6 +294,7 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
     sprite,
     flush,
     resize,
+    layers,
     land: land.objects,
     setMap(map) {
       const next = makeLand(map)

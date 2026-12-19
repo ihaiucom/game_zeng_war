@@ -360,6 +360,39 @@ for (let i = 0; i < manifest.materials.length; i++) await packTexture(manifest.m
 if (elements) {
   manifest.variant = mobile ? 'classic' : 'hd'
   manifest.game = 'elements'
+  // Keep the alpha or luminance of each original rune as a colourable mask.
+  // The overlays share the existing decal array and ship only with this game.
+  manifest.overlays = {}
+  const overlays = {
+    seal: 'textures/aurarune8.dds',
+    curse: 'abilities/spells/undead/vampiricaura/aurarune6.dds',
+    ward: 'abilities/spells/human/devotionaura/aurarune10.dds',
+    fire: 'textures/ringofire.dds',
+    fork: 'textures/lightning2b.dds',
+    star: 'textures/star7b.dds',
+    spiral: 'textures/magic1.dds',
+  }
+  for (const [name, file] of Object.entries(overlays)) {
+    const { data, info } = await decode(read(file))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const hasAlpha = data.some((v, i) => i % 4 === 3 && v < 230)
+    const mask = Buffer.alloc(info.width * info.height)
+    for (let i = 0; i < mask.length; i++) {
+      const k = i * 4
+      mask[i] = hasAlpha ? data[k + 3] : Math.max(data[k], data[k + 1], data[k + 2])
+    }
+    const resource = 'overlay-' + name + '.webp'
+    manifest.overlays[name] = resource
+    write(
+      resource,
+      await sharp(mask, { raw: { width: info.width, height: info.height, channels: 1 } })
+        .resize(256, 256, { fit: 'fill' })
+        .webp({ quality: 95 })
+        .toBuffer(),
+    )
+  }
   write('pack.json', JSON.stringify(manifest))
   const bundle = makeBundle(files, mobile)
   fs.writeFileSync(path.join(dir, mobile ? 'elementssd.bin' : 'elementshd.bin'), bundle)

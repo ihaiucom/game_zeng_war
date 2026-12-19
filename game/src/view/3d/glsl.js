@@ -264,7 +264,12 @@ void main(){
   float cs=cos(info.y),sn=sin(info.y);
   p=vec2(p.x*cs-p.y*sn,p.x*sn+p.y*cs);
   vec3 d=rect.xyz-vec3(center.xy,0.);
-  if(info.z<1.){d+=vec3(p,0.);p=vec2(0);}
+  if(info.z==8.){
+    // A vertical plane tangent to the orbit. The unit depth buffer hides its far side.
+    vec2 q=(uv-.5)*vec2(rect.w,info.x);
+    d+=vec3(-sn*q.x,cs*q.x,-q.y);
+    p=vec2(0.);
+  }else if(info.z<1.||info.z==7.||info.z>=10.){d+=vec3(p,0.);p=vec2(0.);}
   float r=dot(d.xy,vec2(angle.x,-angle.y));
   float dep=dot(d.xy,angle.yx);
   float y=d.z*angle.w-dep*angle.z;
@@ -312,6 +317,28 @@ vec4 particle(){
     float q=max(0.,1.-abs(r-.74+w*.045)*4.);
     float b=pow(q,3.)*1.2+q*.28+max(0.,.83-r)*w*.54;
     return vec4(rgba.rgb*a*b,.89*(1.-smoothstep(.68,.83,r)));
+  }
+  if(kind.x>=7.&&kind.x<=9.){
+    float mask=texture(atlas,vec3(uv,kind.y)).r;
+    if(kind.x==9.){
+      float core=mask*mask;
+      return vec4((rgba.rgb*core+vec3(.64)*core*core)*a,0.);
+    }
+    return vec4(rgba.rgb*mask*a,0.);
+  }
+  if(kind.x==10.){
+    float border=1.-smoothstep(.016,.064,abs(r-.87));
+    float narrow=1.-smoothstep(.018,.05,abs(r-.72));
+    float arc=smoothstep(.14,.38,abs(p.x*p.y)*2.);
+    return vec4(rgba.rgb*a*(border+.44*narrow*arc),a*border*.38);
+  }
+  if(kind.x>=11.){
+    float dist=kind.x==12.?y:r;
+    float border=1.-smoothstep(.01,.046,abs(dist-.96));
+    float wave=1.-smoothstep(.0,.09,abs(dist-kind.y));
+    float inner=1.-smoothstep(.95,1.,dist);
+    float strength=border*.82+inner*(.08+.2*wave+.09*kind.y);
+    return vec4(rgba.rgb*a*strength,a*strength*.79);
   }
   vec3 col=(uv.x<kind.y&&y<.6&&x<.96)?rgba.rgb:vec3(.018,.016,.018);
   return vec4(col*a,a);

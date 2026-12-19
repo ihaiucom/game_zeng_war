@@ -11,6 +11,8 @@ test('both expedition bundles provide every playable model, prop and clip', () =
   for (const file of Object.values(gameById('elements').bundles)) {
     const files = unzipSync(readFileSync(new URL('../assets/' + file, import.meta.url)))
     const pack = JSON.parse(new TextDecoder().decode(files['pack.json']))
+    for (const key of ['ward', 'seal', 'curse', 'fire', 'fork', 'star', 'spiral'])
+      assert.ok(files[pack.overlays[key]].length > 0)
     for (const name of ['vertices.bin', 'indices.bin', 'poses.bin']) assert.ok(files[name].length)
     for (const name of [
       'gate',
@@ -34,7 +36,7 @@ test('both expedition bundles provide every playable model, prop and clip', () =
       ...monsters.map((m) => m[1]),
     ]) {
       const model = pack.models[name]
-      for (const anim of ['stand', 'walk', 'attack'])
+      for (const anim of ['stand', 'walk', 'attack', 'death'])
         assert.ok(model.clips[anim].samples > 0, name + ' ' + anim)
       assert.ok(model.size[2] > 0)
     }

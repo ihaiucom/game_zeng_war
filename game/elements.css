@@ -167,12 +167,24 @@ nav button {
   text-align: center;
   white-space: nowrap;
 }
+#mission::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -15px -45px -10px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(3, 13, 18, 0.85) 0%,
+    rgba(4, 14, 18, 0.62) 42%,
+    transparent 75%
+  );
+}
 #mission b {
   font-size: 24px;
 }
 #mission em {
   font-style: normal;
-  color: #c9ddd2;
+  color: #ddebdf;
   font-size: 13px;
 }
 #mission .meter {
@@ -243,7 +255,7 @@ nav button {
 #warning,
 #tip {
   position: absolute;
-  top: calc(var(--top) + 91px);
+  top: calc(var(--top) + 111px);
   left: 50%;
   transform: translateX(-50%);
   color: #ffe399;
@@ -725,7 +737,7 @@ td:first-child {
     font-size: 11px;
   }
   #warning {
-    top: calc(var(--top) + 120px);
+    top: calc(var(--top) + 134px);
   }
   .role {
     flex-direction: column;
@@ -816,5 +828,26 @@ td:first-child {
   }
   .actions button {
     flex: 1;
+  }
+}
+#warning.hint {
+  top: auto;
+  bottom: calc(var(--bottom) + 98px);
+  background: #061819ca;
+  border-color: #abc0bc55;
+  color: #fff0c8;
+  font-weight: 500;
+  padding: 4px 12px;
+}
+@media (max-height: 510px) {
+  #warning.hint {
+    bottom: var(--bottom);
+    left: 39%;
+  }
+}
+@media (max-width: 620px) and (max-height: 510px) {
+  #warning.hint {
+    bottom: calc(var(--bottom) + 65px);
+    left: 50%;
   }
 }

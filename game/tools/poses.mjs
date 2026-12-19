@@ -53,7 +53,7 @@ export function bake(m, motion) {
     frames = []
   const clipsWanted =
     motion === 'actor'
-      ? ['stand', 'walk', 'attack']
+      ? ['stand', 'walk', 'attack', 'death']
       : motion === 'tower'
         ? ['stand', 'attack']
         : motion === 'mob'
@@ -66,7 +66,9 @@ export function bake(m, motion) {
       m.sequences.find((s) => s.name.toLowerCase().includes(name)) ||
       m.sequences[0] || { interval: [0, 1] }
     const duration = Math.max(50, seq.interval[1] - seq.interval[0])
-    const samples = motion ? Math.min(90, Math.max(2, Math.ceil(duration * 0.024))) : 1
+    const samples = motion
+      ? Math.min(name === 'death' ? 24 : 90, Math.max(2, Math.ceil(duration * 0.024)))
+      : 1
     const steps = ordered.map((n) => {
       const anim = Object.fromEntries(n.animations.map((a) => [a.name, track(a, seq, m)]))
       const matrix = matrices[n.objectId],

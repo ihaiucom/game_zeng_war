@@ -111,7 +111,7 @@ function update(id, html) {
 export function hud(w, seat, changed) {
   const h = w.heroes[seat - 1],
     stage = stages[w.stage],
-    boss = w.enemies.find((e) => e.boss)
+    boss = w.enemies.find((e) => e.boss && e.hp > 0)
   const ready = w.phase === 'ready'
   $('identity').hidden = !ready
   $('status').hidden = ready
@@ -132,7 +132,10 @@ export function hud(w, seat, changed) {
         ? stage.boss + ' · ' + stage.warning
         : boss
           ? boss.hp + ' / ' + boss.max
-          : '击破 ' + w.kills + '　·　' + (w.next ? '下一批即将抵达' : '场上 ' + w.enemies.length)) +
+          : '击破 ' +
+            w.kills +
+            '　·　' +
+            (w.next ? '下一批即将抵达' : '场上 ' + w.enemies.filter((e) => e.hp > 0).length)) +
       '</em>',
   )
   if (ready) {
@@ -172,6 +175,7 @@ export function hud(w, seat, changed) {
       )
       .join(''),
   )
+  $('warning').classList.toggle('hint', !!h.hp && !w.zones.length)
   update(
     'warning',
     !h.hp
@@ -413,7 +417,9 @@ export function dialog(w, seat, ui, team, sound, backend) {
       '<p>击破三批守军，挑战遗迹领主。全队倒地即失败。靠近倒地伙伴 1.8 秒可以救起。</p><p>点地面或用摇杆、WASD 移动。自动普攻，点敌人锁定追击。点技能或按 Q / E / R 施法，空格闪避红区。</p>' +
       '<div class="rowbuttons"><button data-act="close" class="primary">继续</button><button data-act="hall">回大厅</button>' +
       (w.team ? '<button data-open="party">队伍</button>' : '<button data-open="reset">重开</button>') +
-      '</div><div id="mix"></div>' +
+      '</div><button class="wide alt" data-act="camera">战斗镜头　' +
+      (ui.near ? '近景跟随　⇄　切至全景' : '全景固定　⇄　切至近景') +
+      '</button><div id="mix"></div>' +
       spellsList(h)
   modal.innerHTML =
     '<div class="row"><h2>' +

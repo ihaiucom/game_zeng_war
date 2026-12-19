@@ -311,8 +311,9 @@ function separate(list, min) {
     for (let j = 0; j < i; j++) {
       const b = list[j],
         d = distance(a, b)
-      if (!b.hp || d >= min) continue
-      const k = (min - d) * 0.3,
+      const gap = a.boss || b.boss ? 64 : min
+      if (!b.hp || d >= gap) continue
+      const k = (gap - d) * 0.3,
         dx = d ? (k * (a.x - b.x)) / d : k,
         dy = d ? (k * (a.y - b.y)) / d : 0
       a.x += dx
@@ -323,6 +324,22 @@ function separate(list, min) {
       bound(b)
     }
   }
+}
+// Sliding around a hero keeps melee units in reach without letting a
+// charge, boss spawn or knockback leave the two models on the same spot.
+function resolveContacts(w) {
+  for (const e of w.enemies)
+    for (const h of w.heroes) {
+      if (!h.hp) continue
+      const min = e.boss ? 82 : Math.min(e.reach - 3, h.role === 1 ? 41 : 35)
+      const d = distance(e, h)
+      if (d >= min) continue
+      const angle = d ? Math.atan2(e.y - h.y, e.x - h.x) : e.id
+      const amount = Math.min(12, (min - d) * 0.76)
+      e.x += Math.cos(angle) * amount
+      e.y += Math.sin(angle) * amount
+      bound(e)
+    }
 }
 function hero(w, h) {
   h.walk = false
@@ -412,8 +429,9 @@ export function step(w) {
     }
   w.zones = w.zones.filter((z) => z.left)
   w.enemies = w.enemies.filter((e) => e.hp)
-  separate(w.enemies, 29)
-  separate(w.heroes, 36)
+  separate(w.heroes, 60)
+  resolveContacts(w)
+  separate(w.enemies, 32)
   if (!w.heroes.some((h) => h.hp)) {
     w.phase = 'lost'
     return

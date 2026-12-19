@@ -132,7 +132,7 @@ export async function loadAssets(small, bundles) {
       const type = small ? 'mobile' : 'desktop'
       const entry = meta
         ? JSON.parse(meta)[type]
-        : { file: bundles ? bundles[type] + '?pack=1' : 'mobile.bin?pack=5' }
+        : { file: bundles ? bundles[type] + '?pack=3' : 'mobile.bin?pack=5' }
       files = await fetchBundle(entry, small)
     } catch (error) {
       // Never follow a failed mobile download with a much larger HD transfer.
@@ -143,8 +143,8 @@ export async function loadAssets(small, bundles) {
   }
   files ??= await fetchFiles()
   const pack = parse(files['pack.json'])
-  const side = small ? 256 : 512
-  async function image(key) {
+  const textureSize = small ? 256 : 512
+  async function image(key, side = textureSize) {
     const blob = new Blob([files[key]], { type: 'image/webp' })
     let img
     if (typeof createImageBitmap === 'function') {
@@ -180,7 +180,7 @@ export async function loadAssets(small, bundles) {
   return {
     pack,
     small,
-    side,
+    side: textureSize,
     image,
     get,
     release() {

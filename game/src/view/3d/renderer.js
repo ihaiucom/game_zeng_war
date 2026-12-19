@@ -1,5 +1,5 @@
 import { shaders, effects, grading } from './shaders.js'
-import { landscape, runeTextures } from './land.js'
+import { landscape, effectAtlas } from './land.js'
 import { maxObjects, maxFX, batches } from './batches.js'
 import { progress, chooseRenderer } from './loading.js'
 
@@ -149,11 +149,12 @@ export async function renderer(map, canvas, assets, makeLand = landscape) {
     particles = buffer(48 * maxFX, U.VERTEX)
   const mask = texture(1800, 1800)
   queue.copyExternalImageToTexture({ source: land.canvas }, { texture: mask }, [1800, 1800])
-  const runes = runeTextures()
+  const { images: runes, layers } = await effectAtlas(assets)
   const overlay = texture(256, 256, runes.length)
   runes.forEach((source, i) =>
     queue.copyExternalImageToTexture({ source }, { texture: overlay, origin: [0, 0, i] }, [256, 256]),
   )
+  for (const source of runes) source.close?.()
   const binding = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: S.VERTEX | S.FRAGMENT, buffer: { type: 'uniform' } },
@@ -321,6 +322,7 @@ export async function renderer(map, canvas, assets, makeLand = landscape) {
     drawMesh,
     sprite,
     flush,
+    layers,
     land: land.objects,
     setMap(map) {
       // The grid topology is fixed. Elevations, roads and props change together.
