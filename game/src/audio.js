@@ -21,6 +21,7 @@ export class Sound {
     try {
       Object.assign(this.options, JSON.parse(localStorage.getItem(key)))
     } catch {}
+    this.abort = new AbortController()
     this.samples = new Map()
     this.cooldowns = {}
     this.playing = 0
@@ -45,7 +46,7 @@ export class Sound {
     document.addEventListener('visibilitychange', () => this.apply())
   }
   start() {
-    if (!window.AudioContext) return
+    if (!window.AudioContext || this.abort.signal.aborted) return
     if (!this.ctx) {
       const c = (this.ctx = new AudioContext())
       this.music = c.createGain()
@@ -68,7 +69,7 @@ export class Sound {
       for (const name of Object.keys(clips)) {
         this.samples.set(
           name,
-          fetch('./assets/' + name + '.flac')
+          fetch('./assets/' + name + '.flac', { signal: this.abort.signal })
             .then((r) => {
               if (!r.ok) throw Error(name)
               return r.arrayBuffer()
@@ -100,7 +101,7 @@ export class Sound {
     this.button.setAttribute('aria-label', enabled ? '静音' : '开启声音')
     this.button.title = enabled ? '静音 (M)' : '开启声音 (M)'
     const c = this.ctx
-    if (!c) return
+    if (!c || this.abort.signal.aborted) return
     this.music.gain.setTargetAtTime(music * (this.hold ? 0.45 : 1), c.currentTime, 0.1)
     this.sfx.gain.setTargetAtTime(effects, c.currentTime, 0.04)
     if (!enabled || document.hidden) {
@@ -121,7 +122,14 @@ export class Sound {
       return
     this.cooldowns[name] = time + gate
     const buf = await this.samples.get(name)
-    if (!buf || document.hidden || !this.options.enabled || this.playing >= 16) return
+    if (
+      !buf ||
+      this.abort.signal.aborted ||
+      document.hidden ||
+      !this.options.enabled ||
+      this.playing >= 16
+    )
+      return
     const source = c.createBufferSource(),
       volume = c.createGain(),
       pos = c.createStereoPanner()
@@ -164,6 +172,18 @@ export class Sound {
       if (e[0] === 'build')
         this.play(!s.buildings[e[1]] ? 'click' : prev.buildings[e[1]] ? 'upgrade' : 'build')
     }
+  }
+  dispose() {
+    this.abort.abort()
+    for (const t of this.tracks) {
+      t.pause()
+      t.removeAttribute('src')
+      t.load()
+    }
+    this.tracks = []
+    this.samples.clear()
+    this.ctx?.close().catch(() => {})
+    this.ctx = null
   }
   settings(parent) {
     for (const [name, text] of [

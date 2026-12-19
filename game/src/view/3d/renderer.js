@@ -313,6 +313,10 @@ export async function renderer(map, canvas, assets) {
   })
   return {
     name: 'WebGPU · 3D',
+    dispose() {
+      ctx.unconfigure()
+      device.destroy()
+    },
     resize,
     drawMesh,
     sprite,

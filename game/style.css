@@ -1892,3 +1892,15 @@ dialog::backdrop {
     height: 56px;
   }
 }
+.loadingHome {
+  display: inline-block;
+  color: #d9ca9c;
+  font-size: 14px;
+  padding: 14px;
+}
+#content button.backLobby {
+  background: transparent;
+  color: #ebd395;
+  box-shadow: none;
+  border-color: #b1a07860;
+}

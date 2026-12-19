@@ -286,6 +286,9 @@ export async function glRenderer(map, canvas, assets) {
   canvas.addEventListener('webglcontextrestored', () => location.reload())
   return {
     name: 'WebGL 2 · 3D',
+    dispose() {
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    },
     drawMesh,
     sprite,
     flush,

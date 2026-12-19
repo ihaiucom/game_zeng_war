@@ -86,9 +86,15 @@ async function webgpu(canvas, atlas, lost) {
   })
   const ctx = canvas.getContext('webgpu')
   ctx.configure({ device, format, alphaMode: 'premultiplied' })
-  device.lost.then(lost)
+  device.lost.then(({ reason }) => {
+    if (reason !== 'destroyed') lost()
+  })
   return {
     name: 'WebGPU',
+    dispose() {
+      ctx.unconfigure()
+      device.destroy()
+    },
     resize(w, h) {
       device.queue.writeBuffer(uniform, 0, new Float32Array([w, h]))
     },
@@ -158,6 +164,9 @@ export async function batch(canvas, atlas) {
   const a = new Float32Array(capacity * floats)
   let n = 0
   return {
+    dispose() {
+      backend.dispose?.()
+    },
     get name() {
       return backend.name
     },

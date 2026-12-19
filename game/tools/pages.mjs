@@ -1,3 +1,4 @@
+import { games } from '../src/platform/catalog.js'
 import { build } from 'esbuild'
 import { bundleAssets } from './bundle.mjs'
 import {
@@ -37,9 +38,10 @@ export async function buildSite() {
     if (!lstatSync(file).isFile() || realpathSync(file) !== file)
       throw Error('Expected a local asset: ' + name)
   }
+  const pages = [{ page: 'index.html', entry: 'src/lobby.js', style: 'lobby.css' }, ...games]
   const result = await build({
     absWorkingDir: root,
-    entryPoints: ['src/main.js', 'style.css'],
+    entryPoints: pages.flatMap((p) => [p.entry, p.style]),
     bundle: true,
     loader: { '.svg': 'dataurl' },
     splitting: true,
@@ -58,12 +60,6 @@ export async function buildSite() {
     if (!file) throw Error('Missing entry: ' + name)
     return './' + basename(file.path)
   }
-  const page = readFileSync(join(root, 'index.html'), 'utf8')
-    .replace('<html lang="zh-CN">', '<html lang="zh-CN" data-solo>')
-    .replace('./src/main.js', entry('main', '.js'))
-    .replace('./style.css', entry('style', '.css'))
-  if (!page.includes('data-solo') || page.includes('./src/') || page.includes('./style.css'))
-    throw Error('Unexpected game HTML template')
 
   // Rebuild only the marked output directory next to this project's package.json.
   const marker = join(dist, '.nojekyll')
@@ -79,10 +75,18 @@ export async function buildSite() {
   copyFileSync(join(root, 'icon.svg'), join(dist, 'icon.svg'))
   const mobile = await bundleAssets(src, dist, files, true)
   const desktop = await bundleAssets(src, dist, files, false)
-  writeFileSync(
-    join(dist, 'index.html'),
-    page.replace(' data-solo>', " data-solo data-packs='" + JSON.stringify({ mobile, desktop }) + "'>"),
-  )
+  mkdirSync(join(dist, 'covers'))
+  for (const g of games) copyFileSync(join(root, 'covers', g.cover), join(dist, 'covers', g.cover))
+  for (const p of pages) {
+    const packs = p.id ? " data-packs='" + JSON.stringify({ mobile, desktop }) + "'" : ''
+    const html = readFileSync(join(root, p.page), 'utf8')
+      .replace('<html lang="zh-CN">', '<html lang="zh-CN" data-solo' + packs + '>')
+      .replace('./' + p.entry, entry(basename(p.entry, '.js'), '.js'))
+      .replace('./' + p.style, entry(basename(p.style, '.css'), '.css'))
+    if (!html.includes('data-solo') || html.includes('./src/') || html.includes('./' + p.style))
+      throw Error('Unexpected HTML template ' + p.page)
+    writeFileSync(join(dist, p.page), html)
+  }
   console.log('Built game/dist with ' + files.length + ' runtime assets')
 }
 

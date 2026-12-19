@@ -6,11 +6,22 @@ import { pathToFileURL } from 'node:url'
 import { randomBytes, randomInt } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer } from 'ws'
-import { missions } from './src/maps/valley.js'
-import { createWorld, step, command, snapshot } from './src/core/world.js'
-import { HZ } from './src/core/rules.js'
+import { games, gameById } from './src/platform/catalog.js'
+const HZ = 20
+const staticFiles = new Set([
+  'index.html',
+  'lobby.css',
+  'icon.svg',
+  ...games.flatMap((g) => [g.page, g.style, 'covers/' + g.cover]),
+])
 
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }
+const types = {
+  html: 'text/html',
+  js: 'text/javascript',
+  css: 'text/css',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+}
 async function serve(req, res) {
   try {
     const name = new URL(req.url, 'http://local').pathname
@@ -47,7 +58,8 @@ async function serve(req, res) {
     }
     if (
       name !== '/node_modules/fflate/esm/browser.js' &&
-      !/^\/(?:|index\.html|style\.css|icon\.svg|src\/[a-zA-Z0-9_/-]+\.js)$/.test(name)
+      !staticFiles.has(name === '/' ? 'index.html' : name.slice(1)) &&
+      !/^\/src\/[a-zA-Z0-9_/-]+\.js$/.test(name)
     )
       throw Error()
     const file = name === '/' ? 'index.html' : name.slice(1)
@@ -64,25 +76,17 @@ async function serve(req, res) {
   }
 }
 
-function newBattle(options, previous) {
-  const map = missions.find((item) => item.id === options.map) || previous?.map || missions[0]
-  return createWorld(map, {
-    heroic: options.heroic ?? previous?.heroic,
-    seed: randomInt(2 ** 32),
-    loot: previous?.loot ?? options.loot,
-  })
-}
-
 const emit = (ws, body) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(body))
 }
 const online = (r) => r.players.filter((p) => p.ws)
 function roster(r) {
   const players = r.players.map((p) => ({ seat: p.seat, online: !!p.ws }))
+  r.rules.roster?.(r.world, players)
   for (const p of online(r)) emit(p.ws, { kind: 'players', players })
 }
 function broadcast(r) {
-  const data = JSON.stringify({ kind: 'state', state: snapshot(r.world) })
+  const data = JSON.stringify({ kind: 'state', state: r.rules.snapshot(r.world) })
   for (const { ws } of online(r)) if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(data)
 }
 
@@ -105,7 +109,8 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
   sockets.on('connection', (ws) => {
     let room,
       player,
-      quota = 30,
+      creating = false,
+      quota = 45,
       last = Date.now()
     const error = (message, fatal = false) => emit(ws, { kind: 'error', message, fatal })
     ws.alive = true
@@ -123,9 +128,9 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       player = null
     }
     ws.on('close', () => detach())
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       const now = Date.now()
-      quota = Math.min(30, quota + (now - last) / 75)
+      quota = Math.min(45, quota + (now - last) / 45)
       last = now
       if (quota < 1) return error('操作太快')
       quota--
@@ -137,17 +142,32 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       }
       if (!msg || typeof msg !== 'object') return
       if (!player) {
+        if (creating) return
+        const game = gameById(msg.game ?? 'frost')
+        if (!game) return error('玩法不存在', true)
         if (msg.kind === 'create') {
+          creating = true
+          let rules
+          try {
+            rules = await import('./modes/' + game.id + '.mjs')
+          } catch {
+            return error('玩法加载失败', true)
+          } finally {
+            creating = false
+          }
+          if (ws.readyState !== 1) return
           if (rooms.size >= 128) return error('房间已满', true)
           let code
           do {
             code = String(randomInt(100000, 1000000))
           } while (rooms.has(code))
-          room = { code, world: newBattle(msg), players: [] }
+          room = { code, game: game.id, rules, world: rules.create(msg), players: [] }
           rooms.set(code, room)
         } else if (msg.kind === 'join' || msg.kind === 'resume') {
           room = rooms.get(msg.code)
           if (!room) return error('房间不存在或已过期', true)
+          if (room.game !== game.id)
+            return error('该房间属于「' + gameById(room.game).title + '」，请从大厅进入对应玩法', true)
         } else return error('请先加入房间', true)
         if (msg.kind === 'resume') {
           player = room.players.find((p) => p.token === msg.token)
@@ -165,6 +185,7 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
           code: room.code,
           seat: player.seat,
           token: player.token,
+          game: room.game,
           map: room.world.map.id,
         })
         roster(room)
@@ -179,10 +200,12 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       }
       if (msg.kind !== 'command') return
       if (msg.cmd?.action === 'restart' && ['won', 'lost'].includes(room.world.phase)) {
-        room.world = newBattle(msg.cmd, room.world)
+        room.world = room.rules.create(msg.cmd, room.world)
+        roster(room)
       } else {
-        const reason = command(room.world, msg.cmd)
+        const reason = room.rules.command(room.world, msg.cmd, player.seat)
         if (reason) return error(reason)
+        if (room.rules.defer?.(room.world, msg.cmd)) return
       }
       broadcast(room)
     })
@@ -200,7 +223,7 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
       }
       if (prev !== r.players.length) roster(r)
       if (!r.players.some((p) => p.ws) || r.world.phase !== 'battle') continue
-      step(r.world)
+      r.rules.step(r.world)
       if (ticks % 2 === 0 || r.world.phase !== 'battle') broadcast(r)
     }
     if (ticks % (HZ * 10) === 0)

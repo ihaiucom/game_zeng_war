@@ -1,3 +1,4 @@
+import { lifetime, lobby } from './platform/lifetime.js'
 import { loadAssets, compact, progress, recovery, chooseRenderer } from './view/3d/loading.js'
 import { missions } from './maps/valley.js'
 import { fieldStatus, windPad } from './core/conditions.js'
@@ -616,6 +617,19 @@ function receive(data) {
 function storeSolo() {
   try {
     localStorage.setItem(soloKey, save(solo))
+    localStorage.setItem(
+      'frostwatch.progress',
+      JSON.stringify({
+        text:
+          solo.map.name +
+          ' · ' +
+          (solo.phase === 'won'
+            ? '已通关'
+            : solo.phase === 'lost'
+              ? '防守失败'
+              : '第 ' + (solo.wave + Number(solo.phase === 'ready')) + ' 波'),
+      }),
+    )
   } catch {
     notify('无法保存到本机')
   }
@@ -972,6 +986,8 @@ function show(which) {
     button('玩法与操作', () => show('rules'))
     if (mode === 'solo') button('重新开始', () => enter(map, state.heroic, true))
   }
+  if (['settings', 'pause', 'result', 'campaign'].includes(which))
+    button('返回游戏大厅', lobby, 'backLobby')
   add('<span class="message" id="message" role="status"></span>')
   if (!$('panel').open) $('panel').showModal()
 }
@@ -1051,7 +1067,6 @@ function profile(clock) {
   report = clock
 }
 function frame(clock) {
-  requestAnimationFrame(frame)
   const dt = Math.min(200, clock - last)
   last = clock
   if (document.hidden || !state) return
@@ -1086,25 +1101,34 @@ function frame(clock) {
 function hide() {
   if (mode === 'solo') storeSolo()
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hide()
-  last = performance.now()
-  lastDraw = -1000
+const session = lifetime({
+  save: hide,
+  resume() {
+    last = performance.now()
+    lastDraw = -1000
+    dirty = true
+  },
+  team,
+  sound,
+  gpu,
 })
-addEventListener('pagehide', hide)
 resize()
 receive(snapshot(solo))
 scene.draw(now, -1, -1, -1)
 progress(100, '战场已就绪', gpu.name)
 requestAnimationFrame(() => $('loading').remove())
-if (!dialog && !team?.ticket && !new URLSearchParams(location.search).has('room')) pickChapter()
-if (team?.ticket) team.connect()
-else if (team) {
-  const room = new URLSearchParams(location.search).get('room')
-  if (/^\d{6}$/.test(room)) {
-    show('team')
-    $('code').value = room
-    history.replaceState(null, '', location.pathname)
-  }
+const options = new URLSearchParams(location.search)
+const invite = options.get('room')
+if (team && /^\d{6}$/.test(invite) && invite !== team.ticket?.code) {
+  team.remember(null)
+  show('team')
+  $('code').value = invite
+} else if (team?.ticket) team.connect()
+else if (team && options.has('resume') && team.recent()) team.recover()
+else if (team && options.has('team')) show('team')
+else if (!dialog) pickChapter()
+if (invite || options.has('resume') || options.has('team')) {
+  for (const k of ['room', 'resume', 'team']) options.delete(k)
+  history.replaceState(null, '', location.pathname + (options.size ? '?' + options : ''))
 }
-requestAnimationFrame(frame)
+session.run(frame)

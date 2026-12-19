@@ -1,29 +1,30 @@
 // Automatic retries belong to this tab. A closed tab can be recovered explicitly
 // on the same device. Neither the invite URL nor the public roster carries a token.
-const key = 'frostwatch.team.v1'
 export class Team {
-  constructor(onEvent) {
+  constructor(onEvent, game = 'frost', key = 'frostwatch') {
+    this.game = game
+    this.key = key + '.team.v1'
     this.onEvent = onEvent
     this.retry = 0
     try {
-      this.ticket = JSON.parse(sessionStorage.getItem(key))
+      this.ticket = JSON.parse(sessionStorage.getItem(this.key))
     } catch {}
     this.players = []
   }
   remember(ticket) {
     try {
-      if (ticket) localStorage.setItem(key, JSON.stringify(ticket))
-      else if (this.recent()?.token === this.ticket?.token) localStorage.removeItem(key)
+      if (ticket) localStorage.setItem(this.key, JSON.stringify(ticket))
+      else if (this.recent()?.token === this.ticket?.token) localStorage.removeItem(this.key)
     } catch {}
     this.ticket = ticket
     try {
-      if (ticket) sessionStorage.setItem(key, JSON.stringify(ticket))
-      else sessionStorage.removeItem(key)
+      if (ticket) sessionStorage.setItem(this.key, JSON.stringify(ticket))
+      else sessionStorage.removeItem(this.key)
     } catch {}
   }
   recent() {
     try {
-      const entry = JSON.parse(localStorage.getItem(key))
+      const entry = JSON.parse(localStorage.getItem(this.key))
       if (entry?.kind === 'resume' && /^\d{6}$/.test(entry.code) && /^[a-f0-9]{48}$/.test(entry.token))
         return entry
     } catch {}
@@ -36,6 +37,7 @@ export class Team {
   }
   connect(hello = this.ticket) {
     if (!hello) return
+    this.pending = hello
     clearTimeout(this.timer)
     const old = this.socket
     const ws = (this.socket = new WebSocket(
@@ -44,12 +46,15 @@ export class Team {
     old?.close()
     this.onEvent({ kind: 'connecting' })
     let watchdog = setTimeout(() => ws.close(), 6000)
-    ws.onopen = () => ws.send(JSON.stringify(hello))
+    ws.onopen = () => {
+      if (this.socket === ws) ws.send(JSON.stringify({ ...hello, game: this.game }))
+    }
     ws.onmessage = (e) => {
       if (this.socket !== ws) return
       const m = JSON.parse(e.data)
       if (m.kind === 'welcome') {
         clearTimeout(watchdog)
+        this.pending = null
         this.retry = 0
         this.remember({ kind: 'resume', code: m.code, token: m.token })
         this.seat = m.seat
@@ -75,11 +80,21 @@ export class Team {
       this.timer = setTimeout(() => this.connect(), Math.min(8000, 500 * 2 ** this.retry++))
     }
   }
+  suspend() {
+    clearTimeout(this.timer)
+    const ws = this.socket
+    this.socket = null
+    ws?.close()
+  }
+  resume() {
+    if (!this.socket) this.connect(this.ticket ?? this.pending)
+  }
   send(cmd) {
     if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ kind: 'command', cmd }))
     else this.onEvent({ kind: 'error', message: '正在重连，请稍候' })
   }
   leave(release = true) {
+    this.pending = null
     clearTimeout(this.timer)
     if (release && this.socket?.readyState === 1) this.socket.send('{"kind":"leave"}')
     this.socket?.close()
