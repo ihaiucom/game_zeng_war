@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
-import { endpoint, norm, resolveTexture, resolveModel } from '../shared/catalog.js'
+import { resolveModel } from '../shared/catalog.js'
+import { viewerResource } from './viewerResource.js'
 import { at, clamp, rampLayer } from '../shared/terrain.js'
 import { worldPos, ground, cellPos } from '../shared/placements.js'
 import { unitSequence } from './production.js'
@@ -8,6 +9,7 @@ import { tickRun } from './mapRuntime.js'
 import { flightPose } from './demo.js'
 import { wellSurface, wellHeight } from './moonwell.js'
 import { fadeRenderer } from './materials.js'
+import { runOverlay } from './runOverlay.js'
 
 export const colors = [
   '#f52524',
@@ -132,20 +134,7 @@ export function objectLayer(w, canvas, shadow, hud) {
     else if (dst === gl.ONE_MINUS_SRC_ALPHA) gl.blendFuncSeparate(src, dst, gl.ONE, dst)
     else gl.blendFuncSeparate(src, dst, gl.ZERO, gl.ONE)
   }
-  function resolve(src, model = '') {
-    if (/\.slk$/i.test(src)) return endpoint('support', norm(src))
-    if (/\.md[lx]$/i.test(src)) {
-      const file = resolveModel(db.modelIndex, src)
-      if (file) return endpoint('model', file.file)
-    }
-    const tex = resolveTexture(db.textureIndex, src, false, model)
-    if (tex)
-      return endpoint(
-        tex.format.startsWith('DX10') || tex.width % 4 || tex.height % 4 ? 'png' : 'raw',
-        tex.file
-      )
-    return new ImageData(1, 1)
-  }
+  const resolve = (src, model = '') => viewerResource(db, src, model)
   viewer.on('error', (e) => {
     if (e.reason) console.warn('地图模型', e.src, e.reason.message)
   })
@@ -163,6 +152,9 @@ export function objectLayer(w, canvas, shadow, hud) {
   const soundState = { volume: 0.38, speed: 1, speech: true, previewVoice: true, playing: true }
   w.speak = (o, action) => {
     if (w.sound && o) soundState.sample = (w.row(o)?.voice || '') + action
+  }
+  w.effectSound = (key) => {
+    if (w.sound) soundState.effectSound = key
   }
   let stopped = false,
     last = 0,
@@ -194,7 +186,7 @@ export function objectLayer(w, canvas, shadow, hud) {
     return loads.get(path)
   }
   function instance(o, row, variant) {
-    const path = o.model || variant?.model || row?.model
+    const path = o.mods?.model || o.model || variant?.model || row?.model
     let entry = instances.get(o.key)
     if (!entry || entry.path !== path || entry.texture !== row?.texture) {
       entry?.obj?.detach()
@@ -207,7 +199,7 @@ export function objectLayer(w, canvas, shadow, hud) {
       const target = entry
       load(path)
         .then(async (model) => {
-          if (!model) {
+          if (typeof model?.addInstance !== 'function') {
             target.failed = true
             return
           }
@@ -216,7 +208,10 @@ export function objectLayer(w, canvas, shadow, hud) {
           const obj = (target.obj = model.addInstance())
           // Keep foliage and other cutout layers opaque for their alpha test.
           // Only fade the preview instance, never the placed model sharing its mesh.
-          if (o.key === 'ghost') fadeRenderer(obj)
+          if (o.key === 'ghost') {
+            fadeRenderer(obj)
+            target.fades = true
+          }
           if (skin)
             model.textures.forEach((tex, i) => {
               if (tex.replaceableId === row.textureId) obj.setTexture(i, skin)
@@ -231,7 +226,20 @@ export function objectLayer(w, canvas, shadow, hud) {
   }
   function position(o, row) {
     if (o.z != null) return o.z
-    return ground(m, o) + (o.alt || 0) + (row?.stats?.moveheight || 0)
+    let h = ground(m, o)
+    if (o.motion?.kind === 'float' || o.motion?.kind === 'amph') {
+      const [x, y] = cellPos(m, o),
+        tile = at(m, Math.round(x), Math.round(y))
+      if (tile.water) h = Math.max(h, 128 * (tile.w + water.height))
+    }
+    let lift = o.mods?.grounded ? 25 : row?.stats?.moveheight || 0
+    if (o.mods?.cyclone) lift += 180
+    const air = o.effects?.find((e) => e.airTime)
+    if (air && w.run) {
+      const r = clamp((w.run.time - air.lift) / air.airTime, 0, 1)
+      lift += 920 * r * (1 - r)
+    }
+    return h + (o.alt || 0) + lift
   }
   function screen(camera, x, y, z) {
     v.set((x - m.center[0]) / 128, (y - m.center[1]) / 128, z / 128).project(camera)
@@ -302,7 +310,7 @@ export function objectLayer(w, canvas, shadow, hud) {
           Math.tan((camera.fov * Math.PI) / 360) *
           v.set((o.x - m.center[0]) / 128, (o.y - m.center[1]) / 128, z / 128).distanceTo(camera.position) *
           128)
-      const scale = row?.scale || 1,
+      const scale = (row?.scale || 1) * (1 + (o.mods?.growth || 0)),
         sz = (o.scale?.[0] || 1) * scale
       const deg = (o.angle * Math.PI) / 180
       let entry
@@ -316,9 +324,15 @@ export function objectLayer(w, canvas, shadow, hud) {
           obj.setScale(o.scale ? o.scale.map((n) => n * scale) : [1, 1, 1])
           if (o.group === 'units') obj.setTeamColor(clamp(o.player, 0, 15))
           let mode = o.mode || (o.group === 'destructibles' && !o.life ? 'death' : 'stand')
+          if (o.mods?.spin) mode = 'spin'
+          if (o.cast?.phase === 'channel') mode = 'channel'
           if (entry.mode !== mode || o.swing !== entry.swing || (o.shore && obj.sequenceEnded)) {
             const seq = obj.model.sequences
             let index = seq.indexOf(unitSequence(obj.model, row, mode))
+            if (mode === 'channel' || mode === 'spin')
+              index = seq.findIndex((s) => s.name.toLowerCase().includes(mode))
+            if (index < 0 && ['spell', 'channel', 'spin'].includes(mode))
+              index = seq.findIndex((s) => /spell|attack/i.test(s.name))
             if (mode === 'death') index = seq.findIndex((s) => /^death/i.test(s.name))
             if (o.shot && mode === 'death' && index < 0) {
               obj.hide()
@@ -327,7 +341,7 @@ export function objectLayer(w, canvas, shadow, hud) {
             if (o.shore && seq.length > 1) index = Math.random() < 0.085 ? 1 : 0
             if (index < 0) index = seq.findIndex((s) => /^stand|^birth/i.test(s.name))
             obj.setSequence(index < 0 && seq.length ? 0 : index)
-            obj.setSequenceLoopMode(mode === 'stand' || mode === 'walk' || o.shore ? 2 : 0)
+            obj.setSequenceLoopMode(['stand', 'walk', 'spin', 'channel'].includes(mode) || o.shore ? 2 : 1)
             if (o.shore && entry.mode == null && seq[index]) {
               const [a, b] = seq[index].interval
               obj.frame = a + Math.random() * (b - a)
@@ -335,14 +349,22 @@ export function objectLayer(w, canvas, shadow, hud) {
             entry.mode = mode
             entry.swing = o.swing
           }
-          const tint = variant?.tint || row?.tint || [255, 255, 255]
+          const tint = o.illusion
+            ? [125, 163, 255]
+            : o.mods?.poison
+              ? [130, 255, 120]
+              : variant?.tint || row?.tint || [255, 255, 255]
+          if ((o.mods?.invisible || o.mods?.ethereal) && !entry.fades) {
+            fadeRenderer(obj)
+            entry.fades = true
+          }
           const hit = o.hit > run?.time,
             light = w.display.night && !o.shore ? 0.65 : 1
           obj.setVertexColor([
             hit ? 1 : (tint[0] / 255) * light,
             hit ? 0.4 : (tint[1] / 255) * light,
             hit ? 0.36 : (tint[2] / 255) * (w.display.night ? 0.88 : 1),
-            ghost ? 0.6 : 1,
+            ghost ? 0.6 : o.mods?.invisible ? 0.3 : o.mods?.ethereal ? 0.55 : 1,
           ])
         }
       }
@@ -400,6 +422,12 @@ export function objectLayer(w, canvas, shadow, hud) {
             len * (run ? o.hp / o.max : o.life < 0 ? 1 : o.life / 100),
             5
           )
+          if (run && o.maximumMana) {
+            ctx.fillStyle = '#132234'
+            ctx.fillRect(x - len / 2, y - lift - 2, len, 3)
+            ctx.fillStyle = '#65a5ff'
+            ctx.fillRect(x - len / 2, y - lift - 2, (len * o.mana) / o.maximumMana, 3)
+          }
         }
       }
     }
@@ -451,6 +479,7 @@ export function objectLayer(w, canvas, shadow, hud) {
           rotation: s.done ? [0, 0, 0, 1] : rotation,
         })
       }
+    if (run) runOverlay(w, ctx, screen.bind(null, camera), position, show)
     w.hits = hits
     if (w.box) {
       const { x, y, dx, dy } = w.box

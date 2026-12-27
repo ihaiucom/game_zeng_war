@@ -8,6 +8,27 @@ import { indexFiles, resolveTexture, armorFactor, statsAt, blizzardPlan } from '
 import { read, normalize, parseModel, decode, root, out } from '../tools/assets.js'
 import { splitLevels } from '../tools/data.js'
 import { demoTarget } from '../web/demo.js'
+import { viewerResource } from '../web/viewerResource.js'
+
+test('SPN death events resolve their model, never a placeholder texture', () => {
+  const moon = 'objects/spawnmodels/nightelf/nightelfblood/nightelfbloodmoonpriestess.mdx'
+  const wyvern = 'objects/spawnmodels/orc/orcblood/ordbloodriderlesswyvernrider.mdx'
+  const db = {
+    modelIndex: indexFiles([moon, wyvern, '_hd.w3mod/' + wyvern].map((file) => ({ file }))),
+    textureIndex: indexFiles([{ file: 'textures/missing.dds', format: 'DXT1', width: 4, height: 4 }]),
+  }
+  const nbmp = 'Objects\\Spawnmodels\\NightElf\\NightElfBlood\\NightElfBloodHeroMoonPriestess.mdl'
+  const obwv = 'Objects\\Spawnmodels\\Orc\\Orcblood\\OrcBloodRiderlessWyvernRider.mdx'
+  assert.equal(viewerResource(db, nbmp), '/model/' + moon)
+  assert.equal(viewerResource(db, obwv), '/model/' + wyvern)
+  assert.equal(viewerResource(db, obwv, '', true), '/model/_hd.w3mod/' + wyvern)
+  assert.equal(viewerResource(db, 'missing.mdx'), undefined)
+  assert.equal(viewerResource(db, 'missing.mdl '), undefined)
+  assert.equal(viewerResource(db, ''), undefined)
+  assert.equal(viewerResource(db, 'INIT'), undefined)
+  assert.equal(viewerResource(db, 'Textures\\Missing.blp'), '/raw/textures/missing.dds')
+  assert.equal(viewerResource(db, 'Splats\\SpawnData.slk'), '/support/splats/spawndata.slk')
+})
 
 test('quoted level text retains commas in rawcode references', () => {
   assert.deepEqual(splitLevels('"伤害<AHtb,DataA1>","伤害<AHtb,DataA2>"'), [

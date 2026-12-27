@@ -28,6 +28,20 @@ import { endpoint, resolveTexture } from '../shared/catalog.js'
 import { clamp } from '../shared/terrain.js'
 import { colors } from './mapScene.js'
 import { halt } from './mapRuntime.js'
+import { setAutomation } from './runAI.js'
+import { formations } from './navigation.js'
+import {
+  armSkill,
+  active,
+  blockedReason,
+  canAuto,
+  castRange,
+  costOf,
+  kindLabel,
+  kindOf,
+  learnSkill,
+  toggles,
+} from './runSkills.js'
 import './mapPanel.css'
 
 const races = {
@@ -129,6 +143,65 @@ export function ToolBar({ w, ready, expand }) {
               </option>
             ))}
           </select>
+          <label>
+            队形
+            <select
+              aria-label="队形"
+              value={run.formation}
+              onChange={(e) => {
+                run.formation = e.target.value
+                e.target.blur()
+                w.update()
+              }}
+            >
+              {Object.entries(formations).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            aria-pressed={run.paths}
+            className={run.paths ? 'te-on' : ''}
+            onClick={() => {
+              run.paths = !run.paths
+              w.update()
+            }}
+          >
+            路线
+          </button>
+          <div className="rt-auto">
+            {[
+              ['autoSkills', '自动施法', '所有阵营按战况使用已学技能，可在技能栏单独关闭'],
+              ['autoLearn', '施法时加点', '开启自动施法后，在运行中为各方英雄分配剩余技能点，不写回地图'],
+              ['autoAttack', '自动索敌', '各方单位自动攻击敌人，关闭后仍可手动攻击'],
+            ].map(([key, label, title]) => (
+              <button
+                key={key}
+                role="switch"
+                aria-checked={run[key]}
+                title={title}
+                onClick={() => setAutomation(w, key, !run[key])}
+              >
+                <i />
+                {label}
+              </button>
+            ))}
+            <select
+              aria-label="索敌范围"
+              title="坚守只攻击射程内目标"
+              disabled={!run.autoAttack}
+              value={run.pursue ? 'map' : 'near'}
+              onChange={(e) => {
+                setAutomation(w, 'pursue', e.target.value === 'map')
+                e.target.blur()
+              }}
+            >
+              <option value="near">附近</option>
+              <option value="map">全图</option>
+            </select>
+          </div>
         </div>
       )}
       <span className="te-spacer" />
@@ -685,6 +758,159 @@ function SceneList({ w }) {
     </>
   )
 }
+function RunSkills({ w, o }) {
+  const sim = w.run
+  const keys = o.skills.filter((s) => s.learn || active(s))
+  const slots = [...keys, ...o.skills.filter((s) => !keys.includes(s) && s.id !== 'AInv')]
+  const chosen = slots.find((s) => s.id === sim.detail) || slots[0]
+  if (!chosen) return null
+  const { level: l, skill: r } = chosen
+  const detail = (s) => {
+    if (sim.detail !== s.id) {
+      sim.detail = s.id
+      w.update()
+    }
+  }
+  function use(s) {
+    detail(s)
+    if (s.learn && !s.rank) learnSkill(w, o, s)
+    else if (active(s)) armSkill(w, o, s)
+    else sim.aim = null
+    w.update()
+  }
+  return (
+    <section className="rt-book">
+      <div className="rt-title">
+        <b>技能</b>
+        {o.row?.type === '英雄' && <span>可用技能点 {o.points}</span>}
+      </div>
+      <div className="rt-spells">
+        {slots.map((s, i) => {
+          const rem = Math.max(0, s.ready - sim.time),
+            next = s.skill.levels[s.rank]
+          const up = s.learn && next && o.points > 0 && o.level >= next.required && !o.dead
+          const isOn =
+            (s.auto && sim.autoSkills && canAuto(s) && s.rank) ||
+            (toggles.has(s.code) && o.effects.some((e) => e.id === s.id))
+          const mode = s.rank
+            ? active(s)
+              ? costOf(o, s) + ' 魔法'
+              : kindLabel[kindOf(s)]
+            : up
+              ? '可学习'
+              : '未学'
+          return (
+            <div
+              key={s.id}
+              className={
+                'rt-cell' + (s === chosen ? ' selected' : '') + (sim.aim?.s === s || isOn ? ' enabled' : '')
+              }
+            >
+              <button
+                className={!s.rank || rem || o.mana < costOf(o, s) ? 'rt-dim' : ''}
+                title={s.skill.name + ' · ' + mode}
+                aria-label={s.skill.name}
+                onClick={() => use(s)}
+                onMouseEnter={() => {
+                  if (!sim.aim) detail(s)
+                }}
+                onFocus={() => detail(s)}
+                onContextMenu={(e) => {
+                  if (canAuto(s)) {
+                    e.preventDefault()
+                    s.auto = !s.auto
+                    w.update()
+                  }
+                }}
+              >
+                <Icon row={s.skill} w={w} />
+                {i < 4 && keys.includes(s) && <kbd>{'QWER'[i]}</kbd>}
+                {rem > 0 && <strong>{rem < 1 ? rem.toFixed(1) : Math.ceil(rem)}</strong>}
+                <span>{s.skill.name}</span>
+                <small>
+                  {s.rank ? 'Lv.' + s.rank + ' · ' : ''}
+                  {mode}
+                </small>
+              </button>
+              {up && (
+                <button
+                  className="rt-plus"
+                  aria-label={'学习' + s.skill.name}
+                  onClick={() => {
+                    detail(s)
+                    learnSkill(w, o, s)
+                  }}
+                >
+                  +
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <article className="rt-detail">
+        <div className="rt-title">
+          <b>
+            {r.name} <small>{chosen.id}</small>
+          </b>
+          <span>{kindLabel[kindOf(chosen)]}</span>
+        </div>
+        <small>
+          魔法 {l.cost}　冷却 {l.cool} 秒　距离 {castRange(chosen)}
+        </small>
+        <p>{l.description || r.description || '没有技能说明'}</p>
+        {!chosen.rank && <small>需要英雄 {l.required || 1} 级和 1 个技能点</small>}
+        {chosen.rank > 0 && active(chosen) && (
+          <div className="mt-tabs">
+            <button
+              className="te-gold"
+              disabled={!!blockedReason(sim, o, chosen)}
+              onClick={() => armSkill(w, o, chosen)}
+            >
+              {blockedReason(sim, o, chosen) || '施放' + r.name}
+            </button>
+            {canAuto(chosen) && sim.autoSkills && (
+              <button
+                className={chosen.auto ? 'te-on' : ''}
+                onClick={() => {
+                  chosen.auto = !chosen.auto
+                  w.update()
+                }}
+              >
+                自动施法{chosen.auto ? '开' : '关'}
+              </button>
+            )}
+          </div>
+        )}
+        {kindOf(chosen) === 'external' && <small>网页可查阅，完整效果请使用客户端测试。</small>}
+        {kindOf(chosen) === 'info' && <small>此条目仅展示资料。</small>}
+      </article>
+    </section>
+  )
+}
+function Squad({ w, o }) {
+  const selection = w.get()
+  if (selection.length <= 1) return null
+  return (
+    <div className="rt-squad">
+      {selection.map((a) => (
+        <button
+          key={a.key}
+          title={a.row?.name}
+          className={a === o ? 'te-on' : ''}
+          onClick={() => {
+            w.run.primary = a.key
+            w.run.detail = null
+            w.command(null)
+          }}
+        >
+          <Icon w={w} row={a.row} />
+          <i style={{ width: (100 * a.hp) / a.max + '%' }} />
+        </button>
+      ))}
+    </div>
+  )
+}
 function RunPanel({ w, o }) {
   const row = o.row
   return (
@@ -693,21 +919,41 @@ function RunPanel({ w, o }) {
         <button title="查看场上对象" onClick={() => w.select(null)}>
           <ChevronLeft size={16} />
         </button>
-        <b>运行预览</b>
+        <b>单位指令</b>
         <small>已选 {w.selected.size}</small>
       </div>
-      <div className="te-scroll mt-props">
+      <div className="te-scroll mt-props rt-props">
+        <Squad w={w} o={o} />
         <div className="mt-heading">
           <Icon w={w} row={row} />
           <span>
-            <b>{row?.name || o.id}</b>
+            <b>
+              {row?.name || o.id}
+              {row?.type === '英雄' ? '　等级 ' + o.level : ''}
+            </b>
             <small>
               {o.group === 'units' ? player(o.player) : categories[o.group]} · {o.id}
             </small>
           </span>
         </div>
         <section>
-          <b>{o.dead ? '已死亡' : { walk: '移动中', attack: '攻击中', stand: '待命' }[o.mode]}</b>
+          <b>
+            {o.dead
+              ? '已死亡'
+              : o.mods.stun
+                ? '无法行动'
+                : o.cast
+                  ? { approach: '接近目标', windup: '施放', channel: '持续施法', recover: '收招' }[
+                      o.cast.phase
+                    ] +
+                    ' · ' +
+                    o.cast.s.skill.name
+                  : o.hold
+                    ? '原地防守'
+                    : o.patrol
+                      ? '巡逻中'
+                      : { spell: '施法中', walk: '移动中', attack: '攻击中', stand: '待命' }[o.mode]}
+          </b>
           <div className="mt-meter">
             <i style={{ width: (100 * o.hp) / o.max + '%' }} />
             <span>
@@ -718,7 +964,7 @@ function RunPanel({ w, o }) {
             <div className="mt-meter mana">
               <i style={{ width: Math.min(100, (100 * o.mana) / o.maximumMana) + '%' }} />
               <span>
-                {o.mana} / {o.maximumMana}
+                {Math.floor(o.mana)} / {o.maximumMana}
               </span>
             </div>
           )}
@@ -726,9 +972,33 @@ function RunPanel({ w, o }) {
             坐标 {Math.round(o.x)}, {Math.round(o.y)}
           </small>
           {o.group === 'units' && (
-            <div className="mt-tabs">
+            <div className="rt-orders">
+              {Object.entries({ move: '移动 M', attack: '攻击 A', patrol: '巡逻 P' }).map(([k, v]) => (
+                <button
+                  key={k}
+                  className={w.run.aim?.command === k ? 'te-on' : ''}
+                  onClick={() => w.command(k)}
+                >
+                  {v}
+                </button>
+              ))}
               <button onClick={() => halt(w)}>停止 S</button>
+              <button className={o.hold ? 'te-on' : ''} onClick={() => halt(w, true)}>
+                坚守 H
+              </button>
               <button onClick={() => w.view.center(...cellPos(w.doc.terrain, o))}>定位</button>
+            </div>
+          )}
+          {!!o.effects.length && (
+            <div className="rt-status">
+              {o.effects.map((e) => (
+                <span key={e.id}>
+                  {e.name}
+                  {!e.aura && Number.isFinite(e.until)
+                    ? ' ' + Math.max(0, Math.ceil(e.until - w.run.time)) + 's'
+                    : ''}
+                </span>
+              ))}
             </div>
           )}
           {o.inventory.map((it) => (
@@ -738,9 +1008,16 @@ function RunPanel({ w, o }) {
             </div>
           ))}
         </section>
+        {o.group === 'units' && <RunSkills w={w} o={o} />}
         <section>
           <b>操作</b>
-          <p>左键选择，Shift 多选。右键地面移动，右键敌人攻击，右键物品拾取。空格暂停。</p>
+          <p>
+            框选或 Shift 多选，Ctrl + 数字编组，数字选组，F1 选中英雄。右键下令，空格暂停。点击技能或按 Q W E
+            R 施放，右键取消。
+          </p>
+          <small>
+            自动施法与索敌对各方单位生效。开启自动施法后，可右键技能图标单独开关。施法时加点只使用运行中的剩余技能点。
+          </small>
           <small>
             F6
             返回编辑，未改动对象下次继续原有进度。重新运行会从编辑布局开始。完整技能和游戏规则可用客户端测试。

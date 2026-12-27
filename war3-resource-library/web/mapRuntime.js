@@ -1,119 +1,72 @@
-import { statsAt } from '../shared/catalog.js'
-import { clamp } from '../shared/terrain.js'
 import { flightSpeed } from './weapons.js'
+import {
+  distance,
+  route,
+  landing,
+  mobile,
+  canStand,
+  formUp,
+  rebuildObstacles,
+  advance,
+  regroup,
+} from './navigation.js'
+import { spawn, stop, combatant, hurt, heal, kill, refresh, status } from './runUnits.js'
+import { castStep } from './runSkills.js'
+import { autoCast } from './runAI.js'
+export { findRoute } from './navigation.js'
 
-const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y)
-const combatant = (o) => o.group === 'units' && o.id !== 'sloc'
-const step = 32
-// A* on the map's native pathing samples. Keep diagonal moves out of blocked corners.
-export function findRoute(m, start, end, mask, blocked = new Set(), reach = 0) {
-  const w = m.width * 4,
-    h = m.height * 4
-  const toGrid = (p, i) => clamp(Math.floor((p - m.center[i]) / step), 0, (i ? h : w) - 1)
-  const sx = toGrid(start.x, 0),
-    sy = toGrid(start.y, 1),
-    ex = toGrid(end.x, 0),
-    ey = toGrid(end.y, 1)
-  const root = sy * w + sx,
-    goal = ey * w + ex
-  const pass = (x, y) =>
-    x >= 0 && x < w && y >= 0 && y < h && !(m.pathing[y * w + x] & mask) && !blocked.has(y * w + x)
-  const cost = (x, y) => Math.hypot(x - ex, y - ey)
-  const q = [{ i: root, x: sx, y: sy, g: 0, f: cost(sx, sy) }],
-    dist = new Map([[root, 0]]),
-    prev = new Map()
-  let nearest = q[0],
-    best = nearest.f
-  for (let count = 0; q.length && count < 9500; count++) {
-    let j = 0
-    for (let k = 1; k < q.length; k++) if (q[k].f < q[j].f) j = k
-    const cur = q[j],
-      last = q.pop()
-    if (j < q.length) q[j] = last
-    if (cur.g > dist.get(cur.i)) continue
-    const remaining = cost(cur.x, cur.y)
-    if (remaining < best) {
-      nearest = cur
-      best = remaining
-    }
-    if (remaining <= reach / step) break
-    for (let a = -1; a <= 1; a++)
-      for (let b = -1; b <= 1; b++) {
-        const x = cur.x + a,
-          y = cur.y + b,
-          i = y * w + x
-        if (!pass(x, y) || (a && b && (!pass(x, cur.y) || !pass(cur.x, y)))) continue
-        const g = cur.g + (a && b ? 1.414 : 1)
-        if (g >= (dist.get(i) ?? Infinity)) continue
-        dist.set(i, g)
-        prev.set(i, cur.i)
-        q.push({ x, y, i, g, f: g + cost(x, y) * 1.08 })
-      }
-  }
-  const path = []
-  for (let i = nearest.i; i !== root; i = prev.get(i)) {
-    path.push({ x: m.center[0] + ((i % w) + 0.5) * step, y: m.center[1] + (Math.floor(i / w) + 0.5) * step })
-  }
-  if (nearest.i === goal && pass(ex, ey)) path[0] = { x: end.x, y: end.y }
-  return path.reverse()
-}
-function spawn(o, w) {
-  const row = w.row(o)
-  const stats = row?.stats ? statsAt(row, Math.max(o.level, 1), w.db.mechanics) : {}
-  const max = Math.max(1, Math.round(stats.hp || row?.hp || 100)),
-    hp = Math.round(max * (o.life < 0 || o.life === 255 ? 1 : o.life / 100))
-  const mana = Math.round(stats.manan || 0)
-  return {
-    ...o,
-    inventory: structuredClone(o.inventory),
-    source: o,
-    row,
-    stats,
-    max,
-    hp,
-    mana: o.mana < 0 ? mana : o.mana,
-    maximumMana: mana,
-    mode: hp ? 'stand' : 'death',
-    speed: row?.building ? 0 : stats.spd || 0,
-    flying: stats.moveheight > 30,
-    target: null,
-    path: [],
-    cooldown: 0,
-    check: 0,
-    fire: null,
-    swing: 0,
-    dead: !hp,
-  }
-}
-function stop(a) {
-  a.path = []
-  a.target = null
-  a.fire = null
-  a.walkTo = null
-  a.mode = a.dead ? 'death' : 'stand'
-}
 function weapon(a, b) {
+  const air = b.flying && !b.mods.grounded
   return a.row?.attacks?.find(
     (v) =>
       v.enabled !== false &&
-      (!v.targets || v.targets.includes(b.flying ? 'air' : b.row?.building ? 'structure' : 'ground'))
+      (!v.targets || v.targets.split(',').includes(air ? 'air' : b.row?.building ? 'structure' : 'ground'))
   )
 }
 function actionRange(a, b) {
-  return b.group === 'items' ? 96 : Math.max(82, weapon(a, b)?.range || 80) + (b.row?.building ? 110 : 0)
+  if (b.group === 'items') return 96
+  return (
+    Math.max(82, weapon(a, b)?.range || 80) +
+    (b.row?.building ? b.radius : b.group === 'destructibles' ? 64 : 0)
+  )
 }
-function route(sim, a, b, reach = 0) {
-  if (!a.speed) return
-  const mask = a.flying ? 4 : 2
-  a.path = findRoute(sim.m, a, b, mask, a.flying ? undefined : sim.blocked, reach)
-  a.walkTo = { x: b.x, y: b.y }
-  a.repath = sim.time + 0.45
+function remesh(sim) {
+  sim.rebuild = false
+  rebuildObstacles(sim)
+  sim.movers = sim.actors.filter(mobile)
+  sim.units = sim.actors.filter(combatant)
+  for (const a of sim.movers) {
+    if (!canStand(sim, a, a)) {
+      const dest = landing(sim, a, a, [], 16)
+      if (dest) Object.assign(a, dest)
+    }
+    if (a.target) route(sim, a, a.target, actionRange(a, a.target) * 0.8)
+    else if (a.walkTo) route(sim, a, a.walkTo)
+  }
 }
 export function prepareRun(w, previous) {
-  const sim = previous || { time: 0, actors: [], shots: [], speed: 1 }
+  const sim = previous || {
+    time: 0,
+    actors: [],
+    shots: [],
+    speed: w.run?.speed ?? 1,
+    serial: 0,
+    effects: [],
+    tasks: [],
+    formation: w.run?.formation || 'block',
+    paths: w.run?.paths ?? true,
+    nextAura: 0,
+    autoSkills: w.run?.autoSkills ?? false,
+    autoAttack: w.run?.autoAttack ?? true,
+    autoLearn: w.run?.autoLearn ?? true,
+    pursue: w.run?.pursue ?? false,
+  }
   const old = new Map(sim.actors.map((o) => [o.key, o]))
   sim.m = w.doc.terrain
+  sim.movement = w.movement
+  sim.mechanics = w.db.mechanics
   sim.paused = false
+  sim.aim = null
   sim.actors = w.doc.objects
     .filter((o) => o.id !== 'sloc')
     .map((o) => {
@@ -121,71 +74,75 @@ export function prepareRun(w, previous) {
       return actor?.source === o ? actor : spawn(o, w)
     })
   const alive = new Set(sim.actors)
+  for (const a of old.values())
+    if (a.temporary && alive.has(a.parent) && !a.dead) {
+      sim.actors.push(a)
+      alive.add(a)
+    }
   sim.shots = sim.shots.filter((s) => alive.has(s.target) && alive.has(s.from))
-  sim.blocked = new Set()
-  for (const a of sim.actors) {
-    if (
-      a.dead ||
-      (!a.row?.building &&
-        !(a.group === 'destructibles' && a.row?.pathing !== 'none') &&
-        !(a.group === 'doodads' && a.row?.pathing && a.row.pathing !== 'none'))
-    )
-      continue
-    const [cx, cy] = sim.m.center,
-      r = a.row?.building ? 100 : 44
-    for (let j = Math.floor((a.y - cy - r) / step); j < Math.ceil((a.y - cy + r) / step); j++)
-      for (let i = Math.floor((a.x - cx - r) / step); i < Math.ceil((a.x - cx + r) / step); i++)
-        sim.blocked.add(j * sim.m.width * 4 + i)
-  }
-  for (const a of sim.actors) {
-    if (a.target && !alive.has(a.target)) stop(a)
-    if (a.target) route(sim, a, a.target, actionRange(a, a.target) * 0.8)
-    else if (a.walkTo) route(sim, a, a.walkTo)
-  }
+  sim.tasks = sim.tasks.filter((s) => alive.has(s.a) && (!s.b || alive.has(s.b)))
+  sim.effects = sim.effects.filter((s) => [s.anchor, s.from, s.to].every((o) => !o?.key || alive.has(o)))
+  for (const a of sim.actors)
+    if ((a.target && !alive.has(a.target)) || (a.cast?.b && !alive.has(a.cast.b))) stop(a)
+  remesh(sim)
   return sim
 }
-export function order(w, point, target) {
+export function order(w, point, target, command = 'smart') {
   const sim = w.run
   const units = sim.actors.filter((a) => w.selected.has(a.key) && combatant(a) && !a.dead)
   if (!units.length) return w.notify('先选择要下达指令的单位')
+  const walkers = []
   let moved = false
-  units.forEach((a, i) => {
+  for (const a of units) {
+    if (a.mods.stun || a.mods.hex) continue
     stop(a)
+    a.manualUntil = sim.time + 0.6
     if (
+      command !== 'move' &&
       target &&
       target !== a &&
+      !target.dead &&
       (target.group === 'items' ||
         target.group === 'destructibles' ||
-        (target.player !== a.player && combatant(target))) &&
-      !target.dead
+        (target.player !== a.player && combatant(target)))
     ) {
-      if (target.group !== 'items' && !weapon(a, target)) return
+      if (target.group !== 'items' && !weapon(a, target)) continue
       a.target = target
-      route(sim, a, target, actionRange(a, target) * 0.78)
+      if (distance(a, target) > actionRange(a, target)) route(sim, a, target, actionRange(a, target) * 0.8)
       moved = true
-    } else if (point && a.speed) {
-      const cols = Math.ceil(Math.sqrt(units.length)),
-        rows = Math.ceil(units.length / cols)
-      route(sim, a, {
-        x: point.x + 72 * ((i % cols) - (cols - 1) / 2),
-        y: point.y + 72 * (Math.floor(i / cols) - (rows - 1) / 2),
-      })
+    } else if (point && a.speed) walkers.push(a)
+    a.check = sim.time + 0.35
+  }
+  if (walkers.length) {
+    const slots = formUp(sim, walkers, point)
+    const pace = Math.min(...walkers.map((a) => a.speed))
+    const squad = ++sim.serial
+    for (const { a, dest, lane, angle } of slots) {
+      route(sim, a, dest)
+      a.facing = angle
+      a.pace = pace
+      if (walkers.length > 1) a.squad = squad
+      if (lane) a.path.unshift(lane)
+      if (command === 'attack') a.march = dest
+      if (command === 'patrol') a.patrol = [{ x: a.x, y: a.y }, dest]
       if (a.path.length) moved = true
     }
-    a.check = sim.time + 1
-  })
+  }
   if (!moved) w.notify('目标不可达，或单位无法执行该指令')
   else {
     w.marker = { ...point, t: performance.now() }
     w.speak(units[0], target ? 'yesattack' : 'yes')
   }
 }
-export function halt(w) {
+export function halt(w, hold = false) {
+  w.run.aim = null
   for (const a of w.run.actors)
     if (w.selected.has(a.key)) {
       stop(a)
-      a.check = w.run.time + 2
+      a.hold = hold
+      a.check = a.manualUntil = w.run.time + (hold ? 0 : 2)
     }
+  w.update?.()
 }
 function pickup(a, b, w) {
   const slot = [0, 1, 2, 3, 4, 5].find((s) => !a.inventory.some((v) => v.slot === s))
@@ -198,50 +155,158 @@ function pickup(a, b, w) {
   }
   stop(a)
 }
+
 function damage(sim, a, b) {
   if (b.dead) return
   const atk = weapon(a, b)
   if (!atk) return
-  const power = (atk.min + atk.max) / 2 + (a.stats.bonus || 0),
-    def = Math.max(0, b.stats.def || 0)
-  b.hp = Math.max(0, b.hp - Math.max(1, Math.round(power / (1 + 0.06 * def))))
-  b.hit = sim.time + 0.16
-  if (!b.hp) {
-    b.dead = true
-    stop(b)
-    b.fell = sim.time
-    if (b.group === 'destructibles' || b.row?.building) sim.rebuild = true
+  let power =
+    ((atk.min + atk.max) / 2 + (a.stats.bonus || 0) + (a.mods.bonus || 0)) *
+    (1 + (a.mods.power || 0)) *
+    (a.power ?? 1)
+  if (a.mods.miss && Math.random() < a.mods.miss) return
+  for (const s of b.skills)
+    if (
+      s.rank &&
+      (s.code === 'AEev' || s.code === 'ANdb') &&
+      Math.random() < (s.code === 'AEev' ? s.level.data.dataa : s.level.data.datad)
+    )
+      return
+  for (const s of a.skills) {
+    if (!s.rank) continue
+    const d = s.level.data
+    if ((s.code === 'AOcr' || s.code === 'ANdb') && Math.random() * 100 < d.dataa) power *= d.datab
+    if (s.code === 'Afbk') {
+      const n = Math.min(b.mana, b.row?.type === '英雄' ? d.datac : d.dataa)
+      b.mana -= n
+      power += n
+    }
+    if (s.code === 'ANca' || (s.code === 'Awar' && Math.random() * 100 < d.dataa)) {
+      const cleave = s.code === 'ANca'
+      for (const o of sim.units)
+        if (
+          !o.dead &&
+          o !== b &&
+          o.player !== a.player &&
+          o.player !== 15 &&
+          distance(o, b) <= (cleave ? s.level.area : d.datac)
+        )
+          hurt(sim, o, cleave ? d.dataa * power : d.datab, atk.type)
+    }
+    if (s.code === 'AHbh' && Math.random() * 100 < d.dataa) {
+      status(sim, b, s, s.level.dur, { stun: true })
+      power += d.datac
+    }
+    if (['Aspo', 'Apoi', 'Aven'].includes(s.code) && !b.row?.building && combatant(b))
+      status(
+        sim,
+        b,
+        s,
+        s.level.dur,
+        { slow: s.code === 'Aspo' ? d.datab : d.datac, poison: true },
+        { tick: d.dataa }
+      )
+  }
+  if (b.mods.sleep) {
+    b.effects = b.effects.filter((e) => !e.mods.sleep)
+    refresh(b)
+  }
+  const dealt = hurt(sim, b, power, atk.type || 'normal')
+  if (!dealt) return
+  if (a.leech && a.parent) heal(sim, a.parent, a.leech * dealt)
+  if (atk.kind === 'normal') {
+    if (a.mods.leech) heal(sim, a, a.mods.leech * dealt)
+    if (b.mods.thorns) hurt(sim, a, b.mods.thorns * dealt)
+    const frost = b.effects.find((e) => e.mods.frost)
+    if (frost)
+      status(sim, a, { id: 'chill', skill: { name: frost.name } }, frost.mods.frost, {
+        slow: 0.25,
+        attackSlow: 0.25,
+      })
   }
 }
-function advance(a, dt) {
-  let length = dt * a.speed
-  while (length > 0 && a.path.length) {
-    const p = a.path[0],
-      dist = distance(a, p)
-    a.angle = (Math.atan2(p.y - a.y, p.x - a.x) * 180) / Math.PI
-    if (dist <= length) {
-      a.x = p.x
-      a.y = p.y
-      a.path.shift()
-      length -= dist
-    } else {
-      a.x += ((p.x - a.x) * length) / dist
-      a.y += ((p.y - a.y) * length) / dist
-      length = 0
+function upkeep(sim, a, dt) {
+  if (a.expires <= sim.time) {
+    kill(sim, a)
+    return
+  }
+  for (const e of a.effects) {
+    if (e.owner && e.owner.task !== e.task) e.until = 0
+    if (sim.time + 1e-6 >= e.next && e.next <= e.until + 0.0001) {
+      e.next += e.period || 1
+      if (e.tick) hurt(sim, a, e.tick)
+      if (e.tickArea) {
+        if (a.mana < e.drain) {
+          e.until = 0
+          continue
+        }
+        a.mana -= e.drain
+        for (const b of sim.units)
+          if (b.player !== a.player && b.player !== 15 && distance(a, b) <= e.radius) hurt(sim, b, e.tickArea)
+      }
     }
   }
-  if (!a.path.length) a.walkTo = null
-  a.mode = a.path.length ? 'walk' : 'stand'
-}
-export function tickRun(w, dt) {
-  const sim = w.run
-  if (!sim || sim.paused) return
-  if (sim.rebuild) {
-    sim.rebuild = false
-    prepareRun(w, sim)
+  if (a.effects.some((e) => e.until <= sim.time)) {
+    a.effects = a.effects.filter((e) => e.until > sim.time)
+    refresh(a)
   }
+  if (a.dead) return
+  a.hp = Math.min(a.max, a.hp + dt * ((a.stats.regenhp || 0) + (a.mods.regen || 0)))
+  a.mana = Math.min(a.maximumMana, a.mana + dt * ((a.stats.regenmana || 0) + (a.mods.mana || 0)))
+}
+function auras(sim) {
+  for (const a of sim.units) {
+    if (a.dead) continue
+    for (const s of a.skills) {
+      if (!s.rank || !['AHab', 'AHad', 'AOae', 'AUau', 'AEar', 'AUav', 'AEah'].includes(s.code)) continue
+      const { dataa, datab } = s.level.data
+      const mods = {
+        AHab: { mana: dataa },
+        AHad: { armor: dataa },
+        AOae: { move: dataa, haste: datab },
+        AUau: { move: dataa, regen: datab },
+        AEar: { power: dataa },
+        AUav: { leech: dataa },
+        AEah: { thorns: dataa },
+      }[s.code]
+      for (const b of sim.units)
+        if (!b.dead && b.player === a.player && distance(a, b) <= s.level.area)
+          status(sim, b, s, 0.7, mods, { aura: true })
+    }
+  }
+}
+function frame(w, dt) {
+  const sim = w.run
+  if (sim.rebuild) remesh(sim)
   sim.time += dt
   const t = sim.time
+  if (!(sim.nextGroup > t)) {
+    sim.nextGroup = t + 0.2
+    regroup(sim)
+  }
+  if (!(sim.nextCleanup > t)) {
+    sim.nextCleanup = t + 2
+    const expired = new Set(sim.units.filter((a) => a.temporary && a.dead && a.fell + 4 < t))
+    if (expired.size) {
+      sim.actors = sim.actors.filter((a) => !expired.has(a))
+      sim.units = sim.units.filter((a) => !expired.has(a))
+      sim.movers = sim.movers.filter((a) => !expired.has(a))
+      for (const a of expired) w.selected.delete(a.key)
+    }
+  }
+  if (t >= sim.nextAura) {
+    sim.nextAura = t + 0.45
+    auras(sim)
+  }
+  const tasks = sim.tasks
+  sim.tasks = []
+  for (const task of tasks) {
+    if (task.b?.dead || (task.task !== null && (task.a.dead || task.a.task !== task.task))) continue
+    if (task.time <= t) task.perform()
+    else sim.tasks.push(task)
+  }
+  sim.effects = sim.effects.filter((e) => t < e.start + e.duration)
+  if (sim.aim?.a?.dead) sim.aim = null
   for (const shot of sim.shots)
     if (!shot.done && t >= shot.end) {
       shot.done = true
@@ -249,21 +314,79 @@ export function tickRun(w, dt) {
       damage(sim, shot.from, shot.target)
     }
   sim.shots = sim.shots.filter((s) => t < s.end + (s.instant ? 1.6 : 0.65))
-  for (const a of sim.actors) {
-    if (a.dead || !combatant(a)) continue
-    if (a.target?.dead) stop(a)
-    if (!a.target && !a.path.length && t > a.check && a.row?.attacks?.length && a.player !== 15) {
-      a.check = t + 0.55
-      let nearest = a.acquire === -2 ? 200 : a.acquire > 0 ? a.acquire : Math.max(500, a.row.attacks[0].range)
-      for (const b of sim.actors) {
-        if (b.dead || !combatant(b) || a.player === b.player || b.player === 15 || !weapon(a, b)) continue
+  for (const a of sim.units) {
+    if (a.dead) continue
+    upkeep(sim, a, dt)
+    if (a.dead || a.mods.stun || a.mods.hex) continue
+    const speed =
+      Math.min(a.speed, a.pace ?? Infinity) * Math.max(0.1, 1 + (a.mods.move || 0) - (a.mods.slow || 0))
+    if (!a.cast) autoCast(w, a)
+    if (a.cast) {
+      if (!castStep(w, a) && !a.mods.root) advance(sim, a, dt, speed)
+      continue
+    }
+    if (a.target?.dead || a.target?.mods.invisible || a.target?.mods.immune) {
+      a.target = null
+      a.autoTarget = false
+      a.fire = null
+      a.path = []
+      a.walkTo = null
+      if (a.march) route(sim, a, a.march)
+    }
+    if (a.mods.spin) {
+      if (a.path.length) advance(sim, a, dt, speed)
+      a.mode = 'spell'
+      continue
+    }
+    if (
+      (sim.autoAttack || a.march || a.patrol) &&
+      !a.target &&
+      (!a.path.length || a.march || a.patrol) &&
+      t > a.check &&
+      a.row?.attacks?.length &&
+      a.player !== 15 &&
+      !a.mods.ethereal
+    ) {
+      a.check = t + 0.45
+      let nearest =
+        sim.pursue && !a.hold && !a.march && !a.patrol
+          ? Infinity
+          : a.acquire === -2
+            ? 200
+            : a.acquire > 0
+              ? a.acquire
+              : Math.max(500, a.row.attacks[0].range)
+      for (const b of sim.units) {
+        if (
+          b.dead ||
+          (a.blockedEnemy === b && t < a.tryAgain) ||
+          a.player === b.player ||
+          b.player === 15 ||
+          b.mods.invisible ||
+          b.mods.immune ||
+          !weapon(a, b)
+        )
+          continue
         const d = distance(a, b)
-        if (d < nearest && (a.speed || d <= actionRange(a, b))) {
+        if (d < nearest && ((a.speed && !a.hold && !a.mods.root) || d <= actionRange(a, b))) {
           nearest = d
           a.target = b
         }
       }
+      if (a.target) {
+        a.autoTarget = true
+        a.path = []
+        a.walkTo = null
+        a.repath = 0
+        a.squad = null
+      }
     }
+    if (a.mods.ethereal) {
+      a.target = null
+      a.autoTarget = false
+    }
+    if (a.target && (a.hold || a.mods.root) && distance(a, a.target) > actionRange(a, a.target))
+      a.target = null
     const b = a.target
     if (b) {
       const reach = actionRange(a, b)
@@ -281,7 +404,16 @@ export function tickRun(w, dt) {
           continue
         }
         if (a.cooldown <= t && !a.fire) {
-          a.cooldown = t + Math.max(0.2, atk.cooldown || 1.5)
+          if (a.mods.invisible) {
+            a.effects = a.effects.filter((e) => !e.mods.invisible)
+            refresh(a)
+          }
+          a.cooldown =
+            t +
+            Math.max(
+              0.2,
+              (atk.cooldown || 1.5) / Math.max(0.25, 1 + (a.mods.haste || 0) - (a.mods.attackSlow || 0))
+            )
           a.fire = t + Math.min(atk.point || 0.25, atk.cooldown || 1)
           a.swing++
         }
@@ -326,14 +458,32 @@ export function tickRun(w, dt) {
         continue
       }
       a.fire = null
-      if (a.speed && (!a.repath || a.repath < t) && (!a.path.length || distance(a.walkTo, b) > 64))
+      if (a.speed && (!a.path.length || (a.repath < t && distance(a.walkTo || a, b) > 64)))
         route(sim, a, b, reach * 0.78)
       if (!a.path.length) {
+        if (a.autoTarget) {
+          a.blockedEnemy = b
+          a.tryAgain = t + 4
+        }
         stop(a)
         a.check = t + 0.8
       }
     }
-    if (a.path.length) advance(a, dt)
-    else a.mode = 'stand'
+
+    if (!a.path.length && a.patrol) {
+      a.patrol.reverse()
+      route(sim, a, a.patrol[0])
+      if (!a.path.length) a.patrol = null
+    }
+    if (a.path.length && !a.mods.root) advance(sim, a, dt, speed)
+    else {
+      a.mode = 'stand'
+      if (!a.path.length) a.march = null
+    }
   }
+}
+export function tickRun(w, dt) {
+  if (!w.run || w.run.paused || !(dt > 0)) return
+  const count = Math.ceil(dt * 30)
+  for (let i = 0; i < count; i++) frame(w, dt / count)
 }

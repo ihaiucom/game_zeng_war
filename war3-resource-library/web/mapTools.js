@@ -1,6 +1,8 @@
 import { categories, placement, worldPos, cellPos, readObjects } from '../shared/placements.js'
 import { clamp, writeTerrain } from '../shared/terrain.js'
 import { prepareRun, order, halt } from './mapRuntime.js'
+import { armSkill, requestCast, active } from './runSkills.js'
+import { combatant } from './runUnits.js'
 import { unlockSound } from './sound.js'
 
 const snap = (n, size) => Math.round(n / size) * size
@@ -22,6 +24,7 @@ export function mapTools(doc, db, cat, p) {
   const w = {
     db,
     doc,
+    movement: cat.movement,
     water: cat.sets[m.tileset].water,
     selected: new Set(),
     hits: [],
@@ -36,7 +39,15 @@ export function mapTools(doc, db, cat, p) {
     current: () => w.run?.actors || doc.objects,
     row: (o) => tables[o?.group]?.get(o?.id) || lookup[o?.id],
     get: () => w.current().filter((o) => w.selected.has(o.key)),
-    main: () => w.get().at(-1),
+    main: () => {
+      const group = w.get()
+      return group.find((a) => w.run && a.key === w.run.primary) || group.at(-1)
+    },
+    command(command) {
+      if (!w.run) return
+      w.run.aim = command ? { command, a: w.main() } : null
+      w.update()
+    },
     speak() {},
     setTab(tab) {
       if (w.run) return
@@ -57,6 +68,11 @@ export function mapTools(doc, db, cat, p) {
       w.update()
     },
     select(o, extend = false) {
+      if (w.run) {
+        w.run.primary = o?.key
+        w.run.detail = null
+        w.run.aim = null
+      }
       if (!extend) w.selected.clear()
       if (o) {
         if (extend && w.selected.has(o.key)) w.selected.delete(o.key)
@@ -81,12 +97,13 @@ export function mapTools(doc, db, cat, p) {
       w.rotation = false
       w.view.cursor(null, {})
       if (w.run) {
+        w.run.aim = null
         w.last = w.run
         w.run = null
         w.tab = 'select'
       } else {
         w.run = prepareRun(w, w.last)
-        if (!w.get().length) {
+        if (!w.get().some((o) => !o.dead)) {
           const first = w.run.actors.find((o) => o.group === 'units' && !o.dead && o.player === 0)
           if (first) w.focus(first)
         }
@@ -101,6 +118,7 @@ export function mapTools(doc, db, cat, p) {
     },
     restart() {
       w.run = prepareRun(w, null)
+      w.selected = new Set(w.get().map((o) => o.key))
       w.last = null
       w.marker = null
       w.update()
@@ -228,6 +246,17 @@ export function mapTools(doc, db, cat, p) {
         py = e.clientY - box.top
       const hit = w.hit(e),
         item = hit && w.current().find((o) => o.key === hit.key)
+      if (w.run?.aim) {
+        const { a, s, command } = w.run.aim
+        if (e.button === 2) w.run.aim = null
+        else if (s) requestCast(w, a, s, w.pos, item)
+        else if (w.pos || item) {
+          order(w, w.pos || item, command === 'attack' ? item : null, command)
+          w.run.aim = null
+        }
+        w.update()
+        return
+      }
       if (w.run && e.button === 2) {
         if (w.pos || item) order(w, w.pos || item, item)
         return
@@ -242,7 +271,8 @@ export function mapTools(doc, db, cat, p) {
         return d
       }
       if (item) {
-        if (!w.selected.has(item.key) || e.shiftKey || e.ctrlKey) w.select(item, e.shiftKey)
+        if (!w.selected.has(item.key) || e.shiftKey || e.ctrlKey || (w.run && w.selected.size > 1))
+          w.select(item, e.shiftKey)
         else if (w.run) w.speak(item, 'what')
         if (!w.run && w.pos && w.selected.has(item.key))
           return {
@@ -260,6 +290,10 @@ export function mapTools(doc, db, cat, p) {
     },
     move(d, e, pos) {
       w.cursor(pos)
+      if (w.run?.aim) {
+        const hit = w.hit(e)
+        w.run.hover = hit ? w.current().find((o) => o.key === hit.key) : null
+      }
       if (!d) return
       if (d.mode === 'place') w.stamp(d)
       else if (d.mode === 'box') {
@@ -290,6 +324,13 @@ export function mapTools(doc, db, cat, p) {
         const { x, y, dx, dy } = w.box
         for (const h of w.hits)
           if ((h.x - x) * (h.x - x - dx) <= 0 && (h.y - y) * (h.y - y - dy) <= 0) w.selected.add(h.key)
+        if (w.run) {
+          const group = w.get().filter((a) => combatant(a) && !a.dead)
+          const selected = group.some((a) => a.player === 0) ? group.filter((a) => a.player === 0) : group
+          const units = selected.filter((a) => a.speed)
+          if (selected.length) w.selected = new Set((units.length ? units : selected).map((a) => a.key))
+          w.run.primary = w.get().find((a) => a.row?.type === '英雄')?.key
+        }
         w.box = null
         w.update()
       }
@@ -301,11 +342,34 @@ export function mapTools(doc, db, cat, p) {
         return true
       }
       if (w.run) {
-        if (key === ' ') {
+        const sim = w.run,
+          actor = w.main()
+        if (/^[0-9]$/.test(key)) {
+          sim.groups ??= {}
+          if (ctrl) sim.groups[key] = [...w.selected]
+          else if (sim.groups[key]) {
+            w.selected = new Set(
+              sim.actors.filter((a) => !a.dead && sim.groups[key].includes(a.key)).map((a) => a.key)
+            )
+            sim.primary = null
+            sim.aim = null
+            sim.detail = null
+          }
+          w.update()
+        } else if (ctrl) return false
+        else if (key === 'f1') {
+          const hero = sim.actors.find((a) => !a.dead && a.player === 0 && a.row?.type === '英雄')
+          if (hero) w.focus(hero)
+        } else if (key === ' ') {
           w.run.paused = !w.run.paused
           w.update()
-        } else if (key === 's' && !ctrl) halt(w)
-        else return false
+        } else if (key === 's' || key === 'h') halt(w, key === 'h')
+        else if (actor && ['a', 'm', 'p'].includes(key))
+          w.command({ a: 'attack', m: 'move', p: 'patrol' }[key])
+        else if (actor && 'qwer'.includes(key)) {
+          const slot = actor.skills.filter((s) => s.learn || active(s))['qwer'.indexOf(key)]
+          if (slot) armSkill(w, actor, slot)
+        } else return false
       } else if (key === 'escape' || (key === 'v' && !ctrl)) w.setTab('select')
       else if (!ctrl && ['t', 'u', 'i', 'd', 'o'].includes(key))
         w.setTab({ t: 'terrain', u: 'units', i: 'items', d: 'destructibles', o: 'doodads' }[key])

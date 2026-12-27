@@ -7,6 +7,41 @@ export const example =
   process.env.WAR3_TEST_MAP || 'E:/game/War3_1.27/Warcraft III Frozen Throne/Maps/Test/TestMapCliffs.w3x'
 const words = (file) => read(file).toString('utf8').split(/\r?\n/)
 const dds = (file) => slash(file) + '.dds'
+// Read only the collision flags used by the sandbox. Local path textures
+// are uncompressed BGR(A), with the first scanline at the south edge.
+export function movementData() {
+  const units = {},
+    footprints = {},
+    balance = slk('unitbalance')
+  for (const [id, u] of slk('unitdata')) {
+    const b = balance.get(id)
+    units[id] = {
+      kind: u.movetp,
+      radius: +b?.collision || 0,
+      path: slash(u.pathtex || ''),
+      tags: (b?.type || '').toLowerCase(),
+    }
+  }
+  const folder = path.join(root, 'pathtextures')
+  if (fs.existsSync(folder))
+    for (const file of fs.readdirSync(folder)) {
+      if (!/\.tga$/i.test(file)) continue
+      const b = read('pathtextures/' + file)
+      if (b.length < 18 || b[1] || b[2] !== 2 || ![24, 32].includes(b[16])) continue
+      const width = b.readUInt16LE(12),
+        height = b.readUInt16LE(14),
+        stride = b[16] / 8,
+        start = 18 + b[0]
+      if (start + width * height * stride > b.length) continue
+      const cells = []
+      for (let i = 0; i < width * height; i++) {
+        const p = start + i * stride
+        cells.push((b[p + 2] >= 128 ? 2 : 0) | (b[p + 1] >= 128 ? 4 : 0))
+      }
+      footprints[slash('pathtextures/' + file)] = { width, height, cells }
+    }
+  return { units, footprints }
+}
 export function terrainCatalog(models, textures) {
   const labels = Object.fromEntries(
     ['worldeditstrings', 'worldeditgamestrings'].flatMap((name) =>
@@ -86,5 +121,12 @@ export function terrainCatalog(models, textures) {
       faces: [...g.faces],
     }
   }
-  return { sets, tiles, cliffs, meshes, example: fs.existsSync(example) ? path.basename(example) : null }
+  return {
+    sets,
+    tiles,
+    cliffs,
+    meshes,
+    movement: movementData(),
+    example: fs.existsSync(example) ? path.basename(example) : null,
+  }
 }

@@ -23,6 +23,9 @@ export function resolveModel(index, name, high = false) {
   if (!name) return
   const file = base(name).replace(/\.mdl$/, '.mdx')
   const alt = file
+    // The spawn table and local filenames differ for these death events.
+    .replace('/nightelfbloodheromoonpriestess.mdx', '/nightelfbloodmoonpriestess.mdx')
+    .replace('/orcbloodriderlesswyvernrider.mdx', '/ordbloodriderlesswyvernrider.mdx')
     .replace(/cin\/([^/]+cin\.mdx)$/, '/$1')
     .replace('/stampede/missiledeath.mdx', '/stampede/stampedemissiledeath.mdx')
     .replace('units/other/kiljaedencinema/kiljaedencinema.mdx', 'units/demon/kiljaeden/kiljaedencin.mdx')

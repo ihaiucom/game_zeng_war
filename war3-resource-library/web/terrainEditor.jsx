@@ -754,6 +754,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     function hotkey(e) {
       if (e.key === 'Escape') {
         if (modal) dialog(false)
+        else if (w.run?.aim) w.command(null)
         else if (w.run) w.toggleRun()
         else if (w.pick || w.selected.size || w.rotation) w.setTab('select')
         else expand(false)
@@ -896,6 +897,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
             onLostPointerCapture={finish}
             onPointerLeave={() => {
               w.ghost = null
+              w.pos = null
               pointer.current = null
               point.current = null
               view.current?.cursor(null, brush)
@@ -976,6 +978,12 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
               <span>禁止飞行</span>
             </div>
           )}
+          {w.run?.aim && (
+            <button className="rt-target" onClick={() => w.command(null)}>
+              {w.run.aim.s?.skill.name || { move: '移动', attack: '攻击', patrol: '巡逻' }[w.run.aim.command]}
+              <span>指定目标 · Esc 取消</span>
+            </button>
+          )}
           {(!ready || err) && <div className="te-loading">{err || '正在载入地形与水面…'}</div>}
           {msg && (
             <div className="te-toast" role="status" onClick={() => say('')}>
@@ -986,7 +994,9 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
             <span>
               {!painting
                 ? w.run
-                  ? '左键选择 · 右键下令 · 空格暂停 · F6 返回编辑'
+                  ? w.run.aim
+                    ? '左键指定目标 · 右键或 Esc 取消'
+                    : '左键选择 · 右键下令 · 空格暂停 · F6 返回编辑'
                   : w.pick
                     ? '放置 ' + w.pick.name + ' · Q / E 旋转 · 右键结束'
                     : '单击选择 · 拖动移动 · 金色圆点旋转 · Shift 多选'

@@ -16,7 +16,8 @@ import {
   Speech,
   Droplet,
 } from 'lucide-react'
-import { base, norm, HD, resolveTexture, resolveModel, endpoint } from '../shared/catalog.js'
+import { base, norm, HD } from '../shared/catalog.js'
+import { viewerResource } from './viewerResource.js'
 import { buildDemo } from './demo.js'
 import { buildingSounds, modeLabels, processStatus, unitSequence } from './production.js'
 import { soundtrack, soundReady, unlockSound } from './sound.js'
@@ -86,21 +87,7 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
     showDemo,
     manualBuild = false,
     elapsed = 0
-  function solve(src) {
-    if (/\.slk$/i.test(src)) return endpoint('support', norm(src))
-    if (/\.md[xl]$/i.test(src)) {
-      const target = resolveModel(db.modelIndex, src, hd)
-      if (target) return endpoint('model', target.file)
-    }
-    const tex = resolveTexture(db.textureIndex, src, hd, file)
-    if (tex)
-      return endpoint(
-        tex.format.startsWith('DX10') || tex.width % 4 || tex.height % 4 ? 'png' : 'raw',
-        tex.file
-      )
-    // No network requests for missing skins, environment samplers or sounds.
-    return new ImageData(1, 1)
-  }
+  const solve = (src) => viewerResource(db, src, file, hd)
   viewer.on('error', (e) => {
     loadError = e.reason?.message || e.error
     console.warn('MDX', e.error, e.src, loadError)
