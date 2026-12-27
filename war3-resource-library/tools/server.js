@@ -11,21 +11,30 @@ import './build.js'
 import { convertData } from './data.js'
 
 const port = Number(process.env.PORT || 4173)
-const tables = ['units', 'skills', 'mechanics', 'maps', 'models', 'textures']
+const objects = ['buffs', 'items', 'destructibles', 'doodads']
+const tables = ['units', 'skills', ...objects, 'mechanics', 'maps', 'models', 'textures']
 const load = (f) => fs.readFileSync(path.join(out, f))
-if ([...tables, 'coverage'].some((name) => !fs.existsSync(path.join(out, name + '.json')))) {
+if (
+  [...tables, 'coverage'].some(
+    (name) => !objects.includes(name) && !fs.existsSync(path.join(out, name + '.json'))
+  )
+) {
   process.argv[2] = 'all'
   await import('./convert.js')
-} else if (!JSON.parse(load('mechanics.json')).lightning) {
+} else if (
+  objects.some((name) => !fs.existsSync(path.join(out, name + '.json'))) ||
+  JSON.parse(load('mechanics.json')).previewVersion !== 5
+) {
   convertData()
 }
 
-let models, textures, maps, support, cache
+let models, textures, maps, support, sounds, cache
 function refresh() {
   const data = Object.fromEntries(tables.map((k) => [k, JSON.parse(load(k + '.json'))]))
   models = indexFiles(data.models)
   textures = indexFiles(data.textures)
   maps = indexFiles(data.maps)
+  sounds = new Set(Object.values(data.mechanics.sounds.clips).flatMap((clip) => clip.files))
   support = new Map(scan(root, /\.slk$/i).map((f) => [norm(f), f]))
   cache = gzipSync(json(data), { level: 4 })
 }
@@ -85,6 +94,9 @@ const mime = {
   json: 'application/json',
   png: 'image/png',
   zip: 'application/zip',
+  flac: 'audio/flac',
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
 }
 const server = http.createServer(async (req, res) => {
   const send = (bytes, ext, status = 200) => {
@@ -127,6 +139,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (kind === 'table' && [...tables, 'coverage'].includes(name)) return send(load(name + '.json'), 'json')
     if (kind === 'support' && support.has(key)) return send(read(support.get(key)), 'slk')
+    if (kind === 'sound' && sounds.has(key)) {
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+      return send(read(key), key.split('.').pop())
+    }
     if (kind === 'map' && maps.has(key)) {
       const row = maps.get(key)
       const layer = searchParams.get('layer')

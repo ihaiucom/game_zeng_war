@@ -180,11 +180,15 @@ header {
 }
 nav {
   height: 100%;
-  gap: clamp(3px, 1vw, 25px);
+  gap: clamp(2px, 0.55vw, 16px);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 nav button {
   height: 100%;
-  padding: 0 clamp(8px, 1.1vw, 21px);
+  padding: 0 clamp(7px, 0.82vw, 18px);
+  flex-shrink: 0;
   position: relative;
   color: #a9b1be;
   font-size: 15px;
@@ -554,9 +558,59 @@ kbd {
 .tools button {
   padding: 7px 9px;
 }
+.stageOption label {
+  display: none;
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 0;
+  gap: 10px;
+  align-items: center;
+  background: #131820;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.stageOption input {
+  width: 96px;
+  accent-color: #dfb565;
+}
+.stageOption:hover label,
+.stageOption:focus-within label {
+  display: flex;
+}
 .tools button:hover,
 .switch button:hover {
   background: #ffffff0d;
+}
+.voiceMenu {
+  z-index: 1;
+  position: absolute;
+  right: 0;
+  top: 46px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 10px;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #131820;
+  box-shadow: 0 6px 20px #0005;
+  font-size: 13px;
+  min-width: 232px;
+}
+.voiceMenu label {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px 8px;
+  accent-color: #dfb565;
+}
+.voiceMenu button {
+  background: #ffffff08;
+  white-space: nowrap;
 }
 .palette {
   position: absolute;
@@ -591,6 +645,13 @@ kbd {
   font-size: 12px;
   justify-content: center;
   pointer-events: none;
+}
+.objectActions.switch {
+  width: fit-content;
+  margin: 0 auto 15px;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 .hint i,
 .identity i {
@@ -918,6 +979,108 @@ summary:hover {
 .levels {
   gap: 5px;
 }
+.unitPreview {
+  margin: 16px 0;
+}
+.unitPreview .levels {
+  flex-wrap: wrap;
+}
+.processPanel .levels,
+.processPanel .links {
+  margin-top: 10px;
+}
+.researchChanges {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.researchChanges div {
+  display: flex;
+  gap: 8px;
+  line-height: 1.9;
+}
+.researchChanges span {
+  margin-right: auto;
+  color: #b0bccc;
+}
+.researchChanges b {
+  color: var(--gold);
+}
+.processPanel select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.processPanel .fx:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.realTime {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #b0bccc;
+  margin-top: 12px;
+  cursor: pointer;
+  accent-color: var(--gold);
+}
+.processStatus {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  width: min(95%, 355px);
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  color: #f1d499;
+  background: #0e141de0;
+  border: 1px solid #ceaa6244;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 13px;
+  pointer-events: none;
+}
+.processStatus span:only-child {
+  margin: auto;
+}
+.processStatus b {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: #dee3ea;
+}
+.processStatus i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--gold);
+}
+.unitPreview .levels button {
+  flex: 1;
+  padding: 9px 5px;
+  white-space: nowrap;
+}
+.unitPreview .levels span {
+  font-size: 11px;
+  margin-left: 4px;
+  opacity: 0.68;
+}
+.unitPreview small {
+  display: block;
+  margin: 9px 0;
+  color: #a5b1c1;
+}
+.unitPreview .reserve {
+  color: var(--gold);
+}
+.unitPreview select {
+  margin-left: auto;
+}
 .levels button {
   background: #ffffff06;
   border: 1px solid var(--line);
@@ -1113,7 +1276,24 @@ td .active {
 .blocker {
   display: none;
 }
-@media (max-width: 1220px) {
+@media (max-width: 1590px) {
+  nav {
+    gap: 1px;
+  }
+  nav button {
+    padding: 0 0.7vw;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .logo {
+    margin-right: 6px;
+  }
+  header {
+    gap: 12px;
+    padding: 0 1.3vw;
+  }
+}
+@media (max-width: 1310px) {
   header {
     gap: 12px;
   }
@@ -1150,6 +1330,11 @@ td .active {
   }
   .entry {
     gap: 10px;
+  }
+}
+@media (max-width: 1130px) {
+  nav button svg.lucide {
+    display: none;
   }
 }
 @media (max-width: 1050px) {
@@ -1290,10 +1475,13 @@ td .active {
   }
   nav button {
     flex-direction: column;
+    min-width: max-content;
     font-size: 12px;
     gap: 3px;
-    min-width: 32px;
-    padding: 0 3px;
+    padding: 0 9px;
+  }
+  nav button svg.lucide {
+    display: block;
   }
   .convert {
     padding: 7px;
@@ -1356,6 +1544,11 @@ td .active {
   }
 }
 @media (max-width: 420px) {
+  .stage:not(.expanded) .stage-top .switch {
+    position: absolute;
+    left: -97px;
+    top: 46px;
+  }
   .stage-top {
     left: 105px;
     right: 8px;

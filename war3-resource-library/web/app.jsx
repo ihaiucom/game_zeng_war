@@ -4,6 +4,9 @@ import {
   Shield,
   Swords,
   Zap,
+  Orbit,
+  Trees,
+  Pickaxe,
   Box,
   Sparkles,
   Image,
@@ -46,12 +49,26 @@ import {
   armorFactor,
 } from '../shared/catalog.js'
 import { Stage } from './stage.jsx'
-import { demoFor } from './demo.js'
+import { demoFor, unitDemo, statusDemo } from './demo.js'
+import { unitOptions, modeLabels, researchChanges } from './production.js'
+import { buffArt, glowModels } from './buffs.js'
+import {
+  attackDemo,
+  preferredWeapon,
+  weaponNames,
+  targetNames,
+  weaponTargets,
+  weaponCondition,
+} from './weapons.js'
 import './style.css'
 
 const tabs = {
   units: ['单位', Swords],
   skills: ['技能', Zap],
+  buffs: ['状态', Orbit],
+  items: ['物品', Backpack],
+  destructibles: ['可破坏物', Pickaxe],
+  doodads: ['装饰物', Trees],
   models: ['模型', Box],
   effects: ['特效', Sparkles],
   textures: ['贴图', Image],
@@ -93,6 +110,9 @@ function setup(data) {
   db = data
   db.unit = new Map(db.units.map((u) => [u.id, u]))
   db.skill = new Map(db.skills.map((s) => [s.id, s]))
+  db.buffs = [...db.buffs, ...glowModels(db.models)]
+  db.buff = new Map(db.buffs.map((b) => [b.id, b]))
+  db.item = new Map(db.items.map((r) => [r.id, r]))
   db.modelIndex = indexFiles(db.models)
   db.textureIndex = indexFiles(db.textures)
   db.modelUnits = new Map()
@@ -111,8 +131,19 @@ function setup(data) {
         if (!db.links.has(f)) db.links.set(f, new Set())
         db.links.get(f).add(s)
       }
+  db.statusLinks = new Map()
+  for (const b of db.buffs) {
+    for (const e of buffArt(db, b)) {
+      const f = base(resolveModel(db.modelIndex, e.file)?.file || e.file)
+      if (!db.statusLinks.has(f)) db.statusLinks.set(f, new Set())
+      db.statusLinks.get(f).add(b.id)
+    }
+  }
   db.effects = db.models.filter(
-    (m) => /^(abilities|objects\/spawnmodels)\//.test(base(m.file)) || db.links.has(base(m.file))
+    (m) =>
+      /^(abilities|objects\/spawnmodels)\//.test(base(m.file)) ||
+      db.links.has(base(m.file)) ||
+      db.statusLinks.has(base(m.file))
   )
   db.effects.sort((a, b) => Number(db.links.has(base(b.file))) - Number(db.links.has(base(a.file))))
   db.maps.forEach((m) => {
@@ -133,7 +164,35 @@ function setup(data) {
             .join(' ')
         : ''
       Object.defineProperty(r, 'search', {
-        value: [r.name, r.id, r.title, r.alias, r.file, r.model, r.format, associated]
+        value: [
+          r.name,
+          r.id,
+          r.title,
+          r.alias,
+          r.file,
+          r.model,
+          r.format,
+          associated,
+          r.tiles?.join(' '),
+          r.suffix,
+          r.type,
+          r.texture,
+          r.variants?.map((v) => v.model || v.hdModel).join(' '),
+          ...(tab === 'items'
+            ? [
+                ...r.abilities.flatMap((id) => [id, db.skill.get(id)?.name]),
+                ...r.sellers.map((id) => db.unit.get(id)?.name),
+              ]
+            : []),
+          ...(tab === 'buffs'
+            ? [
+                r.type,
+                r.type === '光环' ? '光辉 aura' : '',
+                ...r.sources.flatMap((id) => [id, db.skill.get(id)?.name]),
+                ...r.effects.map((e) => stem(e.file)),
+              ]
+            : []),
+        ]
           .join(' ')
           .toLowerCase(),
         configurable: true,
@@ -202,9 +261,15 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
     search = useRef()
   const rowHeight = 68,
     windowSize = 72
-  const isGame = tab === 'units' || tab === 'skills'
+  const sceneObject = tab === 'destructibles' || tab === 'doodads'
+  const item = tab === 'items'
+  const isGame = sceneObject || item || ['units', 'skills', 'buffs'].includes(tab)
+  const groupsOf = (x) => (sceneObject ? x.tiles : item ? ['等级 ' + x.level] : [isGame ? x.race : group(x)])
   const groups = useMemo(
-    () => [...new Set(db[tab].map((x) => (isGame ? x.race : group(x))))].map((x) => [x, races[x] || x]),
+    () =>
+      [...new Set(db[tab].flatMap(groupsOf))]
+        .sort((a, b) => (item ? Number(a.slice(3)) - Number(b.slice(3)) : 0))
+        .map((x) => [x, races[x] || x]),
     [tab]
   )
   const types = useMemo(
@@ -216,7 +281,7 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
       db[tab].filter(
         (r) =>
           (!q || r.search.includes(norm(q.trim()))) &&
-          (!groupBy || (isGame ? r.race : group(r)) === groupBy) &&
+          (!groupBy || groupsOf(r).includes(groupBy) || (sceneObject && r.tiles.includes('所有'))) &&
           (!type || (isGame ? r.type : quality(r)) === type) &&
           (!star || favorites.includes(itemKey(tab, r)))
       ),
@@ -251,7 +316,7 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
     <aside className="side">
       <div className="sidehead">
         <div className="row">
-          <h2>{tabs[tab][0]}列表</h2>
+          <h2>{tab === 'buffs' ? '状态与光环' : tab === 'doodads' ? '地形装饰物' : tabs[tab][0] + '列表'}</h2>
           <span className="count">{results.length.toLocaleString()}</span>
           <span className="spacer" />
           <button className={'star ' + (star ? 'on' : '')} title="只看收藏" onClick={() => only(!star)}>
@@ -282,7 +347,7 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
             <Filter
               value={groupBy}
               change={filter}
-              label={isGame ? '全部种族' : '全部目录'}
+              label={sceneObject ? '全部地形' : item ? '全部等级' : isGame ? '全部种族' : '全部目录'}
               choices={groups}
             />
             <Filter value={type} change={kind} label={isGame ? '全部类型' : '全部版本'} choices={types} />
@@ -305,7 +370,13 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
               row.file && [...(db.links.get(base(row.file)) || []), ...(db.modelUnits.get(row.file) || [])][0]
             const name = tab === 'maps' ? row.title : isGame ? row.name : ref?.name || stem(row.file)
             const label = isGame
-              ? races[row.race] + ' · ' + row.type
+              ? (sceneObject
+                  ? row.tiles.join('、')
+                  : item
+                    ? '等级 ' + row.level
+                    : races[row.race] || '其他') +
+                ' · ' +
+                row.type
               : tab === 'maps'
                 ? row.file
                 : ref
@@ -323,7 +394,10 @@ function Side({ tab, selected, go, favorites, close, mobile }) {
               >
                 <Icon row={ref || row} tab={tab} />
                 <span className="entryText">
-                  <b>{name}</b>
+                  <b>
+                    {name}
+                    {sceneObject && row.suffix !== '(默认的)' && row.suffix}
+                  </b>
                   <small>{label}</small>
                 </span>
                 {favorites.includes(itemKey(tab, row)) ? (
@@ -372,7 +446,9 @@ function Links({ tab, ids, go, auto = [] }) {
   return (
     <div className="links">
       {ids.map((id) => {
-        const row = (tab === 'units' ? db.unit : db.skill).get(id)
+        const row = (
+          tab === 'units' ? db.unit : tab === 'buffs' ? db.buff : tab === 'items' ? db.item : db.skill
+        ).get(id)
         return (
           <button
             key={id}
@@ -393,10 +469,81 @@ function Links({ tab, ids, go, auto = [] }) {
     </div>
   )
 }
-function Unit({ row: u, go, level, change }) {
+function UnitTabs({ unit, slot, type, select, aim, go, meta, options, mode, chooseMode, children }) {
+  if (!unit.weaponSlots?.length && !Object.keys(options).length) return null
+  const targets = slot ? weaponTargets(slot) : []
+  const projectile = slot && slot.kind !== 'normal' && resolveModel(db.modelIndex, slot.model)
+  return (
+    <div className="unitPreview">
+      <div className="levels" role="group" aria-label="单位预览">
+        <button
+          className={!slot && !mode ? 'on' : ''}
+          aria-pressed={!slot && !mode}
+          onClick={() => select(null)}
+        >
+          模型
+        </button>
+        {unit.weaponSlots.map((w) => (
+          <button
+            key={w.index}
+            className={w === slot ? 'on' : ''}
+            aria-pressed={w === slot}
+            title={weaponCondition(unit, w) || weaponNames[w.kind]}
+            onClick={() => select(w)}
+          >
+            普攻 {w.index}
+            {!w.enabled && <span>备用</span>}
+          </button>
+        ))}
+        {Object.keys(options).map((k) => (
+          <button
+            key={k}
+            className={mode === k ? 'on' : ''}
+            aria-pressed={mode === k}
+            onClick={() => chooseMode(k)}
+          >
+            {modeLabels[k]}
+          </button>
+        ))}
+      </div>
+      {children}
+      {slot && (
+        <>
+          <div className="demoTargets">
+            <Swords size={15} />
+            {weaponNames[slot.kind]} · {attackNames[slot.type] || slot.type}
+            <select aria-label="普攻目标" value={type} onChange={(e) => aim(e.target.value)}>
+              {targets.map((t) => (
+                <option key={t} value={t}>
+                  {targetNames[t]}目标
+                </option>
+              ))}
+            </select>
+          </div>
+          <small>
+            攻击前摇 {slot.point} 秒 · 基础间隔 {slot.cooldown} 秒
+          </small>
+          {!slot.enabled && <small className="reserve">{weaponCondition(unit, slot)}</small>}
+          {meta && !meta.sequences.some((s) => /attack/i.test(s.name)) && (
+            <small>模型没有独立攻击动作，使用待机动作。</small>
+          )}
+          {projectile && (
+            <button className="fx" title={projectile.file} onClick={() => go('models', projectile)}>
+              <Sparkles />
+              <b>{slot.kind === 'instant' ? '命中' : '投射物'}</b>
+              <span>{stem(projectile.file)}</span>
+              <ChevronRight size={13} />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+function Unit({ row: u, go, level, change, slot }) {
   const hero = u.type === '英雄',
     s = statsAt(u, level, db.mechanics),
-    a = u.attacks[0]
+    a = slot || u.attacks[0]
   return (
     <>
       <Heading title="基础属性">
@@ -454,6 +601,12 @@ function Unit({ row: u, go, level, change }) {
           <Links tab="skills" ids={u.learn} go={go} />
         </>
       )}
+      {!!u.building?.shop.length && (
+        <>
+          <Heading title="出售物品" />
+          <Links tab="items" ids={u.building.shop} go={go} />
+        </>
+      )}
       <Heading title="默认技能" />
       {u.abilities.length || u.auto.length ? (
         <Links tab="skills" ids={[...new Set([...u.abilities, ...u.auto])]} auto={u.auto} go={go} />
@@ -478,9 +631,15 @@ function Unit({ row: u, go, level, change }) {
             生产时间: s.bldtm + 's',
           }}
         />
-        {u.attacks.slice(1).map((w, i) => (
-          <Values key={i} values={{ 副攻击: w.min + s.bonus + ' – ' + (w.max + s.bonus), 副射程: w.range }} />
-        ))}
+        {!slot &&
+          u.attacks
+            .slice(1)
+            .map((w, i) => (
+              <Values
+                key={i}
+                values={{ 副攻击: w.min + s.bonus + ' – ' + (w.max + s.bonus), 副射程: w.range }}
+              />
+            ))}
       </details>
       {!!u.train.length && (
         <>
@@ -517,7 +676,7 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show,
             <Play size={14} />
             {show ? '单项预览' : '技能演示'}
           </button>
-          {show && <small>经典模型演示 · 站位和施法时序仅作示意</small>}
+          {show && <small>{spec.note || '经典模型演示 · 站位和施法时序仅作示意'}</small>}
           {show && spec.lightning?.targetLimit > 1 && (
             <label className="demoTargets">
               演示目标
@@ -608,6 +767,12 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show,
         .map((code) => (
           <p key={code}>{s.buffs[code].description}</p>
         ))}
+      {l.status.some((id) => db.buff.has(id)) && (
+        <>
+          <Heading title="状态与光环" />
+          <Links tab="buffs" ids={[...new Set(l.status.filter((id) => db.buff.has(id)))]} go={go} />
+        </>
+      )}
       {!!l.summons.length && (
         <>
           <Heading title="关联单位" />
@@ -616,6 +781,12 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show,
       )}
       <Heading title="默认所属单位" />
       {s.owners.length ? <Links tab="units" ids={s.owners} go={go} /> : <small>没有单位直接配置该技能</small>}
+      {!!s.items?.length && (
+        <>
+          <Heading title="关联物品" />
+          <Links tab="items" ids={s.items.map((it) => it.id)} go={go} />
+        </>
+      )}
       {s.items?.map((it) => (
         <p key={it.id}>
           关联物品 · {it.name}
@@ -726,8 +897,377 @@ function Downloads({ model, row, tab }) {
     </div>
   )
 }
-function Detail({ row, tab, go, favorites, toggle }) {
-  const [level, changeLevel] = useState(1),
+function ProcessPanel({
+  group,
+  index,
+  chooseIndex,
+  rank,
+  setRank,
+  realTime,
+  setReal,
+  go,
+  row,
+  spec,
+  switchSlot,
+}) {
+  const { mode, tech, skill, hero, target, hire, variant } = group[index]
+  const p = spec?.process
+  const levels = tech?.levels || skill?.levels || []
+  const info = levels[rank]
+  const timed = p && (p.seconds > 0 || p.steps.some((s) => s.seconds))
+  const changes = tech ? researchChanges(p?.subject, tech, rank) : []
+  const unlock = tech?.effects.find((e) => e.kind === 'renw')
+  const weapon =
+    unlock &&
+    p?.subject === row &&
+    row.weaponSlots.find((w) => !w.enabled && unlock.base & (1 << (w.index - 1)))
+  const link = (u, detail, key = u.id) => (
+    <button key={key} className="fx" disabled={row === u || variant} onClick={() => go('units', u)}>
+      <Icon row={u} tab="units" size={32} />
+      <b>{u.name}</b>
+      <span>{detail}</span>
+      {row !== u && !variant && <ChevronRight size={14} />}
+    </button>
+  )
+  const cost = ({ gold, wood, seconds }) =>
+    [seconds && seconds + ' 秒', gold && gold + ' 金', wood && wood + ' 木'].filter(Boolean).join(' · ')
+  return (
+    <div className="processPanel">
+      {group.length > 1 && (
+        <label className="demoTargets">
+          {modeLabels[mode]}
+          <select
+            aria-label={modeLabels[mode] + '项目'}
+            value={index}
+            onChange={(e) => chooseIndex(Number(e.target.value))}
+          >
+            {group.map((o, i) => (
+              <option key={i} value={i}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {levels.length > 1 && (
+        <div className="levels">
+          {levels.map((l, i) => (
+            <button key={i} className={rank === i ? 'on' : ''} onClick={() => setRank(i)}>
+              等级 {i + 1}
+            </button>
+          ))}
+        </div>
+      )}
+      {p?.steps.length > 0 && (
+        <>
+          {group.length === 1 && <small>{p.name}</small>}
+          {p.steps.map((s) => link(s.unit, variant ? '模型动画' : cost(s)))}
+        </>
+      )}
+      {hero && <small>英雄升级 · {p?.title}，可在基础属性中调整等级</small>}
+      {mode === 'produce' && (
+        <>
+          {link(
+            target,
+            cost({ seconds: p?.seconds, gold: target.stats.goldcost, wood: target.stats.lumbercost })
+          )}
+          {hire ? (
+            <small>雇佣后立即出场</small>
+          ) : (
+            !row.building.work && <small>该建筑没有工作动作，训练期间保持待机。</small>
+          )}
+        </>
+      )}
+      {tech && (
+        <>
+          <div className="demoTargets">
+            <Icon row={info} size={30} />
+            {info.name}
+          </div>
+          <small>{cost(info)}</small>
+          {!!info.requires.length && (
+            <small>
+              需要{' '}
+              {info.requires
+                .map((id) => db.unit.get(id)?.name || db.mechanics.tech[id]?.levels[0].name || id)
+                .join('、')}
+            </small>
+          )}
+          <p>{info.description}</p>
+          {changes.length > 0 && (
+            <div className="researchChanges">
+              {changes.map(([label, from, to]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  {from} → <b>{to}</b>
+                </div>
+              ))}
+            </div>
+          )}
+          {weapon && (
+            <button className="fx" onClick={() => switchSlot(weapon)}>
+              <Swords size={15} />
+              查看解锁的普攻 {weapon.index}
+              <ChevronRight size={14} />
+            </button>
+          )}
+          {p?.producer !== row && p?.producer && link(p.producer, '研究建筑')}
+          {p?.subject && p.subject !== row && p.subject !== p.producer && link(p.subject, '受影响的单位')}
+          {p?.after && link(p.after, '升级后')}
+          {!p?.after && !changes.length && !weapon && !['Rosp', 'Rorb'].includes(tech.id) && (
+            <small>演示研究过程，数值与能力变化见科技说明。</small>
+          )}
+        </>
+      )}
+      {skill && (
+        <>
+          <Links tab="skills" ids={[skill.id]} go={go} />
+          {info.description && <p>{info.description}</p>}
+          {p?.passive && <small>该技能未配置独立动画，建筑保持待机。</small>}
+        </>
+      )}
+      {timed && (
+        <label className="realTime">
+          <input type="checkbox" checked={realTime} onChange={(e) => setReal(e.target.checked)} />
+          按游戏时长播放
+        </label>
+      )}
+    </div>
+  )
+}
+
+function BuffDetails({ row, go, spec, show, host, setHost, effects, select, selected }) {
+  const positions = {
+    origin: '脚下',
+    overhead: '头顶',
+    head: '头部',
+    chest: '胸口',
+    'chest,mount': '坐骑胸口',
+    'hand,left': '左手',
+    'hand,right': '右手',
+    weapon: '武器',
+  }
+  return (
+    <>
+      {spec?.buff && !spec.dissipate && (
+        <>
+          <label className="demoTargets">
+            {spec.carrier ? '光环持有者' : '预览单位'}
+            <select
+              value={host}
+              aria-label="预览单位"
+              onChange={(e) => {
+                setHost(e.target.value)
+                select(-1)
+              }}
+            >
+              <option value="">默认单位</option>
+              {['hfoo', 'Hamg', 'hgry', 'ugar', 'hhou'].map((id) => (
+                <option key={id} value={id}>
+                  {db.unit.get(id)?.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {spec.carrier && <small>左侧为{spec.source.name}，右侧为受到光环影响的步兵。</small>}
+        </>
+      )}
+      {spec && !spec.buff && (
+        <small>
+          {spec.example ? '相关演示' : '来源技能演示'} · {spec.skill.name}
+        </small>
+      )}
+      {spec?.example && <Links tab="skills" ids={[spec.skill.id]} go={go} />}
+      {spec && !!effects.length && (
+        <button className={'fx ' + (show ? 'on' : '')} onClick={() => select(-1)}>
+          <Play size={14} />
+          {spec.carrier ? '光环与友军效果' : '状态预览'}
+        </button>
+      )}
+      {!!effects.length && <Heading title="特效与挂载位置" />}
+      {effects.map((e, i) => (
+        <button
+          key={i}
+          className={'fx ' + (selected === i ? 'on' : '')}
+          title={e.file}
+          onClick={() => select(i)}
+        >
+          <Sparkles />
+          <b>
+            {e.carrier ? '持有者' : e.role}
+            {e.attach ? ' · ' + (positions[e.attach] || e.attach) : ''}
+          </b>
+          <span>{stem(e.file)}</span>
+          <Play size={13} />
+        </button>
+      ))}
+      {!!row.sources.length && (
+        <>
+          <Heading title="来源技能" />
+          <Links tab="skills" ids={row.sources} go={go} />
+        </>
+      )}
+    </>
+  )
+}
+function ItemDetails({ row: r, go }) {
+  return (
+    <>
+      {!!r.abilities.length && (
+        <>
+          <Heading title="物品技能" />
+          <Links tab="skills" ids={r.abilities} go={go} />
+        </>
+      )}
+      <Heading title="物品属性" />
+      <Values
+        values={{
+          等级: r.level,
+          生命值: r.hp,
+          黄金: r.gold,
+          木材: r.wood,
+          使用方式: r.powerup ? '拾取生效' : r.usable ? '主动使用' : '携带生效',
+          使用次数: r.uses || '—',
+          可丢弃: r.droppable ? '是' : '否',
+          可出售: r.sellable ? '是' : '否',
+        }}
+      />
+      {!!r.requires.length && (
+        <p>
+          需要{' '}
+          {r.requires
+            .map((id) => db.unit.get(id)?.name || db.mechanics.tech[id]?.levels[0].name || id)
+            .join('、')}
+        </p>
+      )}
+      {!!r.sellers.length && (
+        <>
+          <Heading title="出售建筑" />
+          <Links tab="units" ids={r.sellers} go={go} />
+          <p>
+            库存上限 {r.stock} · 补货间隔 {r.restock} 秒{r.start ? ' · 首次供应 ' + r.start + ' 秒' : ''}
+          </p>
+        </>
+      )}
+    </>
+  )
+}
+function EnvironmentDetails({ row: r, variation, setVariation, skin, go }) {
+  const size = r.variants.length
+  const materials = {
+    Wood: '木材',
+    Stone: '石材',
+    Metal: '金属',
+    Flesh: '血肉',
+    Ethereal: '虚无',
+    None: '无',
+  }
+  return (
+    <>
+      {r.suffix && r.suffix !== '(默认的)' && <p>{r.suffix}</p>}
+      {size > 1 && (
+        <div className="unitPreview">
+          <Heading title="模型变体">
+            <small>
+              {variation + 1} / {size}
+            </small>
+          </Heading>
+          <div className="levels" role="group" aria-label="模型变体">
+            {r.variants.map((v, i) => (
+              <button
+                key={i}
+                title={v.model || v.hdModel}
+                className={i === variation ? 'on' : ''}
+                aria-pressed={i === variation}
+                onClick={() => setVariation(i)}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {r.hp != null && (
+        <>
+          <Heading title="耐久与修复" />
+          <Values
+            values={{
+              生命值: r.hp,
+              材质: materials[r.armor] || r.armor,
+              修复时间: r.repairTime ? r.repairTime + ' 秒' : '—',
+              修复消耗: r.repairGold || r.repairWood ? r.repairGold + ' 金 · ' + r.repairWood + ' 木' : '—',
+            }}
+          />
+        </>
+      )}
+      <Heading title="放置属性" />
+      <Values
+        values={{
+          默认缩放: r.scale,
+          缩放范围: r.minScale + ' – ' + r.maxScale,
+          朝向: r.rotation < 0 ? '自由' : r.rotation + '°',
+          可行走: r.walkable ? '是' : '否',
+          水面: r.water ? '允许' : '禁止',
+          悬崖: r.cliffs ? '允许' : '禁止',
+        }}
+      />
+      {r.pathing && r.pathing !== 'none' && (
+        <>
+          <Heading title="寻路贴图" />
+          <ResourcePath file={r.pathing} />
+        </>
+      )}
+      {skin && (
+        <>
+          <Heading title="替换贴图" />
+          <button className="texlink" onClick={() => go('textures', skin)}>
+            <Icon tab="textures" row={skin} size={32} />
+            {stem(skin.file)}
+            <ChevronRight size={14} />
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+function Detail({ row, tab, go, favorites, toggle, reselect }) {
+  const options = useMemo(() => (tab === 'units' ? unitOptions(db, row) : {}), [tab, row])
+  const saved = sessionStorage.getItem('atlas-unit-mode')
+  const [slot, pickSlot] = useState(() =>
+      tab === 'units' ? preferredWeapon(row, Number(sessionStorage.getItem('atlas-attack'))) : null
+    ),
+    [aim, pickTarget] = useState(),
+    [mode, setMode] = useState(!slot && Object.hasOwn(options, saved) ? saved : ''),
+    [index, setIndex] = useState(0),
+    [rank, setRank] = useState(0),
+    [realTime, setReal] = useState(false),
+    [host, setHost] = useState('')
+  const [variation, setVariation] = useState(0)
+  const item = tab === 'items',
+    environment = tab === 'doodads' || tab === 'destructibles'
+  const variant = row.variants?.[variation]
+  const option = options[mode]?.[index]
+  function chooseIndex(i) {
+    setIndex(i)
+    setRank(0)
+  }
+  function switchSlot(next) {
+    setMode('')
+    chooseIndex(0)
+    sessionStorage.removeItem('atlas-unit-mode')
+    if (next) sessionStorage.setItem('atlas-attack', String(next.index))
+    else sessionStorage.removeItem('atlas-attack')
+    pickSlot(next)
+    pickTarget(undefined)
+  }
+  function chooseMode(next) {
+    if (mode === next) return
+    switchSlot(null)
+    if (options[next][0].hero && level === 1) changeLevel(2)
+    sessionStorage.setItem('atlas-unit-mode', next)
+    setMode(next)
+  }
+  const [level, changeLevel] = useState(option?.hero ? 2 : 1),
     [targets, setTargets] = useState(),
     [effect, select] = useState(-1),
     [version, choose] = useState(null)
@@ -735,13 +1275,29 @@ function Detail({ row, tab, go, favorites, toggle }) {
     [layer, setLayer] = useState(row.layers?.[0]),
     [zoom, scale] = useState(1)
   const skill = tab === 'skills',
+    buff = tab === 'buffs',
     unit = tab === 'units',
     map = tab === 'maps',
     texture = tab === 'textures'
   const levelData = skill && row.levels[level - 1]
-  const spec = skill ? demoFor(db, row, levelData, targets) : null
+  const art = buff ? buffArt(db, row) : []
+  const spec = skill
+    ? demoFor(db, row, levelData, targets)
+    : buff
+      ? statusDemo(db, row, art, host)
+      : slot
+        ? attackDemo(db, row, slot, aim)
+        : option
+          ? unitDemo(db, row, option, { rank, level, realTime })
+          : null
+  const firstView = useRef(true)
+  useEffect(() => {
+    firstView.current = false
+  }, [])
+  if (spec && unit && row.building) spec.onSelection = firstView.current
   const effects = []
-  if (spec?.lightning) {
+  if (buff) effects.push(...art)
+  else if (skill && spec?.lightning) {
     const active = spec.lightning.effects
     const files = new Set(active.map((e) => e.file))
     effects.push(...active)
@@ -750,23 +1306,51 @@ function Detail({ row, tab, go, favorites, toggle }) {
       files.add(e.file)
     }
   } else if (skill) {
-    effects.push(...levelData.effects)
+    effects.push(...(spec?.art || levelData.effects))
     effects.sort((a, b) => Number(a.role === '目标') - Number(b.role === '目标'))
   }
   const show = !!spec && effect === -1
   const selected = show ? -1 : Math.max(0, effect)
   const file = unit
     ? row.model
-    : skill
+    : skill || buff
       ? effects[Math.max(0, selected)]?.file || spec?.anchor
       : map || texture
         ? null
-        : row.file
-  const alt = [resolveModel(db.modelIndex, file), resolveModel(db.modelIndex, row.hdModel || file, true)].map(
-    (m, i) => (m && norm(m.file).startsWith(HD) === !!i ? m : null)
-  )
-  const choice = version ?? (unit || (!skill && file && quality(row) === '高清') ? 1 : 0)
+        : environment
+          ? variant.model
+          : item
+            ? row.model
+            : row.file
+  const alt = [
+    resolveModel(db.modelIndex, file),
+    resolveModel(db.modelIndex, variant?.hdModel || row.hdModel || file, true),
+  ].map((m, i) => (m && norm(m.file).startsWith(HD) === !!i ? m : null))
+  const choice = version ?? (unit || (row.file && quality(row) === '高清') ? 1 : 0)
   const model = alt[show ? 0 : choice] || alt[1 - (show ? 0 : choice)]
+  const high = model && quality(model) === '高清'
+  const textureName = (high && row.hdTexture) || row.texture
+  const skin =
+    textureName &&
+    (resolveTexture(db.textureIndex, textureName, high) ||
+      resolveTexture(
+        db.textureIndex,
+        '_tilesets/l.w3mod/' + textureName.replace('.dds', '_diffuse.dds'),
+        true
+      ) ||
+      (row.textureId === 11 && resolveTexture(db.textureIndex, 'textures/lordaeronbridge.dds')))
+  const appearance =
+    item || environment
+      ? {
+          tint: variant?.tint || row.tint,
+          skin: skin?.file,
+          slot: (high && row.hdTextureId) || row.textureId,
+          death: row.deathSound,
+          ambient: row.ambient,
+          tab,
+          variation,
+        }
+      : null
   const meta = metadata?.file === model?.file ? metadata?.data : null
   useEffect(() => {
     if (!model || model.error) return
@@ -785,6 +1369,10 @@ function Detail({ row, tab, go, favorites, toggle }) {
   const related = [...(db.modelUnits.get(model?.file) || [])]
   const icon = <Icon row={row.id ? row : links[0] || related[0] || row} tab={tab} size={62} />
   const change = (v) => {
+    if (unit && row.type === '英雄' && !slot) {
+      if (v > level && !mode) chooseMode('upgrade')
+      if (v === 1 && option?.hero) switchSlot(null)
+    }
     changeLevel(v)
     setTargets(undefined)
     select(-1)
@@ -797,9 +1385,14 @@ function Detail({ row, tab, go, favorites, toggle }) {
         meta={meta}
         alt={alt}
         selectVariant={choose}
+        appearance={appearance}
+        reselect={reselect}
         icon={icon}
         demo={show ? spec : null}
-        leaveDemo={() => select(0)}
+        speaker={
+          unit ? row : skill && show && (row.owners.length || spec.source?.id !== 'hfoo') ? spec.source : null
+        }
+        leaveDemo={buff && !effects.length ? null : () => (unit ? switchSlot(null) : select(0))}
       >
         {texture || map ? (
           <div className="preview">
@@ -837,7 +1430,7 @@ function Detail({ row, tab, go, favorites, toggle }) {
               </button>
             </div>
           </div>
-        ) : skill && !file ? (
+        ) : (skill || buff) && !file ? (
           <div className="empty">
             {icon}
             <h2>{row.name}</h2>
@@ -855,7 +1448,11 @@ function Detail({ row, tab, go, favorites, toggle }) {
               <div>
                 {row.id ? (
                   <>
-                    {races[row.race]}
+                    {item
+                      ? '等级 ' + row.level
+                      : environment
+                        ? row.tiles.join('、')
+                        : races[row.race] || '其他'}
                     <i />
                     {type}
                     {row.campaign && ' · 战役'}
@@ -876,15 +1473,50 @@ function Detail({ row, tab, go, favorites, toggle }) {
               <Star fill={starred ? 'currentColor' : 'none'} />
             </button>
           </div>
-          {description && !map ? (
+          {unit && (
+            <UnitTabs
+              unit={row}
+              meta={meta}
+              slot={slot}
+              type={spec?.weapon?.type}
+              select={switchSlot}
+              aim={pickTarget}
+              go={go}
+              options={options}
+              mode={mode}
+              chooseMode={chooseMode}
+            >
+              {option && (
+                <ProcessPanel
+                  {...{
+                    group: options[mode],
+                    index,
+                    chooseIndex,
+                    rank,
+                    setRank,
+                    realTime,
+                    setReal,
+                    go,
+                    row,
+                    spec,
+                    switchSlot,
+                  }}
+                />
+              )}
+            </UnitTabs>
+          )}
+          {environment && <EnvironmentDetails {...{ row, variation, setVariation, skin, go }} />}
+          {description && !map && !slot && !mode ? (
             <p className="desc">{description.replace(/\n+/g, '\n')}</p>
-          ) : row.id ? (
+          ) : row.id && !slot && !mode && !environment ? (
             <p>
               {skill && row.items?.length ? '物品技能，详见关联物品说明' : '源数据未提供独立说明'}
               {row.alias ? ' · ' + row.alias : ''}
             </p>
           ) : null}
-          {unit && <Unit row={row} go={go} level={level} change={change} />}
+          {unit && <Unit row={row} go={go} level={level} change={change} slot={slot} />}
+          {item && <ItemDetails row={row} go={go} />}
+          {buff && <BuffDetails {...{ row, go, spec, show, host, setHost, effects, select, selected }} />}
           {skill && (
             <Skill
               row={row}
@@ -936,7 +1568,13 @@ function Detail({ row, tab, go, favorites, toggle }) {
               <Links tab="units" ids={related.map((x) => x.id)} go={go} />
             </>
           )}
-          {!skill && links.length > 0 && (
+          {(tab === 'models' || tab === 'effects') && db.statusLinks.has(base(file)) && (
+            <>
+              <Heading title="关联状态与光环" />
+              <Links tab="buffs" ids={[...db.statusLinks.get(base(file))]} go={go} />
+            </>
+          )}
+          {!skill && !buff && links.length > 0 && (
             <>
               <Heading title="关联技能" />
               <Links tab="skills" ids={links.map((x) => x.id)} go={go} />
@@ -1112,7 +1750,7 @@ function Converter({ close }) {
           从本地 war3.w3mod 与地图目录读取文件，结果写入 library 目录。贴图在查看时自动转换，也可批量生成。
         </p>
         <select value={mode} onChange={(e) => choose(e.target.value)} disabled={task.running}>
-          <option value="data">单位、技能与机制 → JSON</option>
+          <option value="data">单位、技能、状态、物品、场景物件与机制 → JSON</option>
           <option value="models">模型、动画与特效 → 兼容 MDX + JSON</option>
           <option value="maps">地图 → JSON + PNG 图层</option>
           <option value="png">全部贴图 → PNG（占用较多磁盘与时间）</option>
@@ -1128,14 +1766,22 @@ function Converter({ close }) {
           {!task.running && task.message && <button onClick={() => location.reload()}>刷新页面</button>}
         </div>
         <Heading title="导出数据表" />
-        {['units', 'skills', 'models', 'textures', 'maps', 'mechanics'].map((t) => (
-          <a key={t} download={t + '.json'} href={'/table/' + t}>
-            <FileJson size={17} />
-            {tabs[t][0]} <code>{db[t].length?.toLocaleString()}</code>
-            <span className="spacer" />
-            <Download size={15} />
-          </a>
-        ))}
+        {Object.keys(tabs)
+          .filter((t) => t !== 'effects')
+          .map((t) => (
+            <a key={t} download={t + '.json'} href={'/table/' + t}>
+              <FileJson size={17} />
+              {tabs[t][0]}{' '}
+              <code>
+                {(t === 'buffs'
+                  ? db[t].filter((b) => b.type !== '光辉').length
+                  : db[t].length
+                )?.toLocaleString()}
+              </code>
+              <span className="spacer" />
+              <Download size={15} />
+            </a>
+          ))}
         <a download="coverage.json" href="/table/coverage">
           <FileJson size={17} />
           资源检查报告
@@ -1154,14 +1800,24 @@ function App() {
     try {
       key = decodeURIComponent(id || '')
     } catch {}
-    return { tab, row: tab === 'mechanics' ? null : db[tab].find((x) => idOf(x) === key) || db[tab][0] }
+    return {
+      tab,
+      row:
+        tab === 'mechanics'
+          ? null
+          : db[tab].find((x) => idOf(x) === key || x.aliases?.includes(key)) || db[tab][0],
+    }
   }
   const [{ tab, row }, set] = useState(readHash)
   const [favorites, star] = useState(() => JSON.parse(localStorage.warFavorites || '[]'))
   const [mobile, open] = useState(false),
     [tools, modal] = useState(false)
   const visited = useRef({})
+  const [reselect, replay] = useState(0)
   visited.current[tab] = row
+  useEffect(() => {
+    document.querySelector('nav .active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
   useEffect(() => {
     const hash = () => {
       set(readHash())
@@ -1187,6 +1843,7 @@ function App() {
     localStorage.warFavorites = JSON.stringify(next)
   }
   function go(t, r) {
+    if (t === 'units' && r === row) replay((n) => n + 1)
     location.hash = t + (r ? '/' + encodeURIComponent(idOf(r)) : '')
     open(false)
   }
@@ -1236,6 +1893,7 @@ function App() {
           />
           {row ? (
             <Detail
+              reselect={reselect}
               key={itemKey(tab, row)}
               row={row}
               tab={tab}
