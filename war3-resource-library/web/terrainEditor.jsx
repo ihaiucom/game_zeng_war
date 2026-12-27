@@ -16,6 +16,10 @@ import {
   Plus,
   RotateCcw,
   Focus,
+  Move,
+  ScanEye,
+  ChevronDown,
+  ChevronUp,
   X,
   RefreshCcw,
   Maximize,
@@ -47,7 +51,10 @@ import './terrain.css'
 import { mapTools } from './mapTools.js'
 import { readObjects } from '../shared/placements.js'
 import { objectLayer } from './mapScene.js'
-import { ToolBar, MapPanel } from './mapPanel.jsx'
+import { ToolBar, MapPanel, HeroRoster } from './mapPanel.jsx'
+import { Resources, BaseShortcuts } from './economyPanel.jsx'
+import { mapCamera } from './mapCamera.js'
+import { RunSave } from './runSave.jsx'
 
 const cliffTools = [
   ['down2', '降低两层', 'cliffbrush07'],
@@ -515,6 +522,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     grid: false,
     edges: true,
     path: false,
+    edgeScroll: true,
     water: true,
     waves: true,
     night: false,
@@ -523,6 +531,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   w.update = () => update((v) => v + 1)
   w.notify = notify
   w.display = display
+  w.modal = modal
   w.commit = (edit) => {
     history.back.push(edit)
     history.forward.length = 0
@@ -547,19 +556,28 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   }
   useEffect(() => {
     let objects
+    const controls = mapCamera(w, canvas.current, pointer, drag)
     try {
       objects = objectLayer(w, layer.current, shadow.current, hud.current)
       const v = (view.current = createTerrainView(canvas.current, mini.current, doc, cat, {
         ready: () => setReady(true),
         camera: (camera) => {
           setCamera(camera)
-          if (w.pick && pointer.current && w.view) w.cursor(w.view.pick(pointer.current))
+          if (pointer.current && w.view) {
+            const pos = w.view.pick(pointer.current)
+            if (w.pick || w.run) w.cursor(pos)
+            if (!w.run && w.tab === 'terrain') {
+              point.current = pos
+              w.view.cursor(pos, w.brush)
+            }
+          }
         },
         error,
         chunk: objects.chunk,
         frame: (...args) => {
           try {
             objects.draw(...args)
+            controls.frame(args[0])
           } catch (e) {
             error(e.message)
             console.error(e)
@@ -569,16 +587,19 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
       }))
       w.view = v
       return () => {
+        controls.dispose()
         objects.dispose()
         v.dispose()
       }
     } catch (e) {
+      controls.dispose()
       objects?.dispose()
       error(e.message)
     }
   }, [])
   useEffect(() => view.current?.options(display), [display])
   const painting = !w.run && w.tab === 'terrain'
+  w.brush = brush
   useEffect(() => view.current?.cursor(painting ? point.current : null, brush), [brush, painting])
   async function save() {
     const n = ++saved.current
@@ -592,6 +613,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     }
   }
   function changed() {
+    w.mapIdentity = null
     view.current.refreshMini()
     update((v) => v + 1)
     save()
@@ -658,7 +680,12 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
       }
       return
     }
-    const mode = e.altKey || e.button === 1 ? 'rotate' : e.button === 2 || e.shiftKey ? 'pan' : 'paint'
+    const mode =
+      e.altKey || (e.button === 1 && !w.run)
+        ? 'rotate'
+        : e.button === 2 || e.button === 1 || e.shiftKey
+          ? 'pan'
+          : 'paint'
     if (mode === 'paint' && !pos) return
     if (mode === 'paint' && (e.ctrlKey || e.metaKey)) {
       const c = at(m, Math.round(pos.x), Math.round(pos.y))
@@ -675,6 +702,15 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     e.preventDefault()
     e.currentTarget.focus({ preventScroll: true })
     const d = (drag.current = { mode, id: e.pointerId, px: e.clientX, py: e.clientY })
+    if (mode === 'pan' && w.run && e.shiftKey && e.button === 2) {
+      d.append = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        currentTarget: e.currentTarget,
+        button: 2,
+        shiftKey: true,
+      }
+    }
     canvas.current.setPointerCapture(e.pointerId)
     if (mode === 'paint') {
       d.stroke = beginStroke(m, brush, pos.x, pos.y)
@@ -689,18 +725,27 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   }
   function move(e) {
     if (!ready) return
-    pointer.current = { clientX: e.clientX, clientY: e.clientY }
+    pointer.current = w.pointer = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      touch: e.pointerType === 'touch',
+      currentTarget: e.currentTarget,
+    }
     const d = drag.current,
       v = view.current
     if (d && d.id !== e.pointerId) return
     if (d && (d.mode === 'rotate' || d.mode === 'pan')) {
       const dx = e.clientX - d.px,
         dy = e.clientY - d.py
+      if (d.append && !d.pan && Math.hypot(dx, dy) < 5) return
       d.px = e.clientX
       d.py = e.clientY
       if (d.mode === 'rotate') v.rotate(-dx * 0.007, dy * 0.006)
       else {
-        if (dx || dy) d.pan = true
+        if (dx || dy) {
+          d.pan = true
+          w.freeCamera()
+        }
         v.pan(dx, dy)
       }
       return
@@ -727,6 +772,15 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     clearInterval(d.timer)
     if (canvas.current.hasPointerCapture(d.id)) canvas.current.releasePointerCapture(d.id)
     if (!d.stroke) {
+      if (
+        d.append &&
+        !d.pan &&
+        w.run &&
+        e.type === 'pointerup' &&
+        Math.hypot(e.clientX - d.px, e.clientY - d.py) < 5
+      ) {
+        w.down(d.append, view.current.pick(d.append))
+      }
       if (d.mode === 'pan' && !d.pan && w.pick) w.setTab('select')
       w.finish(d)
       return
@@ -752,10 +806,18 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   )
   useEffect(() => {
     function hotkey(e) {
+      if (ready && !modal && w.run && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (!e.repeat) w.saveRun()
+        return
+      }
       if (e.key === 'Escape') {
         if (modal) dialog(false)
         else if (w.run?.aim) w.command(null)
-        else if (w.run) w.toggleRun()
+        else if (w.run?.buildMenu) {
+          w.run.buildMenu = false
+          w.update()
+        } else if (w.run) w.toggleRun()
         else if (w.pick || w.selected.size || w.rotation) w.setTab('select')
         else expand(false)
         return
@@ -765,6 +827,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
       if (e.key === 'F6') e.target.blur()
       const key = e.key.toLowerCase(),
         ctrl = e.ctrlKey || e.metaKey
+      if (w.run && (key.startsWith('arrow') || (e.repeat && key === 'y'))) return
       if (!drag.current && w.hotkey(key, ctrl)) {
         e.preventDefault()
         return
@@ -792,6 +855,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   })
   const c = hover && at(m, hover.x, hover.y)
   const sourceList = [
+    ...(cat.skirmish ? [{ file: 'skirmish', name: cat.skirmish + ' · 本地对战地图' }] : []),
     ...(cat.example ? [{ file: 'example', name: cat.example }] : []),
     ...(source === 'blank' ? [{ file: 'blank', name: doc.name }] : []),
     ...allMaps.map((r) => ({ file: r.file, name: r.title + ' · ' + r.file })),
@@ -805,13 +869,23 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   const set = cat.sets[m.tileset]
   function panMini(e) {
     const box = e.currentTarget.getBoundingClientRect()
-    view.current?.center(
-      (m.width * (e.clientX - box.left)) / box.width,
-      m.height * (1 - (e.clientY - box.top) / box.height)
-    )
+    const x = (m.width * (e.clientX - box.left)) / box.width,
+      y = m.height * (1 - (e.clientY - box.top) / box.height)
+    if (w.run && e.button === 2) w.mapOrder(x, y, e.shiftKey)
+    else {
+      w.freeCamera()
+      view.current?.center(x, y)
+    }
   }
   return (
-    <div className={'terrainEditor' + (full ? ' te-expanded' : '') + (collapsed ? ' te-compact' : '')}>
+    <div
+      className={
+        'terrainEditor' +
+        (full ? ' te-expanded' : '') +
+        (collapsed ? ' te-compact' : '') +
+        (w.run ? ' te-running' : '')
+      }
+    >
       <div className="te-toolbar">
         <select
           aria-label="切换地图"
@@ -846,32 +920,43 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
             }
           }}
         />
-        <i />
-        <Button
-          icon={Undo2}
-          title="撤销 Ctrl+Z"
-          disabled={!!w.run || !history.back.length}
-          onClick={() => undo(false)}
-        />
-        <Button
-          icon={Redo2}
-          title="重做 Ctrl+Y"
-          disabled={!!w.run || !history.forward.length}
-          onClick={() => undo(true)}
-        />
-        <Button
-          icon={RefreshCcw}
-          title="恢复原始地图"
-          disabled={!!w.run}
-          onClick={() => {
-            if (window.confirm('恢复打开时的地图并清除当前草稿的地形和对象修改？')) reset()
-          }}
-        />
+        {w.run ? (
+          <Resources w={w} />
+        ) : (
+          <>
+            <i />
+            <Button
+              icon={Undo2}
+              title="撤销 Ctrl+Z"
+              disabled={!!w.run || !history.back.length}
+              onClick={() => undo(false)}
+            />
+            <Button
+              icon={Redo2}
+              title="重做 Ctrl+Y"
+              disabled={!!w.run || !history.forward.length}
+              onClick={() => undo(true)}
+            />
+            <Button
+              icon={RefreshCcw}
+              title="恢复原始地图"
+              disabled={!!w.run}
+              onClick={() => {
+                if (window.confirm('恢复打开时的地图并清除当前草稿的地形和对象修改？')) reset()
+              }}
+            />
+          </>
+        )}
         <span className="te-spacer" />
-        <small>{status}</small>
-        <Button icon={Save} title="保存浏览器草稿 Ctrl+S" onClick={save}>
-          保存
-        </Button>
+        <RunSave w={w} source={source} ready={ready} options={options} expand={() => collapse(false)} />
+        {!w.run && (
+          <>
+            <small>{status}</small>
+            <Button icon={Save} title="保存浏览器草稿 Ctrl+S" onClick={save}>
+              保存
+            </Button>
+          </>
+        )}
         <Button icon={Download} title="导出 W3E 地形" onClick={() => exportFile(true)}>
           W3E
         </Button>
@@ -887,7 +972,9 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
           <canvas
             aria-label="三维地形"
             tabIndex={-1}
-            style={{ cursor: painting || w.pick ? 'crosshair' : w.rotation ? 'alias' : 'default' }}
+            style={{
+              cursor: painting || w.pick || w.run?.aim ? 'crosshair' : w.rotation ? 'alias' : 'default',
+            }}
             className={'te-canvas' + (ready ? ' ready' : '')}
             ref={canvas}
             onPointerDown={pointerDown}
@@ -899,6 +986,8 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
               w.ghost = null
               w.pos = null
               pointer.current = null
+              w.pointer = null
+              if (w.run) w.run.hover = null
               point.current = null
               view.current?.cursor(null, brush)
               readout(null)
@@ -909,43 +998,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
           <canvas className="mt-layer" ref={shadow} />
           <canvas className="mt-layer" ref={layer} aria-label="地图模型" />
           <canvas className="mt-layer" ref={hud} />
-          <div className="te-map">
-            <div
-              className="te-mini"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId)
-                panMini(e)
-              }}
-              onPointerMove={(e) => {
-                if (e.buttons === 1) panMini(e)
-              }}
-              title="点击或拖动定位"
-            >
-              <canvas ref={mini} width={256} height={256} style={{ aspectRatio: m.width + '/' + m.height }} />
-              <canvas
-                ref={(c) => {
-                  w.mini = c
-                }}
-                className="mt-mini-points"
-                width={256}
-                height={256}
-              />
-              {camera && (
-                <i
-                  style={{
-                    width: camera.width + '%',
-                    height: camera.height + '%',
-                    top: camera.y + '%',
-                    left: camera.x + '%',
-                    transform: 'translate(-50%,-50%) rotate(' + -camera.angle + 'deg)',
-                  }}
-                />
-              )}
-            </div>
-            <span>
-              {set.name} · {m.width} × {m.height}
-            </span>
-          </div>
+          {w.run && <HeroRoster w={w} />}
           <div className="te-views">
             {[
               [Grid3X3, '网格 G', 'grid'],
@@ -954,15 +1007,42 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
               [Moon, '夜景 N', 'night'],
               [Scan, '边界遮罩 B', 'edges'],
               [Route, '寻路层 P', 'path'],
+              [
+                Move,
+                w.run ? '鼠标靠边滚动视图 · 也可按住中键拖动或使用方向键' : '鼠标靠边滚动视图',
+                'edgeScroll',
+              ],
             ].map(([icon, name, k]) => (
               <Button key={k} icon={icon} title={name} on={display[k]} onClick={() => toggle(k)} />
             ))}
             <i />
-            <Button title="查看全图" icon={Focus} onClick={() => view.current?.home(true)} />
-            <Button title="重置视角 Home" icon={RotateCcw} onClick={() => view.current?.home()} />
+            {w.run && (
+              <Button
+                title="镜头跟随选中单位 Y"
+                icon={ScanEye}
+                on={!!w.run.locked}
+                onClick={w.toggleCamera}
+              />
+            )}
+            <Button
+              title="查看全图"
+              icon={Focus}
+              onClick={() => {
+                w.freeCamera()
+                view.current?.home(true)
+              }}
+            />
+            <Button
+              title={w.run ? '重置视角' : '重置视角 Home'}
+              icon={RotateCcw}
+              onClick={() => {
+                w.freeCamera()
+                view.current?.home()
+              }}
+            />
             <Button
               title="折叠或展开面板"
-              icon={collapsed ? ChevronLeft : ChevronRight}
+              icon={w.run ? (collapsed ? ChevronUp : ChevronDown) : collapsed ? ChevronLeft : ChevronRight}
               onClick={() => collapse(!collapsed)}
             />
           </div>
@@ -980,8 +1060,23 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
           )}
           {w.run?.aim && (
             <button className="rt-target" onClick={() => w.command(null)}>
-              {w.run.aim.s?.skill.name || { move: '移动', attack: '攻击', patrol: '巡逻' }[w.run.aim.command]}
-              <span>指定目标 · Esc 取消</span>
+              {w.run.aim.item?.name ||
+                w.run.aim.s?.skill.name ||
+                (w.run.aim.id
+                  ? w.db.unit.get(w.run.aim.id)?.name
+                  : { move: '移动', attack: '攻击', patrol: '巡逻', gather: '采集', rally: '设置集结点' }[
+                      w.run.aim.command
+                    ])}
+              <span>
+                {w.run.aim.item
+                  ? w.run.aim.hint + (w.run.aim.id ? '' : ' · 可点头像')
+                  : w.run.aim.id
+                    ? '左键建造 · Shift 排队连建'
+                    : w.run.aim.command === 'rally'
+                      ? '选择地面、单位、金矿或树木'
+                      : '指定目标'}{' '}
+                · Esc 取消
+              </span>
             </button>
           )}
           {(!ready || err) && <div className="te-loading">{err || '正在载入地形与水面…'}</div>}
@@ -1016,8 +1111,61 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
                       : '')
                   : '左键绘制 · Ctrl + 单击取样 · [ ] 调整大小'}
             </span>
-            <span>{w.run ? 'Shift + 右键平移' : '右键平移'}　滚轮缩放　Alt + 拖动旋转</span>
+            <span>{w.run ? '中键拖动 · 方向键平移 · Y 跟随' : '右键平移'}　滚轮缩放　Alt + 拖动旋转</span>
           </div>
+        </div>
+        <div className="te-map" style={{ '--map-aspect': m.width / m.height }}>
+          <div
+            className="te-mini"
+            onContextMenuCapture={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            onPointerDown={(e) => {
+              if (e.button === 2) {
+                e.preventDefault()
+                e.stopPropagation()
+                canvas.current.focus({ preventScroll: true })
+                if (w.run) panMini(e)
+                return
+              }
+              if (e.button !== 0) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              panMini(e)
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons === 1) panMini(e)
+            }}
+            title={w.run ? '左键定位 · 右键下令 · Shift + 右键追加路线' : '点击或拖动定位'}
+          >
+            <canvas ref={mini} width={256} height={256} style={{ aspectRatio: m.width + '/' + m.height }} />
+            <canvas
+              ref={(c) => {
+                w.mini = c
+              }}
+              className="mt-mini-points"
+              width={256}
+              height={256}
+            />
+            {camera && (
+              <i
+                style={{
+                  width: camera.width + '%',
+                  height: camera.height + '%',
+                  top: camera.y + '%',
+                  left: camera.x + '%',
+                  transform: 'translate(-50%,-50%) rotate(' + -camera.angle + 'deg)',
+                }}
+              />
+            )}
+          </div>
+          {w.run ? (
+            <BaseShortcuts w={w} />
+          ) : (
+            <span>
+              {set.name} · {m.width} × {m.height}
+            </span>
+          )}
         </div>
         {!collapsed &&
           (painting ? <Panel {...{ m, cat, brush, change, combo, setCombo }} /> : <MapPanel w={w} />)}
@@ -1051,9 +1199,18 @@ export function TerrainEditor({ maps, id, db }) {
         const terrain = readTerrain(bytes)
         terrain.pathing = pathing
         doc = { ...meta, terrain, restored: true }
-      } else if ((cat.example && source === 'example') || maps.some((r) => r.file === source)) {
+      } else if (
+        (cat.example && source === 'example') ||
+        (cat.skirmish && source === 'skirmish') ||
+        maps.some((r) => r.file === source)
+      ) {
         const bytes = new Uint8Array(await (await api(encodeURIComponent(source))).arrayBuffer())
-        doc = openMap(parsers(), bytes, cat, source === 'example' ? cat.example : source)
+        doc = openMap(
+          parsers(),
+          bytes,
+          cat,
+          source === 'example' ? cat.example : source === 'skirmish' ? cat.skirmish : source
+        )
       } else if (source === 'blank') {
         const terrain = newTerrain(cat, 'L', 64, 64)
         terrain.pathing = makePathing(terrain, cat)

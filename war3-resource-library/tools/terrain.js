@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { read, slash, parseModel, root } from './assets.js'
-import { slk } from './data.js'
+import { slk, profiles } from './data.js'
 
 export const example =
   process.env.WAR3_TEST_MAP || 'E:/game/War3_1.27/Warcraft III Frozen Throne/Maps/Test/TestMapCliffs.w3x'
+export const skirmishMap =
+  process.env.WAR3_SKIRMISH_MAP || 'E:/game/War3_1.27/Warcraft III Frozen Throne/Maps/ZF/(2)BootyBay.w3m'
 const words = (file) => read(file).toString('utf8').split(/\r?\n/)
 const dds = (file) => slash(file) + '.dds'
 // Read only the collision flags used by the sandbox. Local path textures
@@ -12,12 +14,16 @@ const dds = (file) => slash(file) + '.dds'
 export function movementData() {
   const units = {},
     footprints = {},
+    visuals = profiles('unit'),
     balance = slk('unitbalance')
   for (const [id, u] of slk('unitdata')) {
     const b = balance.get(id)
+    const visual = visuals.get(id)
     units[id] = {
       kind: u.movetp,
       radius: +b?.collision || 0,
+      selectionScale: +visual?.legacyscale || +visual?.scale || undefined,
+      bounty: Math.round((+b?.bountyplus || 0) + ((+b?.bountydice || 0) * ((+b?.bountysides || 0) + 1)) / 2),
       path: slash(u.pathtex || ''),
       tags: (b?.type || '').toLowerCase(),
     }
@@ -40,7 +46,17 @@ export function movementData() {
       }
       footprints[slash('pathtextures/' + file)] = { width, height, cells }
     }
-  return { units, footprints }
+  const skillTech = {}
+  for (const [id, data] of profiles('ability')) {
+    if (!data.requires) continue
+    const levels = (data.requiresamount || '').split(',')
+    const required = data.requires
+      .split(',')
+      .map((key, i) => ({ id: key.trim(), level: +levels[i] || 1 }))
+      .filter((r) => /^R\w{3}$/.test(r.id))
+    if (required.length) skillTech[id] = required
+  }
+  return { units, footprints, skillTech }
 }
 export function terrainCatalog(models, textures) {
   const labels = Object.fromEntries(
@@ -127,6 +143,7 @@ export function terrainCatalog(models, textures) {
     cliffs,
     meshes,
     movement: movementData(),
+    skirmish: fs.existsSync(skirmishMap) ? path.basename(skirmishMap) : null,
     example: fs.existsSync(example) ? path.basename(example) : null,
   }
 }

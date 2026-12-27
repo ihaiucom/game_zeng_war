@@ -30,7 +30,7 @@ export function slk(name, directory = 'units') {
 }
 
 // Rawcodes are case sensitive. Field names are not.
-function profiles(type) {
+export function profiles(type) {
   if (type === 'doodad')
     return readProfiles(['doodads/doodadskins.txt', locale + 'doodads/doodadskinstrings.txt'])
   const paths = []
@@ -169,10 +169,21 @@ export function mechanics() {
     previewVersion: 6,
     sounds: soundBank(),
     relativeUpgradeCost: !!number(misc.RelativeUpgradeCost),
+    pawnItemRate: number(misc.PawnItemRate),
+    revival: Object.fromEntries(
+      Object.entries(misc)
+        .filter(([key]) => /^(Hero(Max)?Revive|Revive)/.test(key))
+        .map(([key, value]) => [key, parseFloat(value)])
+    ),
   }
   for (const key of [
     'MaxHeroLevel',
     'HeroAbilityLevelSkip',
+    'CallForHelp',
+    'CreepCallForHelp',
+    'GuardDistance',
+    'MaxGuardDistance',
+    'GuardReturnTime',
     'DefenseArmor',
     'StrAttackBonus',
     'StrHitPointBonus',
@@ -384,6 +395,7 @@ function saveObjects({ items, itemText, units, destructables, render, editor }) 
       model: art(p.file, 'mdx'),
       tint: tint(p, 'color'),
       type: types[r.class] || r.class,
+      pickRandom: r.pickrandom === '1',
       description: render(p.ubertip || p.description),
       level: number(r.level),
       hp: number(r.hp),
@@ -399,6 +411,7 @@ function saveObjects({ items, itemText, units, destructables, render, editor }) 
       droppable: r.droppable === '1',
       abilities: ids(r.abillist),
       requires: ids(p.requires).map((code) => render(itemText.get(code)?.name || code)),
+      requirementIds: ids(p.requires),
       sellers: units.filter((u) => u.building?.shop.includes(id)).map((u) => u.id),
     })
   }
@@ -586,6 +599,7 @@ export function convertData() {
     for (const key of [
       'hp',
       'manan',
+      'mana0',
       'def',
       'defup',
       'regenhp',
@@ -708,6 +722,7 @@ export function convertData() {
       learn,
       auto,
       train: ids(p.trains),
+      revives: number(p.revive) === 1,
       build: ids(p.builds),
       requires: ids(p.requires),
     })

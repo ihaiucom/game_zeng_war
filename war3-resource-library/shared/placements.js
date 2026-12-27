@@ -50,12 +50,17 @@ function loadFiles(p, map) {
     scene = new p.doo.File()
   scene.version = 8
   scene.u1[0] = 11
-  const version = map.getMapInformation()?.getBuildVersion() || 127
+  const info = map.getMapInformation()
+  const version = info?.getBuildVersion() || 127
+  const dropTables = new Map(info?.randomItemTables?.map((t) => [t.id, t.sets]))
   const a = map.get('war3mapUnits.doo'),
     b = map.get('war3map.doo')
   if (a) units.load(a.arrayBuffer(), version)
   if (b) scene.load(b.arrayBuffer(), version)
-  return { units, scene, version }
+  return { units, scene, version, dropTables }
+}
+function readDrops(sets) {
+  return sets.map((set) => set.items.map(({ id, chance }) => ({ id, chance })))
 }
 export function readObjects(p, doc, db) {
   if (doc.objects) return doc.objects
@@ -65,7 +70,7 @@ export function readObjects(p, doc, db) {
     ])
   const map = new p.Map()
   map.load(doc.original, true)
-  const { units, scene } = loadFiles(p, map)
+  const { units, scene, dropTables } = loadFiles(p, map)
   const types = new Set(db.destructibles.map((r) => r.id))
   function read(r, index, unit) {
     const group = unit
@@ -77,6 +82,7 @@ export function readObjects(p, doc, db) {
         : 'doodads'
     const [x, y, z] = r.location,
       number = unit ? r.creationNumber : r.editorId
+    const table = unit ? r.droppedItemTable : r.itemTable
     const o = placement(
       group,
       r.id,
@@ -90,9 +96,8 @@ export function readObjects(p, doc, db) {
         scale: Array.from(r.scale),
         life: unit ? r.hitpoints : r.life,
         alt: z - ground(doc.terrain, { x, y }),
-        drops: (r.droppedItemSets || r.itemSets).map((set) =>
-          set.items.map(({ id, chance }) => ({ id, chance }))
-        ),
+        drops: readDrops(dropTables.get(table) || r.droppedItemSets || r.itemSets),
+        ...(dropTables.has(table) ? { dropTable: table } : {}),
       }
     )
     if (unit)
@@ -113,7 +118,7 @@ export function readObjects(p, doc, db) {
   ])
 }
 
-function assignObject(p, m, r, o, version) {
+function assignObject(p, m, r, o, version, dropTables) {
   const unit = isUnitFile(o)
   if (!r) {
     r = unit ? new p.unitsdoo.Unit() : new p.doo.Doodad()
@@ -133,7 +138,11 @@ function assignObject(p, m, r, o, version) {
   r.angle = (o.angle * Math.PI) / 180
   const SetType = unit ? p.unitsdoo.DroppedItemSet : p.doo.RandomItemSet,
     Item = unit ? p.unitsdoo.DroppedItem : p.doo.RandomItem
-  const drops = o.drops.map((items) =>
+  // Retain the shared table unless this instance's drops were edited.
+  const shared = dropTables.get(o.dropTable)
+  const linked = shared && JSON.stringify(readDrops(shared)) === JSON.stringify(o.drops)
+  r[unit ? 'droppedItemTable' : 'itemTable'] = linked ? o.dropTable : -1
+  const drops = (linked ? [] : o.drops).map((items) =>
     Object.assign(new SetType(), {
       items: items.map(({ id, chance }) => Object.assign(new Item(), { id, chance })),
     })
@@ -161,7 +170,7 @@ function assignObject(p, m, r, o, version) {
 
 export function writeObjects(p, map, doc) {
   if (!doc.objects || (doc.original && !doc.objectsEdited && !doc.terrainEdited)) return []
-  const { units, scene, version } = loadFiles(p, map)
+  const { units, scene, version, dropTables } = loadFiles(p, map)
   const changed = []
   for (const [unit, file, prop, key] of [
     [true, units, 'units', 'war3mapUnits.doo'],
@@ -176,7 +185,7 @@ export function writeObjects(p, map, doc) {
           if (doc.terrainEdited) r.location[2] = ground(doc.terrain, o) + o.alt
           return r
         }
-        return assignObject(p, doc.terrain, r, o, version)
+        return assignObject(p, doc.terrain, r, o, version, dropTables)
       })
     const bytes = file.save(version)
     map.set(key, bytes)

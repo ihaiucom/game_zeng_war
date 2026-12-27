@@ -9,13 +9,22 @@ import { png } from './models.js'
 import { HD, indexFiles, norm, resolveTexture, stem } from '../shared/catalog.js'
 import './build.js'
 import { convertData } from './data.js'
-import { terrainCatalog, example } from './terrain.js'
+import { terrainCatalog, example, skirmishMap } from './terrain.js'
 import { launchTest } from './testMap.js'
 
 const port = Number(process.env.PORT || 4173)
 const objects = ['buffs', 'items', 'destructibles', 'doodads']
 const tables = ['units', 'skills', ...objects, 'mechanics', 'maps', 'models', 'textures']
 const load = (f) => fs.readFileSync(path.join(out, f))
+const needsDataUpdate = () => {
+  const meta = JSON.parse(load('mechanics.json'))
+  return (
+    meta.previewVersion !== 6 ||
+    !meta.revival ||
+    meta.pawnItemRate === undefined ||
+    meta.CallForHelp === undefined
+  )
+}
 if (
   [...tables, 'coverage'].some(
     (name) => !objects.includes(name) && !fs.existsSync(path.join(out, name + '.json'))
@@ -23,10 +32,7 @@ if (
 ) {
   process.argv[2] = 'all'
   await import('./convert.js')
-} else if (
-  objects.some((name) => !fs.existsSync(path.join(out, name + '.json'))) ||
-  JSON.parse(load('mechanics.json')).previewVersion !== 6
-) {
+} else if (objects.some((name) => !fs.existsSync(path.join(out, name + '.json'))) || needsDataUpdate()) {
   convertData()
 }
 
@@ -149,6 +155,7 @@ const server = http.createServer(async (req, res) => {
         return send(terrainCache, 'json')
       }
       if (name === 'example' && fs.existsSync(example)) return send(fs.readFileSync(example), 'w3x')
+      if (name === 'skirmish' && fs.existsSync(skirmishMap)) return send(fs.readFileSync(skirmishMap), 'w3x')
       if (maps.has(key)) return send(fs.readFileSync(path.join(mapsDir, maps.get(key).file)), 'w3x')
     }
     if (kind === 'landscape') {

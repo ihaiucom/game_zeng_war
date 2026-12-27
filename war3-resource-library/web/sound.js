@@ -197,7 +197,7 @@ export function soundtrack(bank, demo) {
     }
     // Successive building stages can share the very same construction loop.
     // A future phase must not cancel the loop currently in progress.
-    const loops = new Set()
+    const loops = new Set(state.loops)
     for (const cue of cues) {
       if (!cue.loop) {
         if (last < cue.start && time >= cue.start && (!cue.speech || state.speech))

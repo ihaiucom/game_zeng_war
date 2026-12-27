@@ -1,8 +1,11 @@
 import { categories, placement, worldPos, cellPos, readObjects } from '../shared/placements.js'
 import { clamp, writeTerrain } from '../shared/terrain.js'
 import { prepareRun, order, halt } from './mapRuntime.js'
-import { armSkill, requestCast, active } from './runSkills.js'
+import { armSkill, requestCast, active, commandSkills } from './runSkills.js'
 import { combatant } from './runUnits.js'
+import { heroesOf, revivalAt } from './heroes.js'
+import { targetItem } from './shop.js'
+import { openBase, bank, placeBuilding, gatherer, town, idleWorker } from './economy.js'
 import { unlockSound } from './sound.js'
 
 const snap = (n, size) => Math.round(n / size) * size
@@ -25,6 +28,7 @@ export function mapTools(doc, db, cat, p) {
     db,
     doc,
     movement: cat.movement,
+    opening: openBase(doc) ? 'human' : 'placed',
     water: cat.sets[m.tileset].water,
     selected: new Set(),
     hits: [],
@@ -38,7 +42,7 @@ export function mapTools(doc, db, cat, p) {
     rotation: false,
     current: () => w.run?.actors || doc.objects,
     row: (o) => tables[o?.group]?.get(o?.id) || lookup[o?.id],
-    get: () => w.current().filter((o) => w.selected.has(o.key)),
+    get: () => w.current().filter((o) => w.selected.has(o.key) && !o.hidden),
     main: () => {
       const group = w.get()
       return group.find((a) => w.run && a.key === w.run.primary) || group.at(-1)
@@ -47,6 +51,23 @@ export function mapTools(doc, db, cat, p) {
       if (!w.run) return
       w.run.aim = command ? { command, a: w.main() } : null
       w.update()
+    },
+    toggleCamera() {
+      if (!w.run) return
+      const o = w.main()
+      if (!w.run.locked && (!o || o.dead)) return w.notify('请先选择要跟随的单位')
+      w.run.locked = !w.run.locked
+      if (w.run.locked) w.view.center(...cellPos(m, o))
+      w.update()
+    },
+    freeCamera() {
+      if (!w.run?.locked) return
+      w.run.locked = false
+      w.update()
+    },
+    mapOrder(x, y, append) {
+      w.run.aim = null
+      order(w, worldPos(m, x, y), null, 'smart', append)
     },
     speak() {},
     setTab(tab) {
@@ -70,6 +91,7 @@ export function mapTools(doc, db, cat, p) {
     select(o, extend = false) {
       if (w.run) {
         w.run.primary = o?.key
+        w.run.buildMenu = false
         w.run.detail = null
         w.run.aim = null
       }
@@ -90,6 +112,55 @@ export function mapTools(doc, db, cat, p) {
       w.select(o)
       w.view.center(...cellPos(m, o))
     },
+    itemPortrait(o) {
+      const aim = w.run?.aim
+      if (!aim?.item || aim.id) return false
+      targetItem(w, aim, null, o)
+      w.update()
+      return true
+    },
+    heroOrder(hero, append = false) {
+      if (!w.run) return
+      if (w.run.aim?.item) return w.command(null)
+      if (hero.dead || hero.hidden || hero.inside) return w.notify('此英雄当前无法跟随')
+      if (
+        !w
+          .get()
+          .some((a) => a !== hero && a.player === hero.player && !a.dead && (a.speed || a.row?.train?.length))
+      )
+        return w.notify('请先选择己方单位或生产建筑')
+      w.run.aim = null
+      w.run.buildMenu = false
+      order(w, hero, hero, 'portrait', append)
+    },
+    hero(hero, center = false) {
+      if (!hero) return
+      if (w.itemPortrait(hero)) return
+      if (w.run.aim?.command === 'rally') return w.heroOrder(hero)
+      const target = hero.dead ? revivalAt(w.run, hero).altar : hero
+      if (!target) return w.notify(hero.row.name + ' 已阵亡，请先建造祭坛')
+      if (w.main() !== target || w.selected.size !== 1 || w.run.aim) w.select(target)
+      if (center) w.view.center(...cellPos(m, target))
+    },
+    home() {
+      const hall = w.run.units.find((a) => !a.dead && a.player === 0 && town(a))
+      if (hall) w.focus(hall)
+    },
+    idle() {
+      const workers = w.run.units.filter(idleWorker)
+      if (!workers.length) return w.notify('没有空闲工人')
+      w.focus(workers[(workers.indexOf(w.main()) + 1) % workers.length])
+    },
+    build(a, id) {
+      w.run.aim = { command: 'build', a, id }
+      w.update()
+    },
+    togglePause() {
+      if (!w.run) return
+      if (w.run.paused && w.sound) unlockSound()
+      w.run.paused = !w.run.paused
+      w.update()
+    },
     toggleRun() {
       unlockSound()
       w.ghost = null
@@ -97,13 +168,24 @@ export function mapTools(doc, db, cat, p) {
       w.rotation = false
       w.view.cursor(null, {})
       if (w.run) {
+        w.saveRun?.('auto')
         w.run.aim = null
+        w.run.hover = null
+        w.run.selection = new Set(w.selected)
         w.last = w.run
         w.run = null
         w.tab = 'select'
       } else {
         w.run = prepareRun(w, w.last)
-        if (!w.get().some((o) => !o.dead)) {
+        if (w.last && !w.selected.size && w.last.selection) w.selected = new Set(w.last.selection)
+        if (!w.last && bank(w.run).start) {
+          w.home()
+          const o = w.main()
+          if (o) {
+            const [x, y] = cellPos(m, o)
+            w.view.battle?.(x + 1.1, y + 1.9)
+          }
+        } else if (!w.get().some((o) => !o.dead)) {
           const first = w.run.actors.find((o) => o.group === 'units' && !o.dead && o.player === 0)
           if (first) w.focus(first)
         }
@@ -121,6 +203,7 @@ export function mapTools(doc, db, cat, p) {
       w.selected = new Set(w.get().map((o) => o.key))
       w.last = null
       w.marker = null
+      if (bank(w.run).start) w.home()
       w.update()
     },
     hit(e) {
@@ -249,16 +332,22 @@ export function mapTools(doc, db, cat, p) {
       if (w.run?.aim) {
         const { a, s, command } = w.run.aim
         if (e.button === 2) w.run.aim = null
-        else if (s) requestCast(w, a, s, w.pos, item)
+        else if (w.run.aim.item) targetItem(w, w.run.aim, w.pos, item)
+        else if (command === 'build') {
+          if (w.pos && placeBuilding(w, a, w.run.aim.id, w.pos, e.shiftKey) && !e.shiftKey) {
+            w.run.aim = null
+            w.run.buildMenu = false
+          }
+        } else if (s) requestCast(w, a, s, w.pos, item)
         else if (w.pos || item) {
-          order(w, w.pos || item, command === 'attack' ? item : null, command)
+          order(w, w.pos || item, command === 'patrol' ? null : item, command, e.shiftKey)
           w.run.aim = null
         }
         w.update()
         return
       }
       if (w.run && e.button === 2) {
-        if (w.pos || item) order(w, w.pos || item, item)
+        if (w.pos || item) order(w, w.pos || item, item, 'smart', e.shiftKey)
         return
       }
       if (w.pick && w.ghost && !e.ctrlKey) {
@@ -290,7 +379,7 @@ export function mapTools(doc, db, cat, p) {
     },
     move(d, e, pos) {
       w.cursor(pos)
-      if (w.run?.aim) {
+      if (w.run) {
         const hit = w.hit(e)
         w.run.hover = hit ? w.current().find((o) => o.key === hit.key) : null
       }
@@ -353,22 +442,29 @@ export function mapTools(doc, db, cat, p) {
             )
             sim.primary = null
             sim.aim = null
+            sim.buildMenu = false
             sim.detail = null
           }
           w.update()
         } else if (ctrl) return false
-        else if (key === 'f1') {
-          const hero = sim.actors.find((a) => !a.dead && a.player === 0 && a.row?.type === '英雄')
-          if (hero) w.focus(hero)
-        } else if (key === ' ') {
-          w.run.paused = !w.run.paused
+        else if (key === 'y') w.toggleCamera()
+        else if (key === 'f8') w.idle()
+        else if (key === 'home') w.home()
+        else if (key === 'b' && actor?.row?.build?.length) {
+          sim.buildMenu = !sim.buildMenu
+          sim.aim = null
           w.update()
-        } else if (key === 's' || key === 'h') halt(w, key === 'h')
+        } else if (key === 'g' && gatherer(actor)) w.command('gather')
+        else if (key === 'r' && actor?.row?.train?.length) w.command('rally')
+        else if (/^f[123]$/.test(key)) {
+          w.hero(heroesOf(sim)[Number(key[1]) - 1], true)
+        } else if (key === ' ') w.togglePause()
+        else if (key === 's' || key === 'h') halt(w, key === 'h')
         else if (actor && ['a', 'm', 'p'].includes(key))
           w.command({ a: 'attack', m: 'move', p: 'patrol' }[key])
         else if (actor && 'qwer'.includes(key)) {
-          const slot = actor.skills.filter((s) => s.learn || active(s))['qwer'.indexOf(key)]
-          if (slot) armSkill(w, actor, slot)
+          const slot = commandSkills(actor)['qwer'.indexOf(key)]
+          if (slot && (slot.learn || active(slot))) armSkill(w, actor, slot)
         } else return false
       } else if (key === 'escape' || (key === 'v' && !ctrl)) w.setTab('select')
       else if (!ctrl && ['t', 'u', 'i', 'd', 'o'].includes(key))

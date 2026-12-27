@@ -1,16 +1,20 @@
 import { statsAt } from '../shared/catalog.js'
 import { placement } from '../shared/placements.js'
 import { clamp } from '../shared/terrain.js'
-import { landing, mobile } from './navigation.js'
+import { landing, mobile, distance } from './navigation.js'
+import { callForHelp } from './runCombat.js'
+import { rollDrops } from './loot.js'
 
 export const combatant = (o) => o?.group === 'units' && o.id !== 'sloc'
 export function spawn(o, w) {
-  const row = w.row(o)
-  const stats = row?.stats ? statsAt(row, Math.max(o.level, 1), w.db.mechanics) : {}
+  return createActor(o, w.row(o), w.db, w.movement)
+}
+function createActor(o, row, db, movement) {
+  const stats = row?.stats ? statsAt(row, Math.max(o.level, 1), db.mechanics) : {}
   const max = Math.max(1, Math.round(stats.hp || row?.hp || 100)),
     hp = Math.round(max * (o.life < 0 || o.life === 255 ? 1 : o.life / 100))
   const mana = Math.max(0, Math.round(stats.manan || 0)),
-    motion = w.movement?.units[o.id] || {}
+    motion = movement?.units[o.id] || {}
   const kind = motion.kind || (stats.moveheight > 30 ? 'fly' : 'foot')
   const skills = []
   for (const id of new Set([
@@ -18,7 +22,7 @@ export function spawn(o, w) {
     ...(row?.abilities || []),
     ...o.skills.map((s) => s.id),
   ])) {
-    const skill = w.db.skill?.get(id)
+    const skill = db?.skill?.get(id)
     if (!skill?.levels?.length) continue
     const saved = o.skills.find((s) => s.id === id),
       learn = !!row?.learn?.includes(id)
@@ -79,10 +83,17 @@ function innate(skills) {
     }
   return mods
 }
-export function stop(a) {
+export function stop(a, preserveOrders = false) {
+  if (!preserveOrders) a.orders = []
+  a.following = null
+  a.followSlot = null
+  a.inside = false
+  a.job = null
   a.path = []
   a.target = null
   a.fire = null
+  a.closing = false
+  a.recoverUntil = 0
   a.walkTo = null
   a.cast = null
   a.task++
@@ -92,6 +103,8 @@ export function stop(a) {
   a.patrol = null
   a.march = null
   a.autoTarget = false
+  a.alert = null
+  a.guard = null
   a.squad = null
   a.mode = a.dead ? 'death' : 'stand'
 }
@@ -126,8 +139,56 @@ export function fx(sim, props) {
   if (sim.effects.length > 480) sim.effects.shift()
   sim.effects.push({ key: 'fx-' + ++sim.serial, start: sim.time, duration: 0.8, ...props })
 }
-export function hurt(sim, b, amount, type = 'spells') {
-  if (!b || b.dead || b.mods.immune || amount <= 0 || !Number.isFinite(amount)) return
+export const nextLevel = (a) => (a.level + 1) * 100
+function reward(sim, a, b) {
+  const base = sim.banks?.[a?.player]
+  if (
+    !base?.start ||
+    a.player === b.player ||
+    b.player === 15 ||
+    !combatant(b) ||
+    b.temporary ||
+    b.row?.building
+  )
+    return
+  const gold = b.player >= 12 ? b.motion.bounty : 0
+  if (gold > 0) {
+    base.gold += gold
+    fx(sim, { label: '+' + gold, x: b.x, y: b.y, color: '#ffdc62', above: 175, duration: 1.4 })
+  }
+  // The sandbox shares experience between nearby, non-summoned heroes.
+  const heroes = sim.units.filter(
+    (u) =>
+      !u.dead &&
+      !u.temporary &&
+      u.player === a.player &&
+      u.row?.type === '英雄' &&
+      u.level < (b.player >= 12 ? 5 : 10) &&
+      distance(u, b) < 1200
+  )
+  if (!heroes.length) return
+  const xp = Math.round((20 + 20 * (b.row?.level || b.level || 1)) / heroes.length)
+  for (const h of heroes) {
+    h.xp = (h.xp || 0) + xp
+    if (h.xp >= nextLevel(h)) {
+      h.xp -= nextLevel(h)
+      const before = statsAt(h.row, h.level, sim.mechanics)
+      h.level++
+      h.points++
+      const after = statsAt(h.row, h.level, sim.mechanics)
+      for (const k of ['str', 'agi', 'int', 'hp', 'manan', 'regenhp', 'regenmana', 'def', 'bonus'])
+        h.stats[k] += after[k] - before[k]
+      h.hp += after.hp - before.hp
+      h.max += after.hp - before.hp
+      h.mana += after.manan - before.manan
+      h.maximumMana += after.manan - before.manan
+      fx(sim, { label: '等级 ' + h.level, x: h.x, y: h.y, color: '#ffe681', above: 180, duration: 1.6 })
+    } else fx(sim, { label: '+' + xp + ' 经验', x: h.x, y: h.y, color: '#cee1ff', above: 155, duration: 1.2 })
+  }
+}
+export function hurt(sim, b, amount, type = 'spells', attacker) {
+  if (b?.site && !b.site.started) return
+  if (!b || b.dead || b.hidden || b.inside || b.mods.immune || amount <= 0 || !Number.isFinite(amount)) return
   if ((type === 'spells' && b.mods.magicImmune) || (type !== 'spells' && b.mods.ethereal)) return
   const armor = ['small', 'medium', 'large', 'fort', 'normal', 'hero', 'divine', 'none'].indexOf(b.row?.armor)
   const ratio = sim.mechanics?.damage?.[type]?.[armor] ?? 1
@@ -153,6 +214,11 @@ export function hurt(sim, b, amount, type = 'spells') {
     if (!points) return
   }
   b.hp = Math.max(0, b.hp - points)
+  if (combatant(b) && combatant(attacker)) callForHelp(sim, b, attacker)
+  if (b.effects.some((e) => e.interruptOnDamage)) {
+    b.effects = b.effects.filter((e) => !e.interruptOnDamage)
+    refresh(b)
+  }
   b.hit = sim.time + 0.14
   fx(sim, {
     label: '−' + points,
@@ -161,7 +227,10 @@ export function hurt(sim, b, amount, type = 'spells') {
     y: b.y,
     above: (b.stats.moveheight || 0) + 110,
   })
-  if (!b.hp) kill(sim, b)
+  if (!b.hp) {
+    kill(sim, b)
+    reward(sim, attacker, b)
+  }
   return points
 }
 export function kill(sim, b) {
@@ -173,6 +242,21 @@ export function kill(sim, b) {
   b.effects = []
   b.mods = {}
   if (b.group === 'destructibles' || b.row?.building) sim.rebuild = true
+  if (b.site?.ore) b.site.ore.hidden = false
+  if (b.drops?.length && sim.itemCatalog && !b.dropped) {
+    b.dropped = true
+    const reserved = []
+    const probe = { radius: 16, mask: 2, flying: false }
+    for (const row of rollDrops(b.drops, sim.itemCatalog)) {
+      const point = landing(sim, probe, b, reserved, 12, 76) || b
+      const o = placement('items', row.id, 'loot-' + ++sim.serial, -1, point)
+      const item = createActor(o, row)
+      item.runtime = true
+      sim.actors.push(item)
+      reserved.push({ ...probe, x: item.x, y: item.y })
+      fx(sim, { x: item.x, y: item.y, label: row.name, color: '#ffda82', above: 75, duration: 1.8 })
+    }
+  }
 }
 export function heal(sim, b, value) {
   const delta = Math.max(0, Math.min(b.max - b.hp, value))

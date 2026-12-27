@@ -1,5 +1,6 @@
 import { distance } from './navigation.js'
 import { combatant } from './runUnits.js'
+import { dropTarget } from './runCombat.js'
 import {
   blockedReason,
   castRange,
@@ -28,13 +29,13 @@ export function setAutomation(w, key, value) {
       a.cast = null
       a.mode = 'stand'
     }
-    if ((key === 'autoAttack' || key === 'pursue') && !value && a.autoTarget) {
-      a.target = null
-      a.autoTarget = false
-      a.walkTo = null
-      a.fire = null
-      a.path = []
-      if (!a.cast && !a.dead) a.mode = 'stand'
+    if ((key === 'autoAttack' || key === 'pursue') && !value) {
+      a.alert = null
+      if (a.autoTarget || a.guard?.returning) {
+        dropTarget(a)
+        a.guard = null
+        if (!a.cast && !a.dead) a.mode = 'stand'
+      }
     }
     if (key === 'autoAttack' || key === 'pursue') a.check = 0
     a.nextAuto = 0
@@ -158,7 +159,7 @@ export function autoCast(w, a) {
   const friends = [],
     foes = []
   for (const b of sim.units) {
-    if (b.dead || !combatant(b)) continue
+    if (b.dead || b.inside || b.hidden || !combatant(b)) continue
     if (b.player === a.player) friends.push(b)
     else if (b.player !== 15 && !b.mods.invisible && !b.mods.immune) foes.push(b)
   }

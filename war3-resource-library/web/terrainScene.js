@@ -18,6 +18,8 @@ const fragment = `
 precision highp sampler2DArray;
 uniform sampler2DArray atlas, ocean;
 uniform sampler2D paths;
+uniform sampler2D sight;
+uniform float useSight;
 uniform vec2 size;
 uniform vec4 waterColors[4];
 uniform vec4 cursor;
@@ -58,6 +60,7 @@ void main(){
    rgb*=light*surface.w;
  }
  if(night>.5)rgb*=surface.x>1.5?vec3(.68,.8,1.):vec3(.38,.61,.83);
+ if(useSight>.5)rgb*=texture(sight,world.xy/size).r;
  if(showEdges>.5)rgb*=mix(1.,.24,smoothstep(.1,.9,surface.z));
  vec2 fw=max(fwidth(world.xy),vec2(.00001));
  if(showGrid>.5){
@@ -442,6 +445,8 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
     showGrid: 0,
     showEdges: 1,
     showPaths: 0,
+    sight: null,
+    useSight: 0,
     night: 0,
     blight: m.tiles.length,
     clock: 0,
@@ -630,12 +635,38 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
     .catch((e) => {
       if (!stopped) callbacks.error(e.message)
     })
+  let currentFog, version
   return {
     home,
+    cameraState: () => ({ x: focus.x, y: focus.y, angle, tilt, distance }),
+    restoreCamera(state) {
+      angle = state.angle
+      tilt = state.tilt
+      distance = state.distance
+      center(state.x, state.y)
+    },
+    vision(fog) {
+      if (fog === currentFog && version === fog?.version) return
+      if (currentFog !== fog) {
+        uniforms.sight.value?.dispose()
+        currentFog = fog
+        const tex = fog ? new T.DataTexture(fog.pixels, fog.width, fog.height, T.RedFormat) : null
+        if (tex) tex.magFilter = tex.minFilter = T.LinearFilter
+        uniforms.sight.value = tex
+        uniforms.useSight.value = fog ? 1 : 0
+      }
+      version = fog?.version
+      if (fog) uniforms.sight.value.needsUpdate = true
+      dirty = true
+    },
     zoom,
     pan,
     rotate,
     center,
+    battle(x, y) {
+      distance = 18.5
+      center(x, y)
+    },
     pick,
     cursor,
     options,
@@ -651,6 +682,7 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
       uniforms.atlas.value?.dispose()
       uniforms.ocean.value?.dispose()
       paths.dispose()
+      uniforms.sight.value?.dispose()
       land.dispose()
       sea.dispose()
       gl.dispose()

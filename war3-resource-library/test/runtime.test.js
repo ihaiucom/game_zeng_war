@@ -9,8 +9,10 @@ import { placement } from '../shared/placements.js'
 import { prepareRun, tickRun, order, halt } from '../web/mapRuntime.js'
 import { canStand, distance, formUp } from '../web/navigation.js'
 import { armSkill, learnSkill, requestCast, blockedReason, active, kindOf } from '../web/runSkills.js'
-import { kill } from '../web/runUnits.js'
+import { hurt, kill } from '../web/runUnits.js'
 import { setAutomation } from '../web/runAI.js'
+import { buildingSelectionRadius } from '../web/mapScene.js'
+import { captureRun, mapIdentity, restoreRun } from '../web/runSnapshots.js'
 
 const catalog = {
   sets: { L: { tiles: ['Ldrt'], cliffs: ['CLdi'], water: { height: -0.7 } } },
@@ -30,6 +32,23 @@ const db = skip
       destructibles: index('destructibles'),
       mechanics: read('mechanics'),
     }
+test(
+  'building selection rings scale with each base, including upgrades and resized placements',
+  { skip },
+  () => {
+    const radius = (id, scale) => buildingSelectionRadius({ movement }, id, scale)
+    const farm = radius('hhou')
+    assert.ok(farm > 90 && farm < 125)
+    assert.ok(radius('hbar') > farm)
+    for (const id of ['htow', 'hkee', 'hcas', 'ogre', 'unpl', 'etol']) {
+      const unit = movement.units[id]
+      const footprint = movement.footprints[unit.path]
+      assert.ok(radius(id) >= Math.max(footprint.width, footprint.height) * 16, id)
+      assert.ok(radius(id) > unit.radius && radius(id) > farm, id)
+    }
+    assert.equal(radius('htow', [1, 1.5, 1]), radius('htow') * 1.5)
+  }
+)
 function match(rows, edit) {
   const terrain = newTerrain(catalog, 'L', 32, 32)
   edit?.(terrain)
@@ -124,12 +143,15 @@ test('a squad files through a narrow opening without crossing painted obstacles'
     for (let x = 61; x < 65; x++) m.pathing[y * 128 + x] |= 2
   }
   w.run = prepareRun(w)
-  order(w, { x: 720, y: 0 }, null)
+  const goal = { x: 720, y: 0 }
+  const slots = formUp(w.run, w.run.units, goal)
+  order(w, goal, null)
   for (let i = 0; i < 450; i++) {
     tickRun(w, 1 / 30)
     for (const a of w.run.units) assert.ok(canStand(w.run, a, a))
   }
-  for (const a of w.run.units) assert.ok(a.x > 670 && !a.path.length)
+  for (const { dest } of slots)
+    assert.ok(w.run.units.some((a) => a.x > 600 && !a.path.length && distance(a, dest) < 1))
 })
 test('manual casts approach the target, spend mana once, and channel until stopped', { skip }, () => {
   const w = match([
@@ -368,3 +390,239 @@ test('mapped active ability levels release without invalidating simulation state
       for (const e of w.run.effects) assert.ok(Number.isFinite(e.duration), s.id)
     }
 })
+
+const mixed = ['hmtm', 'Hamg', 'hmpr', 'hrif', 'hfoo', 'hkni', 'hfoo', 'hrif'].map((id, i) => [
+  id,
+  -785 + Math.floor(i / 3) * 83,
+  ((i % 3) - 1) * 90,
+])
+function checkRanks(units, axis, gap) {
+  for (const a of units)
+    for (const b of units) {
+      if (a !== b) assert.ok(distance(a, b) >= gap, a.id + ' / ' + b.id + ' too close')
+      if (a.row.attacks[0].range + 160 <= b.row.attacks[0].range)
+        assert.ok(a[axis] > b[axis], a.id + ' behind ' + b.id)
+    }
+}
+test(
+  'mixed squads open up in motion, re-form after a queued right angle and cover a leader',
+  { skip },
+  () => {
+    const w = match(mixed)
+    order(w, { x: 610, y: 0 }, null, 'attack')
+    order(w, { x: 610, y: 620 }, null, 'smart', true)
+    tickRun(w, 3.6)
+    checkRanks(w.run.units, 'x', 117)
+    tickRun(w, 16)
+    checkRanks(w.run.units, 'y', 148)
+    assert.ok(w.run.units.every((a) => !a.path.length && !a.orders.length))
+    const group = match([...mixed, ['Hpal', 700, 0]])
+    const leader = group.run.units.at(-1)
+    order(group, leader, leader, 'portrait')
+    tickRun(group, 10)
+    checkRanks(group.run.units.slice(0, -1), 'x', 142)
+    assert.ok(group.run.units.slice(0, -1).every((o) => o.following === leader && distance(o, leader) > 145))
+  }
+)
+test(
+  'combat ranges ignore disabled weapons, use upgraded ground attacks, and keep unarmed support behind',
+  { skip },
+  () => {
+    const w = match([
+      ['hrif', -200, 0],
+      ['hfoo', 0, 0],
+      ['hmpr', 200, 0],
+      ['Hamg', 310, 0],
+    ])
+    const [rifle, front, priest, support] = w.run.units
+    rifle.row = {
+      ...rifle.row,
+      attacks: [
+        { range: 70, enabled: false },
+        { range: 90, targets: 'air' },
+        { range: 800, targets: 'ground' },
+      ],
+    }
+    support.row = { ...support.row, attacks: [] }
+    for (const type of ['block', 'column', 'line', 'wedge']) {
+      w.run.formation = type
+      const slots = formUp(w.run, w.run.units, { x: 600, y: 0 })
+      const x = (a) => slots.find((p) => p.a === a).dest.x
+      assert.ok(x(front) > x(priest) && x(priest) >= x(rifle) && x(rifle) > x(support), type)
+    }
+  }
+)
+test('restoring an airborne missile and channeled waves keeps timers and actor references', { skip }, () => {
+  const rows = [
+    ['Hmkg', 0, -80, { level: 5 }],
+    ['Hamg', 0, 120, { level: 5 }],
+    ['ogru', 530, 0, { player: 1 }],
+  ]
+  const w = match(rows)
+  w.run.autoAttack = false
+  const [caster, mage, target] = w.run.units
+  for (const [actor, id] of [
+    [caster, 'AHtb'],
+    [mage, 'AHbz'],
+  ]) {
+    const spell = slot(actor, id)
+    learnSkill(w, actor, spell)
+    assert.ok(requestCast(w, actor, spell, target, target))
+  }
+  tickRun(w, 0.55)
+  const key = mapIdentity(w.doc)
+  const snapshot = structuredClone(captureRun(w, key))
+  assert.ok(snapshot.state.tasks.some((e) => e.kind === 'impact'))
+  assert.ok(snapshot.state.tasks.some((e) => e.kind === 'pulse'))
+  const next = match(rows)
+  restoreRun(next, snapshot, mapIdentity(next.doc))
+  assert.equal(next.run.actors[0].source, next.doc.objects[0])
+  assert.equal(next.run.tasks.find((e) => e.kind === 'impact').b, next.run.units[2])
+  assert.equal(next.run.units[1].cast.s, slot(next.run.units[1], 'AHbz'))
+  tickRun(next, 6)
+  assert.equal(next.run.time, w.run.time)
+  next.run.paused = false
+  tickRun(next, 2)
+  tickRun(w, 2)
+  assert.ok(next.run.units[2].hp < target.max)
+  assert.equal(next.run.units[2].hp, target.hp)
+  assert.equal(next.run.tasks.length, w.run.tasks.length)
+  assert.equal(next.run.units[0].mana, caster.mana)
+  next.run = prepareRun(next, next.run)
+  assert.equal(next.run.units[2].hp, target.hp)
+})
+
+test(
+  'turning a mixed formation keeps its assigned slots free even when the last rank starts in front',
+  { skip },
+  () => {
+    const ids = [...mixed.map(([id]) => id), 'hfoo']
+    for (const shape of ['block', 'line', 'wedge', 'column']) {
+      for (let i = 0; i < 12; i++) {
+        const w = match(ids.map((id, j) => [id, ((j % 3) - 1) * 85, (Math.floor(j / 3) - 1) * 85]))
+        w.run.formation = shape
+        const angle = (Math.PI * i) / 6
+        const goal = { x: Math.cos(angle) * 730, y: Math.sin(angle) * 730 }
+        const slots = formUp(w.run, w.run.units, goal)
+        order(w, goal, null)
+        tickRun(w, 10)
+        for (const { a, dest } of slots)
+          assert.ok(
+            w.run.units.some(
+              (b) =>
+                !b.path.length && b.row.attacks[0].range === a.row.attacks[0].range && distance(b, dest) < 1
+            ),
+            shape + ' at ' + i * 30 + '° ' + a.id
+          )
+      }
+    }
+  }
+)
+
+test('a distant hit wakes the victim and its camp without relaying to the next camp', { skip }, () => {
+  const w = match([
+    ['Hamg', 590, 0],
+    ['nftr', 0, 0, { player: 12 }],
+    ['nfsh', 0, 300, { player: 12 }],
+    ['nftr', 0, 750, { player: 12 }],
+  ])
+  const [hero, victim, ally, other] = w.run.units
+  order(w, victim, victim)
+  tickRun(w, 0.1)
+  assert.equal(victim.target, null)
+  tickRun(w, 4.9)
+  assert.ok(victim.hp < victim.max && hero.hp < hero.max)
+  assert.equal(victim.target, hero)
+  assert.ok(victim.x > 0 && distance(hero, victim) <= 500)
+  assert.equal(ally.target, hero)
+  assert.ok(ally.swing > 0)
+  assert.equal(other.target, null)
+  assert.equal(other.y, 750)
+})
+
+test(
+  'help includes fatal hits and respects orders, air targets, and automatic combat settings',
+  { skip },
+  () => {
+    const w = match([
+      ['hfoo', 0, 0],
+      ['hrif', 0, 100],
+      ['hfoo', 0, 200],
+      ['hrif', 0, 300],
+      ['hrif', 0, 400],
+      ['hgry', 700, 0, { player: 1 }],
+    ])
+    const [victim, shooter, melee, guard, moving, enemy] = w.run.units
+    w.selected = new Set([guard.key])
+    halt(w, true)
+    w.selected = new Set([moving.key])
+    order(w, { x: -900, y: 400 }, null, 'move')
+    hurt(w.run, victim, 3000, 'spells', enemy)
+    tickRun(w, 0.5)
+    assert.ok(victim.dead)
+    assert.equal(shooter.target, enemy)
+    assert.equal(melee.target, null)
+    assert.equal(guard.target, null)
+    assert.equal(guard.x, 0)
+    assert.ok(moving.x < 0 && !moving.target)
+    setAutomation(w, 'autoAttack', false)
+    hurt(w.run, shooter, 10, 'spells', enemy)
+    tickRun(w, 0.5)
+    assert.equal(shooter.target, null)
+  }
+)
+
+test('automatic pursuit has a hard limit even under fire and returns across a snapshot', { skip }, () => {
+  const rows = [
+    ['ogru', -900, 0, { player: 12 }],
+    ['Hamg', 800, 0],
+  ]
+  const w = match(rows)
+  const [guard, enemy] = w.run.units
+  halt(w, true)
+  setAutomation(w, 'pursue', true)
+  let peak = 0
+  for (let i = 0; i < 55; i++) {
+    hurt(w.run, guard, 1, 'spells', enemy)
+    tickRun(w, 0.1)
+    peak = Math.max(peak, guard.x + 900)
+  }
+  assert.ok(peak > 950 && peak <= 1000)
+  assert.ok(guard.guard?.returning && !guard.target)
+  const next = match(rows)
+  const map = mapIdentity(w.doc)
+  restoreRun(next, structuredClone(captureRun(w, map)), map)
+  next.run.paused = false
+  tickRun(next, 6)
+  const unit = next.run.units[0]
+  assert.ok(distance(unit, { x: -900, y: 0 }) < 1)
+  assert.ok(!unit.guard && !unit.target)
+})
+
+test(
+  'unanswered chase times out beyond guard distance, explicit attacks still cross the limit',
+  { skip },
+  () => {
+    const w = match([
+      ['hfoo', -900, 0],
+      ['ogru', 800, 0, { player: 1 }],
+    ])
+    const [a, b] = w.run.units
+    a.speed = 60
+    b.hold = true
+    hurt(w.run, a, 10, 'spells', b)
+    tickRun(w, 12)
+    assert.equal(a.target, b)
+    hurt(w.run, a, 10, 'spells', b)
+    tickRun(w, 4)
+    assert.equal(a.target, b)
+    assert.ok(!a.guard.returning)
+    a.speed = 10
+    tickRun(w, 1.5)
+    assert.ok(a.guard.returning)
+    a.speed = 270
+    order(w, b, b)
+    tickRun(w, 4)
+    assert.ok(a.x > 100 && a.target === b && !a.guard)
+  }
+)

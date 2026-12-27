@@ -8,6 +8,8 @@ import { openMap, exportMap } from '../shared/mapFile.js'
 import { readObjects, placement, ground, worldPos, cellPos } from '../shared/placements.js'
 import { shores } from '../web/mapScene.js'
 import { mapTools } from '../web/mapTools.js'
+import { edgeVector } from '../web/mapCamera.js'
+import { commandPages } from '../web/commandGrid.js'
 import { fadeRenderer } from '../web/materials.js'
 import { findRoute, prepareRun, order, tickRun } from '../web/mapRuntime.js'
 import { testArchive } from '../tools/testMap.js'
@@ -248,4 +250,55 @@ test('orders obey pathing, attack on impact, pause, resume after edit, and never
   assert.deepEqual(archer.inventory, [])
   assert.equal(enemy.life, -1)
   assert.equal(prepareRun(w).actors[1].hp, 100)
+})
+
+test('edge scrolling uses viewport coordinates with independent axes and a quiet interior', () => {
+  const vector = (x, y) => edgeVector(x, y, 1000, 600, 20)
+  assert.deepEqual(vector(500, 300), [0, 0])
+  assert.deepEqual(vector(0, 0), [1, 1])
+  assert.deepEqual(vector(10, 590), [0.5, -0.5])
+  assert.deepEqual(vector(1000, 600), [-1, -1])
+  assert.deepEqual(vector(1001, 300), [0, 0])
+})
+
+test('worker command cells keep Build in the lower left and reserve the lower right for cargo', () => {
+  const base = 'MSAPH'.split('').map((hot) => ({ hot }))
+  const build = { hot: 'B', slot: 8 },
+    gather = { hot: 'G', slot: 5 },
+    delivery = { slot: 11 },
+    skill = { hot: 'Q' }
+  const orders = [...base, gather, { slot: 6 }, { slot: 7 }, build, skill]
+  const [empty] = commandPages(orders, true)
+  const [loaded] = commandPages([delivery, ...orders], true)
+  assert.deepEqual(empty.slice(0, 11), loaded.slice(0, 11))
+  assert.equal(loaded[8], build)
+  assert.equal(loaded[9], skill)
+  assert.equal(loaded[11], delivery)
+  const more = commandPages([...orders, ...Array.from({ length: 16 }, () => ({}))], true)
+  assert.ok(more.every((page) => page[8] === build))
+})
+
+test('shared W3I item tables survive edits and a custom drop detaches only its unit', () => {
+  const map = archive(exportMap(p, scene()))
+  const info = map.getMapInformation()
+  const item = Object.assign(new p.w3i.RandomItem(), { id: 'YiI2', chance: 100 })
+  const group = Object.assign(new p.w3i.RandomItemSet(), { items: [item] })
+  info.randomItemTables = [Object.assign(new p.w3i.RandomItemTable(), { id: 7, name: 'loot', sets: [group] })]
+  map.set('war3map.w3i', info.save())
+  const units = new p.unitsdoo.File()
+  units.load(map.get('war3mapUnits.doo').arrayBuffer(), 127)
+  for (const a of units.units) if (['Hamg', 'hrif'].includes(a.id)) a.droppedItemTable = 7
+  map.set('war3mapUnits.doo', units.save(127))
+  const doc = reopen(map.save())
+  const hero = doc.objects.find((o) => o.id === 'Hamg')
+  assert.deepEqual(hero.drops, [[{ id: 'YiI2', chance: 100 }]])
+  doc.objectsEdited = true
+  Object.assign(hero, { drops: [[{ id: 'phea', chance: 30 }]], edited: true })
+  Object.assign(
+    doc.objects.find((o) => o.id === 'hrif'),
+    { x: 300, edited: true }
+  )
+  const saved = reopen(exportMap(p, doc))
+  assert.deepEqual(saved.objects.find((o) => o.id === 'Hamg').drops, hero.drops)
+  assert.equal(saved.objects.find((o) => o.id === 'hrif').dropTable, 7)
 })

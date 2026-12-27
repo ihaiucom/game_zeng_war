@@ -3,9 +3,11 @@ import { resolveModel } from '../shared/catalog.js'
 import { viewerResource } from './viewerResource.js'
 import { at, clamp, rampLayer } from '../shared/terrain.js'
 import { worldPos, ground, cellPos } from '../shared/placements.js'
-import { unitSequence } from './production.js'
+import { unitSequence, buildingSounds } from './production.js'
+import { updateVision, visibility, visible } from './vision.js'
 import { soundtrack } from './sound.js'
 import { tickRun } from './mapRuntime.js'
+import { halfSize } from './economy.js'
 import { flightPose } from './demo.js'
 import { wellSurface, wellHeight } from './moonwell.js'
 import { fadeRenderer } from './materials.js'
@@ -29,6 +31,17 @@ export const colors = [
   '#e0dbac',
   '#e4cf91',
 ]
+// The classic selection scale is independent of the model scale. Keep the
+// outline outside the footprint, even for buildings with undersized rings.
+export function buildingSelectionRadius(w, id, scale) {
+  const motion = w.movement?.units[id]
+  const half = halfSize(w, id)
+  const authored = motion?.selectionScale ? motion.selectionScale * 42 : 125
+  return (
+    Math.max(authored, half.x, half.y, (motion?.radius || 0) + 16) *
+    Math.max(scale?.[0] || 1, scale?.[1] || 1)
+  )
+}
 // Shoreline MDX emitters have local offsets relative to the middle of a terrain cell.
 // A straight model starts on +X. The inner and outer corners start on NW and SE.
 export function shores(m, water, x0, y0, size) {
@@ -149,6 +162,8 @@ export function objectLayer(w, canvas, shadow, hud) {
     loads = new Map(),
     v = new Vector3()
   const audio = soundtrack(db.mechanics.sounds)
+  const mist = document.createElement('canvas')
+  const mask = mist.getContext('2d')
   const soundState = { volume: 0.38, speed: 1, speech: true, previewVoice: true, playing: true }
   w.speak = (o, action) => {
     if (w.sound && o) soundState.sample = (w.row(o)?.voice || '') + action
@@ -164,8 +179,24 @@ export function objectLayer(w, canvas, shadow, hud) {
   function drawMarkers(world) {
     const c = w.mini.getContext('2d')
     c.clearRect(0, 0, 256, 256)
+    const fog = w.run?.fog && w.run.vision
+    if (fog) {
+      if (mist.width !== fog.width || mist.height !== fog.height) {
+        mist.width = fog.width
+        mist.height = fog.height
+      }
+      const image = mask.createImageData(fog.width, fog.height)
+      for (let i = 0; i < fog.pixels.length; i++) image.data[4 * i + 3] = 255 - fog.pixels[i]
+      mask.putImageData(image, 0, 0)
+      c.save()
+      c.translate(0, 256)
+      c.scale(1, -1)
+      c.drawImage(mist, 0, 0, 256, 256)
+      c.restore()
+    }
     for (const o of world) {
-      if (o.dead || o.hidden || !['units', 'items'].includes(o.group)) continue
+      if (o.dead || o.hidden || o.inside || !['units', 'items'].includes(o.group) || !visible(w.run, o))
+        continue
       const [i, j] = cellPos(m, o),
         x = (i / m.width) * 256,
         y = 256 - (j / m.height) * 256
@@ -265,6 +296,9 @@ export function objectLayer(w, canvas, shadow, hud) {
     const run = w.run,
       speed = run ? (run.paused ? 0 : run.speed) : 1
     if (run) tickRun(w, dt * speed)
+    if (run?.fog) updateVision(run, w.display.night)
+    w.view.vision(run?.fog ? run.vision : null)
+    soundState.loops = new Set()
     if (run && ts - report > 130) {
       report = ts
       w.update()
@@ -296,14 +330,25 @@ export function objectLayer(w, canvas, shadow, hud) {
       lastMini = ts
     }
     function show(o) {
-      if (o.hidden || (o.id === 'sloc' && run) || (o.fell != null && run.time - o.fell > 4)) return
-      const row = w.row(o),
+      if (o.hidden || o.inside || (o.id === 'sloc' && run) || (o.fell != null && run.time - o.fell > 4))
+        return
+      const inSight = visible(run, o)
+      if (!inSight && (o.group === 'units' || o.group === 'items' || o.shot || o.shore)) return
+      const visibilityFactor = visibility(run, o) / 255
+      const job = !o.dead && (o.site || o.queue?.[0])
+      const construction = o.site || job?.type === 'upgrade'
+      const pending = o.site && !o.site.started
+      const row = job?.type === 'upgrade' ? db.unit.get(job.id) : w.row(o),
         variant = row?.variants?.[o.variation],
         selected = w.selected.has(o.key),
         ghost = o.key === 'ghost'
       const z = position(o, row),
         [x, y, depth] = screen(camera, o.x, o.y, z)
       if (depth < -1 || depth > 1 || x < -240 || x > cw + 240 || y < -150 || y > ch + 360) return
+      if (construction && job && (job.active || job.type === 'upgrade') && w.sound) {
+        const loop = buildingSounds(db.mechanics.sounds, row).loop
+        if (loop) soundState.loops.add(loop)
+      }
       const factor =
         ch /
         (2 *
@@ -324,11 +369,26 @@ export function objectLayer(w, canvas, shadow, hud) {
           obj.setScale(o.scale ? o.scale.map((n) => n * scale) : [1, 1, 1])
           if (o.group === 'units') obj.setTeamColor(clamp(o.player, 0, 15))
           let mode = o.mode || (o.group === 'destructibles' && !o.life ? 'death' : 'stand')
+          if (!o.dead && construction) mode = 'birth'
+          else if (!o.dead && (job || o.workingUntil > run?.time) && mode === 'stand') mode = 'work'
           if (o.mods?.spin) mode = 'spin'
           if (o.cast?.phase === 'channel') mode = 'channel'
-          if (entry.mode !== mode || o.swing !== entry.swing || (o.shore && obj.sequenceEnded)) {
+          const carrying = o.cargo?.type === 'gold' ? 'gold' : o.cargo?.type === 'wood' ? 'lumber' : ''
+          if (
+            entry.mode !== mode ||
+            entry.carrying !== carrying ||
+            entry.unit !== row?.id ||
+            o.swing !== entry.swing ||
+            (o.shore && obj.sequenceEnded)
+          ) {
             const seq = obj.model.sequences
             let index = seq.indexOf(unitSequence(obj.model, row, mode))
+            if (carrying && ['walk', 'stand', 'work'].includes(mode)) {
+              const carried = seq.findIndex(
+                (s) => s.name.toLowerCase().includes(carrying) && s.name.toLowerCase().includes(mode)
+              )
+              if (carried >= 0) index = carried
+            }
             if (mode === 'channel' || mode === 'spin')
               index = seq.findIndex((s) => s.name.toLowerCase().includes(mode))
             if (index < 0 && ['spell', 'channel', 'spin'].includes(mode))
@@ -341,34 +401,51 @@ export function objectLayer(w, canvas, shadow, hud) {
             if (o.shore && seq.length > 1) index = Math.random() < 0.085 ? 1 : 0
             if (index < 0) index = seq.findIndex((s) => /^stand|^birth/i.test(s.name))
             obj.setSequence(index < 0 && seq.length ? 0 : index)
-            obj.setSequenceLoopMode(['stand', 'walk', 'spin', 'channel'].includes(mode) || o.shore ? 2 : 1)
+            obj.setSequenceLoopMode(
+              ['stand', 'walk', 'spin', 'channel', 'work'].includes(mode) ||
+                (o.job && mode === 'attack') ||
+                o.shore
+                ? 2
+                : 1
+            )
             if (o.shore && entry.mode == null && seq[index]) {
               const [a, b] = seq[index].interval
               obj.frame = a + Math.random() * (b - a)
             }
             entry.mode = mode
+            entry.unit = row?.id
+            entry.carrying = carrying
             entry.swing = o.swing
           }
-          const tint = o.illusion
-            ? [125, 163, 255]
-            : o.mods?.poison
-              ? [130, 255, 120]
-              : variant?.tint || row?.tint || [255, 255, 255]
-          if ((o.mods?.invisible || o.mods?.ethereal) && !entry.fades) {
+          if (job && construction && obj.sequence >= 0) {
+            const [from, to] = obj.model.sequences[obj.sequence].interval
+            obj.frame = from + Math.max(0.025, job.elapsed / job.seconds) * (to - from) - dt * speed * 1000
+            obj.forced = true
+          }
+          const tint = pending
+            ? [139, 124, 255]
+            : o.invalid
+              ? [255, 82, 72]
+              : o.illusion
+                ? [125, 163, 255]
+                : o.mods?.poison
+                  ? [130, 255, 120]
+                  : variant?.tint || row?.tint || [255, 255, 255]
+          if ((pending || o.mods?.invisible || o.mods?.ethereal) && !entry.fades) {
             fadeRenderer(obj)
             entry.fades = true
           }
           const hit = o.hit > run?.time,
             light = w.display.night && !o.shore ? 0.65 : 1
           obj.setVertexColor([
-            hit ? 1 : (tint[0] / 255) * light,
-            hit ? 0.4 : (tint[1] / 255) * light,
-            hit ? 0.36 : (tint[2] / 255) * (w.display.night ? 0.88 : 1),
-            ghost ? 0.6 : o.mods?.invisible ? 0.3 : o.mods?.ethereal ? 0.55 : 1,
+            hit && inSight ? 1 : (tint[0] / 255) * light * visibilityFactor,
+            hit && inSight ? 0.4 : (tint[1] / 255) * light * visibilityFactor,
+            hit && inSight ? 0.36 : (tint[2] / 255) * (w.display.night ? 0.88 : 1) * visibilityFactor,
+            pending ? 0.62 : ghost ? 0.6 : o.mods?.invisible ? 0.3 : o.mods?.ethereal ? 0.55 : 1,
           ])
         }
       }
-      if (o.shore || o.shot) return
+      if (o.shore || o.shot || !inSight) return
       const fallback = o.id === 'sloc' || entry?.failed
       const rad = clamp(
         (row?.building ? 125 : o.group === 'items' ? 34 : o.group === 'units' ? 49 : 58) * sz * factor,
@@ -384,21 +461,53 @@ export function objectLayer(w, canvas, shadow, hud) {
         9,
         240
       )
-      const [, base] = screen(camera, o.x, o.y, ground(m, o) + 1)
+      const groundZ = ground(m, o) + 1
+      const [, base] = screen(camera, o.x, o.y, groundZ)
       if (!ghost && !o.dead)
         hits.push({ key: o.key, x, y, top: y - lift, r: Math.max(11, rad), depth, start: o.id === 'sloc' })
       if (!o.dead) {
         const col = colors[o.player] || colors[0]
         if (o.group === 'units' || selected || ghost || o.group === 'items')
           ellipse(shade, x, base, rad, ratio, '#050a0c58', null)
-        if (selected || ghost || o.id === 'sloc') {
-          ellipse(shade, x, base, rad + 3, ratio, null, ghost ? '#ffe09b' : o.id === 'sloc' ? col : '#66ff82')
+        const outlined = selected || ghost || o.id === 'sloc'
+        if (outlined || (run?.hover === o && !run.aim && o.group !== 'doodads')) {
+          const color = outlined
+            ? ghost
+              ? '#ffe09b'
+              : o.id === 'sloc'
+                ? col
+                : '#66ff82'
+            : o.player === 0
+              ? '#9be8aa'
+              : o.player < 15 && o.group === 'units'
+                ? '#ff8a79'
+                : '#ffde83'
+          let handleDistance = (rad + 15) / factor
+          if (row?.building) {
+            // Project the world-space circle onto the ground, leaving hit tests,
+            // shadow size and health bars independent of the selection graphic.
+            const r = Math.max(8 / factor, buildingSelectionRadius(w, row.id, o.scale))
+            handleDistance = r + 12 / factor
+            shade.beginPath()
+            for (let i = 0; i < 64; i++) {
+              const angle = (i * Math.PI) / 32
+              const [px, py] = screen(camera, o.x + r * Math.cos(angle), o.y + r * Math.sin(angle), groundZ)
+              shade.lineTo(px, py)
+            }
+            shade.closePath()
+            shade.lineWidth = 4
+            shade.strokeStyle = '#08160e99'
+            shade.stroke()
+            shade.lineWidth = 2
+            shade.strokeStyle = color
+            shade.stroke()
+          } else ellipse(shade, x, base, rad + (outlined ? 3 : 2), ratio, null, color)
           if (!run && !ghost && selected) {
             const [rx, ry] = screen(
               camera,
-              o.x + (Math.cos(deg) * (rad + 15)) / factor,
-              o.y + (Math.sin(deg) * (rad + 15)) / factor,
-              ground(m, o) + 1
+              o.x + Math.cos(deg) * handleDistance,
+              o.y + Math.sin(deg) * handleDistance,
+              groundZ
             )
             ellipse(ctx, rx, ry, 5, 1, '#ffda88', '#503914')
             hits.at(-1).handle = [rx, ry]
@@ -411,8 +520,8 @@ export function objectLayer(w, canvas, shadow, hud) {
           ctx.textAlign = 'center'
           ctx.font = 'bold 12px sans-serif'
           ctx.fillText(o.id === 'sloc' ? 'P' + (o.player + 1) : o.id, x, y - 7)
-        } else if (o.group === 'units' && !ghost && (run || selected)) {
-          const len = clamp(rad * 1.9, 30, 86)
+        } else if (o.group === 'units' && !ghost && !pending && (run || selected)) {
+          const len = clamp(rad * 1.9, run && !row?.building ? 24 : 30, 86)
           ctx.fillStyle = '#101319'
           ctx.fillRect(x - len / 2 - 1, y - lift - 9, len + 2, 7)
           ctx.fillStyle = col
@@ -428,12 +537,18 @@ export function objectLayer(w, canvas, shadow, hud) {
             ctx.fillStyle = '#65a5ff'
             ctx.fillRect(x - len / 2, y - lift - 2, (len * o.mana) / o.maximumMana, 3)
           }
+          if (job) {
+            ctx.fillStyle = '#111820'
+            ctx.fillRect(x - len / 2 - 1, y - lift - 16, len + 2, 6)
+            ctx.fillStyle = o.site && !o.site.active ? '#e78b67' : '#ffcd74'
+            ctx.fillRect(x - len / 2, y - lift - 15, (len * job.elapsed) / job.seconds, 4)
+          }
         }
       }
     }
     for (const o of world) {
       show(o)
-      if (!o.dead && (o.id === 'emow' || o.id === 'ncmw')) {
+      if (!o.dead && !o.site && (o.id === 'emow' || o.id === 'ncmw')) {
         const row = w.row(o),
           level = db.skill.get('Ambt').levels[0],
           model = wellSurface(row, level)?.file
@@ -481,6 +596,10 @@ export function objectLayer(w, canvas, shadow, hud) {
       }
     if (run) runOverlay(w, ctx, screen.bind(null, camera), position, show)
     w.hits = hits
+    if (run && w.pointer && w.pos) {
+      const hit = w.hit(w.pointer)
+      run.hover = hit ? world.find((o) => o.key === hit.key) : null
+    }
     if (w.box) {
       const { x, y, dx, dy } = w.box
       ctx.fillStyle = '#6bf5a51d'

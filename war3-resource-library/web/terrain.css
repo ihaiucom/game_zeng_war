@@ -101,6 +101,24 @@
   width: clamp(185px, 19vw, 310px);
   margin-right: 6px;
 }
+.te-restore {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.te-restore button {
+  border-color: #ffffff20;
+  background: #1b212b;
+  color: var(--white);
+  padding-inline: 8px;
+}
+.te-save-failed {
+  color: #ffac84;
+}
 .te-toolbar i,
 .te-views i {
   height: 18px;
