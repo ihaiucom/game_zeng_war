@@ -1,0 +1,489 @@
+.terrainEditor,
+.te-fallback {
+  height: calc(100dvh - var(--head));
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  font-size: 13px;
+  background: var(--bg);
+}
+.te-fallback {
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted);
+}
+.te-fallback a {
+  color: var(--gold);
+}
+.terrainEditor.te-expanded {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 6;
+}
+.terrainEditor button,
+.terrainEditor select,
+.te-dialog input {
+  border: 1px solid transparent;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  white-space: nowrap;
+  gap: 6px;
+}
+.terrainEditor button:not(:disabled):hover {
+  background-color: #ffffff0d;
+  color: #ffe2af;
+}
+.terrainEditor button.te-on,
+.terrainEditor button.te-gold {
+  border-color: #eac17970;
+  color: #f6ce8e;
+  background: #e6b95e19;
+}
+.terrainEditor button.te-gold {
+  background: #ebc788;
+  color: #2c2113;
+  font-weight: 600;
+  padding-inline: 14px;
+}
+.terrainEditor button.te-gold:hover:not(:disabled) {
+  background: #ffdc9d;
+  color: #2c2113;
+}
+.terrainEditor select,
+.te-dialog input,
+.te-shape button,
+.te-sizes button {
+  appearance: auto;
+  border-color: #ffffff18;
+  background: #1b212b;
+}
+.terrainEditor input[type='checkbox'],
+.terrainEditor input[type='range'] {
+  cursor: pointer;
+  margin: 0;
+  accent-color: var(--gold);
+}
+.terrainEditor label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.te-work,
+.te-toolbar,
+.te-views,
+.te-label,
+.te-status,
+.te-title,
+.te-form,
+.te-zoom,
+.te-cliffs,
+.te-shape,
+.te-sizes,
+.te-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.te-toolbar {
+  background: var(--panel);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.te-toolbar select {
+  min-width: 140px;
+  width: clamp(185px, 19vw, 310px);
+  margin-right: 6px;
+}
+.te-toolbar i,
+.te-views i {
+  height: 18px;
+  border-left: 1px solid #ffffff26;
+  margin: 0 5px;
+}
+.te-spacer,
+.te-work,
+.te-viewport,
+.te-scroll {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.te-work {
+  align-items: stretch;
+  gap: 0;
+}
+.te-viewport {
+  position: relative;
+  overflow: hidden;
+  background: #0b1116;
+}
+.te-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.te-views,
+.te-map,
+.te-zoom,
+.te-legend,
+.te-toast,
+.te-loading {
+  position: absolute;
+  background: #10161def;
+  border: 1px solid #ffffff26;
+  box-shadow: 0 4px 16px #0004;
+  border-radius: 8px;
+  padding: 4px;
+  color: #dbe1e7;
+}
+.te-views {
+  top: 16px;
+  right: 16px;
+  gap: 2px;
+}
+.te-views button,
+.te-zoom button {
+  padding: 6px;
+  width: 32px;
+}
+.te-zoom {
+  flex-direction: column;
+  bottom: 50px;
+  right: 16px;
+  gap: 1px;
+}
+.te-map {
+  width: clamp(132px, 11vw, 186px);
+  top: 16px;
+  left: 16px;
+  text-align: center;
+  padding: 7px;
+  color: #cad1da;
+  font-size: 12px;
+}
+.te-mini {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+  touch-action: none;
+  margin-bottom: 6px;
+}
+.te-mini canvas {
+  width: 100%;
+  max-height: 25vh;
+  display: block;
+}
+.te-mini i {
+  position: absolute;
+  border: 1px solid #ffe2a9;
+  box-shadow:
+    0 0 0 1px #17191b88,
+    0 0 0 300px #0003;
+  pointer-events: none;
+}
+.te-legend {
+  bottom: 50px;
+  left: 16px;
+  gap: 14px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.te-legend span:before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+  background: #20b672;
+}
+.te-legend span:nth-child(2):before {
+  background: #eea021;
+}
+.te-legend span:nth-child(3):before {
+  background: #e43422;
+}
+.te-legend span:nth-child(4):before {
+  background: #993ad3;
+}
+.te-status {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  justify-content: space-between;
+  background: #0b1017e8;
+  min-height: 32px;
+  padding: 6px 16px;
+  color: #c3cbd6;
+  font-size: 12px;
+  pointer-events: none;
+}
+.te-toast,
+.te-loading {
+  bottom: 65px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+  max-height: 65%;
+  overflow: auto;
+}
+.te-loading {
+  bottom: 50%;
+}
+.te-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  width: clamp(312px, 22vw, 364px);
+  color: #d7dfe8;
+}
+.te-title {
+  min-height: 49px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--gold);
+  gap: 9px;
+}
+.te-title b {
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+.te-title label {
+  margin-left: auto;
+  color: #adb6c3;
+  font-size: 12px;
+}
+.te-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.te-panel section {
+  padding: 13px 16px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.te-label {
+  justify-content: space-between;
+  min-height: 20px;
+  color: var(--white);
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+.te-label span,
+.te-form output {
+  font-size: 12px;
+  color: var(--gold);
+  font-weight: 400;
+}
+.te-label svg {
+  color: var(--gold);
+}
+.te-tiles,
+.te-grid,
+.te-masks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+.te-tiles button {
+  padding: 2px;
+  background: #0c0e14;
+  aspect-ratio: 1;
+}
+.te-tile span {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background-repeat: no-repeat;
+}
+.te-masks {
+  margin-top: 7px;
+  grid-template-columns: repeat(4, 1fr);
+}
+.te-grid {
+  grid-template-columns: repeat(5, 1fr);
+}
+.te-grid button,
+.te-masks button {
+  background: #ffffff05;
+  flex-direction: column;
+  padding: 4px 0;
+  gap: 3px;
+  font-size: 12px;
+}
+.te-grid img,
+.te-masks img,
+.te-masks i {
+  display: block;
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.te-masks i,
+.te-masks img {
+  width: 22px;
+  height: 22px;
+  background-size: 800% 400%;
+  background-position: 42.857% 100%;
+  position: relative;
+}
+.te-slash:before {
+  content: '';
+  width: 28px;
+  position: absolute;
+  height: 2px;
+  background: #f16e58;
+  top: 10px;
+  left: -3px;
+  transform: rotate(-45deg);
+}
+.te-form,
+.te-cliffs,
+.te-shape {
+  margin-top: 9px;
+  justify-content: space-between;
+  color: #abb6c3;
+  font-size: 12px;
+}
+.te-form input[type='range'] {
+  flex: 1;
+  max-width: 68%;
+}
+.te-form select {
+  min-height: 26px;
+  padding: 2px 6px;
+  width: 90px;
+}
+.te-cliffs {
+  flex-wrap: wrap;
+}
+.te-cliffs button {
+  padding: 3px 5px;
+}
+.te-cliffs img {
+  width: 22px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.te-sizes button,
+.te-shape button {
+  flex: 1;
+  padding: 4px;
+}
+.te-sizes i {
+  background: currentColor;
+  opacity: 0.72;
+}
+.te-shade {
+  background: #03070ac4;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+.te-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 20px 24px;
+  background: var(--panel);
+  border: 1px solid #ffffff24;
+  border-radius: 10px;
+  width: min(92vw, 400px);
+  max-height: 90dvh;
+  overflow: auto;
+  box-shadow: 0 12px 40px #0007;
+}
+.te-dialog .te-label {
+  font-size: 18px;
+  margin: 0;
+}
+.te-dialog label {
+  justify-content: space-between;
+}
+.te-dialog label input,
+.te-dialog select {
+  flex: 1;
+}
+.te-dialog .te-gold {
+  margin-top: 5px;
+  min-height: 36px;
+}
+@media (max-width: 1050px) {
+  .te-status span + span,
+  .te-toolbar small {
+    display: none;
+  }
+  .te-toolbar {
+    gap: 1px;
+    padding: 7px;
+  }
+  .te-map {
+    width: 104px;
+  }
+  .te-views {
+    right: 8px;
+    top: 8px;
+  }
+  .te-map {
+    top: 8px;
+    left: 8px;
+  }
+}
+@media (max-width: 800px) {
+  .te-work {
+    flex-direction: column;
+  }
+  .te-panel {
+    width: 100%;
+    height: 40%;
+    border-top: 1px solid var(--line);
+  }
+  .te-title {
+    min-height: 34px;
+  }
+  .te-map {
+    width: 80px;
+    top: 58px;
+  }
+  .te-map span {
+    display: none;
+  }
+  .te-mini {
+    margin: 0;
+  }
+  .te-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  }
+  .te-status {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .te-legend {
+    gap: 5px;
+    bottom: 36px;
+  }
+  .te-views {
+    max-width: 96%;
+    overflow-x: auto;
+  }
+  .te-canvas {
+    overscroll-behavior: none;
+  }
+}

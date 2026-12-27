@@ -20,7 +20,8 @@
     "mdx-m3-viewer": "5.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "prettier": "^3.10.3"

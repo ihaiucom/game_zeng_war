@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Shield,
+  Mountain,
   Swords,
   Zap,
   Orbit,
@@ -61,6 +62,7 @@ import {
   weaponCondition,
 } from './weapons.js'
 import './style.css'
+import { TerrainEditor } from './terrainEditor.jsx'
 
 const tabs = {
   units: ['单位', Swords],
@@ -73,6 +75,7 @@ const tabs = {
   effects: ['特效', Sparkles],
   textures: ['贴图', Image],
   maps: ['地图', MapIcon],
+  terrain: ['地形', Mountain],
   mechanics: ['机制', BookOpen],
 }
 const races = {
@@ -156,7 +159,7 @@ function setup(data) {
       Number(/^replaceabletextures\/commandbuttons\//.test(a.file))
   )
   for (const tab of Object.keys(tabs)) {
-    if (tab === 'mechanics') continue
+    if (tab === 'mechanics' || tab === 'terrain') continue
     for (const r of db[tab]) {
       const associated = r.file
         ? [...(db.links.get(base(r.file)) || []), ...(db.modelUnits.get(r.file) || [])]
@@ -1540,6 +1543,10 @@ function Detail({ row, tab, go, favorites, toggle, reselect }) {
           )}
           {map && (
             <>
+              <button className="fx on" onClick={() => go('terrain', { id: row.file })}>
+                <Mountain size={16} />
+                编辑地形
+              </button>
               <Heading title="地图信息" />
               <Values
                 values={{
@@ -1767,7 +1774,7 @@ function Converter({ close }) {
         </div>
         <Heading title="导出数据表" />
         {Object.keys(tabs)
-          .filter((t) => t !== 'effects')
+          .filter((t) => t !== 'effects' && t !== 'terrain')
           .map((t) => (
             <a key={t} download={t + '.json'} href={'/table/' + t}>
               <FileJson size={17} />
@@ -1803,9 +1810,11 @@ function App() {
     return {
       tab,
       row:
-        tab === 'mechanics'
-          ? null
-          : db[tab].find((x) => idOf(x) === key || x.aliases?.includes(key)) || db[tab][0],
+        tab === 'terrain'
+          ? { id: key || '' }
+          : tab === 'mechanics'
+            ? null
+            : db[tab].find((x) => idOf(x) === key || x.aliases?.includes(key)) || db[tab][0],
     }
   }
   const [{ tab, row }, set] = useState(readHash)
@@ -1844,7 +1853,7 @@ function App() {
   }
   function go(t, r) {
     if (t === 'units' && r === row) replay((n) => n + 1)
-    location.hash = t + (r ? '/' + encodeURIComponent(idOf(r)) : '')
+    location.hash = t + (r && idOf(r) ? '/' + encodeURIComponent(idOf(r)) : '')
     open(false)
   }
   return (
@@ -1873,7 +1882,9 @@ function App() {
           <span>转换工具</span>
         </button>
       </header>
-      {tab === 'mechanics' ? (
+      {tab === 'terrain' ? (
+        <TerrainEditor key={row.id} id={row.id} maps={db.maps} />
+      ) : tab === 'mechanics' ? (
         <Mechanics />
       ) : (
         <main className={mobile ? 'open' : ''}>

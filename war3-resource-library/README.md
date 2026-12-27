@@ -23,6 +23,7 @@ npm start
 ```powershell
 $env:WAR3_ROOT = 'E:\zengfeng\githubs\zeng.mdx\zeng.mdx_war_res\war3.w3mod'
 $env:WAR3_MAPS = 'E:\zengfeng\githubs\ZengWar\GameWar3Map'
+$env:WAR3_TEST_MAP = 'E:\game\War3_1.27\Warcraft III Frozen Throne\Maps\Test\TestMapCliffs.w3x'
 $env:WAR3_OUTPUT = '.\library'
 $env:PORT = '4173'
 npm run convert
@@ -30,6 +31,16 @@ npm start
 ```
 
 资源根目录应为已解包的目录，包含 `units`、`_locales/zhcn.w3mod`，可选 `_hd.w3mod`。地图目录递归读取 W3X 和 W3M。当前实现针对这套简体中文数据。它不直接解包 CASC 或 ZIP。
+
+## 地形编辑器
+
+打开[地形](http://127.0.0.1:4173/#terrain)或在地图详情点击「编辑地形」。默认读取本机的 `TestMapCliffs.w3x`，缺少示例时使用资源库中的第一张地图。也可打开自己的 W3X、W3M 或 W3E。预览需要 WebGL 2 和本地地形资源，支持经典 7 字节 W3E，最大 512 × 512 格。新建地图可以设置地形集、宽高、基础纹理、层级和初始水深。
+
+- 左键绘制，Ctrl + 单击取样，方括号键调整大小。用组合笔刷同时画地表、悬崖和高度。悬崖以落笔位置为基准，按住拖动可做连续台地。在相邻台地交界处画斜坡。长按高度笔刷持续调整。
+- 地表面板可刷荒芜、还原原地表，或增删边界。深水与浅水会改变水底层级。可单独修改地面通行、飞行、建造限制。改动处按地形估算寻路，复杂坡道和物件阻挡需要在游戏中复核。
+- 右键平移，Alt + 拖动旋转，滚轮缩放，单击或拖动小地图定位，Home 复位。G 切换网格，W 切换水面，N 切换夜景，B 切换边界遮罩，P 切换寻路图层。
+- Ctrl + Z 撤销，Ctrl + Y 重做。每笔结束时自动保存到当前浏览器的 IndexedDB，Ctrl + S 可手动保存。清除站点数据会丢失草稿。点击「导出地图」下载新副本，写入地形、寻路和小地图，保留原图中的其他内容。「W3E」仅导出地形，不含独立寻路层。
+- 编辑器不覆盖源地图。新建地图提供单人起点和基础脚本。当前工作区只展示地形，不渲染地图上的单位、装饰物或触发器效果。自定义贴图、受保护地图和新版扩展格式可能无法载入。
 
 ## 查看和导出
 

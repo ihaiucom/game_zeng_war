@@ -4,11 +4,12 @@ import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { gzipSync } from 'node:zlib'
 import { zipSync, strToU8 } from 'fflate'
-import { root, out, read, json, scan, parseModel } from './assets.js'
+import { root, out, read, json, scan, parseModel, mapsDir } from './assets.js'
 import { png } from './models.js'
 import { HD, indexFiles, norm, resolveTexture, stem } from '../shared/catalog.js'
 import './build.js'
 import { convertData } from './data.js'
+import { terrainCatalog, example } from './terrain.js'
 
 const port = Number(process.env.PORT || 4173)
 const objects = ['buffs', 'items', 'destructibles', 'doodads']
@@ -28,8 +29,9 @@ if (
   convertData()
 }
 
-let models, textures, maps, support, sounds, cache
+let models, textures, maps, support, sounds, cache, terrainCache
 function refresh() {
+  terrainCache = null
   const data = Object.fromEntries(tables.map((k) => [k, JSON.parse(load(k + '.json'))]))
   models = indexFiles(data.models)
   textures = indexFiles(data.textures)
@@ -125,6 +127,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'GET') return send(Buffer.from('Method not allowed'), 'txt', 405)
     if (kind === 'task') return send(Buffer.from(json(task)), 'json')
+    if (kind === 'terrain') {
+      if (name === 'catalog') {
+        terrainCache ??= gzipSync(json(terrainCatalog(models, textures)))
+        res.setHeader('Content-Encoding', 'gzip')
+        return send(terrainCache, 'json')
+      }
+      if (name === 'example' && fs.existsSync(example)) return send(fs.readFileSync(example), 'w3x')
+      if (maps.has(key)) return send(fs.readFileSync(path.join(mapsDir, maps.get(key).file)), 'w3x')
+    }
     if (kind === 'landscape') {
       res.setHeader('Content-Type', 'image/jpeg')
       return res.end(read('webui/common/homescreen.jpg'))

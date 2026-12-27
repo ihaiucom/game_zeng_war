@@ -1276,7 +1276,7 @@ td .active {
 .blocker {
   display: none;
 }
-@media (max-width: 1590px) {
+@media (max-width: 1790px) {
   nav {
     gap: 1px;
   }
@@ -1332,7 +1332,7 @@ td .active {
     gap: 10px;
   }
 }
-@media (max-width: 1130px) {
+@media (max-width: 1240px) {
   nav button svg.lucide {
     display: none;
   }
