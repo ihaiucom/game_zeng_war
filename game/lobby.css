@@ -338,6 +338,18 @@ dialog input {
   height: 19px;
   vertical-align: middle;
 }
+@media (min-width: 975px) {
+  article {
+    flex-basis: 29%;
+    max-width: calc((100% - 56px) / 3);
+  }
+  .info {
+    padding-inline: clamp(16px, 1.6vw, 25px);
+  }
+  .links .party {
+    flex: 0.7;
+  }
+}
 @media (max-width: 740px) {
   header {
     height: 60px;

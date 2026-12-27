@@ -44,7 +44,7 @@ export async function buildSite() {
     entryPoints: pages.flatMap((p) => [p.entry, p.style]),
     bundle: true,
     loader: { '.svg': 'dataurl' },
-    external: ['./covers/*.webp', './assets/relics.webp'],
+    external: ['./covers/*.webp', './assets/relics.webp', './assets/chess.webp'],
     splitting: true,
     minify: true,
     format: 'esm',
@@ -56,7 +56,7 @@ export async function buildSite() {
   })
   function entry(name, ext) {
     const file = result.outputFiles.find(
-      (f) => basename(f.path).startsWith(name + '-') && f.path.endsWith(ext),
+      (f) => basename(f.path).startsWith(name + '-') && f.path.endsWith(ext)
     )
     if (!file) throw Error('Missing entry: ' + name)
     return './' + basename(file.path)
@@ -73,6 +73,8 @@ export async function buildSite() {
   writeFileSync(marker, '')
   for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
   copyFileSync(join(src, 'relics.webp'), join(dist, 'assets', 'relics.webp'))
+  copyFileSync(join(src, 'chess.webp'), join(dist, 'assets', 'chess.webp'))
+  copyFileSync(join(src, 'chessfield.webp'), join(dist, 'assets', 'chessfield.webp'))
   for (const name of files) copyFileSync(join(src, name), join(dist, 'assets', name))
   copyFileSync(join(root, 'icon.svg'), join(dist, 'icon.svg'))
   const mobile = await bundleAssets(src, dist, files, true)
@@ -85,7 +87,7 @@ export async function buildSite() {
           Object.entries(p.bundles).map(([type, file]) => [
             type,
             publishBundle(dist, p.id + '-' + type, readFileSync(join(src, file))),
-          ]),
+          ])
         )
       : { mobile, desktop }
     const packs = p.id ? " data-packs='" + JSON.stringify(selected) + "'" : ''

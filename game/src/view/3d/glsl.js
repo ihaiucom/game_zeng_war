@@ -16,7 +16,13 @@ vec4 project(vec3 p){
   float r=dot(xy,vec2(angle.x,-angle.y));
   float d=dot(xy,angle.yx);
   float y=p.z*angle.w-d*angle.z;
+#ifdef PERSPECTIVE
+  float depth=d*angle.w+p.z*angle.z;
+  float w=1.-depth*selected.x;
+  return vec4(screen.zw*w+vec2(r,y)*screen.xy,-depth*.00032,w);
+#else
   return vec4(screen.zw+vec2(r,y)*screen.xy,-(d*angle.w+p.z*angle.z)*.00062,1.);
+#endif
 }
 `
 const lightSpace = `
@@ -269,14 +275,20 @@ void main(){
     vec2 q=(uv-.5)*vec2(rect.w,info.x);
     d+=vec3(-sn*q.x,cs*q.x,-q.y);
     p=vec2(0.);
-  }else if(info.z<1.||info.z==7.||info.z>=10.){d+=vec3(p,0.);p=vec2(0.);}
+  }else if(info.z<1.||info.z==7.||(info.z>=10.&&info.z!=13.)){d+=vec3(p,0.);p=vec2(0.);}
   float r=dot(d.xy,vec2(angle.x,-angle.y));
   float dep=dot(d.xy,angle.yx);
   float y=d.z*angle.w-dep*angle.z;
   vec2 xy=screen.zw+(vec2(r,y)+p*vec2(1,-1))*screen.xy;
   float depth=-(dep*angle.w+d.z*angle.z)*.00062;
   float lift=info.z==1.||info.z==2.?.016:.0003;
+#ifdef PERSPECTIVE
+  float distanceToEye=dep*angle.w+d.z*angle.z;
+  float w=1.-distanceToEye*selected.x;
+  gl_Position=vec4(xy+screen.zw*(w-1.),-distanceToEye*.00032-lift*.5,w);
+#else
   gl_Position=vec4(xy,depth-lift,1.);
+#endif
   kind=info.zw;
   rgba=color;
 }
@@ -332,6 +344,18 @@ vec4 particle(){
     float arc=smoothstep(.14,.38,abs(p.x*p.y)*2.);
     return vec4(rgba.rgb*a*(border+.44*narrow*arc),a*border*.38);
   }
+#ifdef PERSPECTIVE
+  if(kind.x==13.){
+    float t=center.z*6.+kind.y;
+    float rise=1.-uv.y;
+    float bend=.17*sin(t+rise*7.)+.09*sin(t*1.32-rise*11.);
+    float edge=abs(p.x+bend*rise+.052*sin(p.x*13.+rise*18.+t));
+    float plume=1.-smoothstep(.0,.73,edge+rise*.67);
+    float licks=sin((p.x*.7+rise)*19.-t*1.17);
+    float heat=clamp(plume*1.9-.11+licks*.11,0.,1.)*smoothstep(0.,.23,rise);
+    return vec4(vec3(2.6,.21+heat*.94,.015+.29*heat*heat)*heat*a,.52*heat*a);
+  }
+#endif
   if(kind.x>=11.){
     float dist=kind.x==12.?y:r;
     float border=1.-smoothstep(.01,.046,abs(dist-.96));

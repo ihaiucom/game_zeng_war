@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#081823" />
+    <title>星盘对决 · 星环战纪</title>
+    <link rel="icon" href="./icon.svg" />
+    <link rel="stylesheet" href="./chess.css" />
+  </head>
+  <body>
+    <header>
+      <button id="back" data-act="home" aria-label="返回大厅">‹ 大厅</button>
+      <span class="brand"><img src="./icon.svg" alt="" /> 星环战纪</span>
+      <div id="phase"></div>
+      <nav>
+        <button id="room" data-act="invite" hidden></button>
+        <button id="sound" title="音效" aria-label="声音">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q6 7 0 14" />
+            <path class="slash" d="M3 3l18 18" />
+          </svg>
+        </button>
+        <button data-act="help">玩法</button>
+        <button data-act="settings" aria-label="设置">⚙</button>
+      </nav>
+    </header>
+    <section id="welcome">
+      <div id="menu"></div>
+    </section>
+    <main id="game" hidden>
+      <aside id="stats">
+        <div id="bonds"></div>
+        <div id="right"></div>
+      </aside>
+      <section id="arena">
+        <canvas id="scene"></canvas><canvas id="overlay" aria-label="战场，己方在下半区"></canvas>
+        <div id="opponent"></div>
+        <div id="tip"></div>
+      </section>
+      <aside id="opponents">
+        <div id="rank"></div>
+        <div id="inspection"></div>
+      </aside>
+      <section id="bench"></section>
+      <section id="dock">
+        <div id="actions"></div>
+        <div id="shop"></div>
+        <div id="command"></div>
+      </section>
+    </main>
+    <section id="loading" hidden>
+      <h2 id="loadLabel">点亮棋盘</h2>
+      <progress id="loadBar" max="100"></progress> <b id="loadValue"></b>
+      <p id="loadNote"></p>
+    </section>
+    <div id="toast" role="status" hidden></div>
+    <div id="ghost" hidden></div>
+    <dialog id="modal"></dialog>
+    <script type="module" src="./src/chess/chess.js"></script>
+  </body>
+</html>

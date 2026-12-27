@@ -17,7 +17,7 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
   const { pack, get, small: mobile, side } = assets
   const hdr = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
   const colorFormat = hdr ? gl.RGBA16F : gl.RGBA8
-  const shadowSize = mobile ? 1024 : 2048
+  const shadowSize = map.shadowSize ?? (mobile ? 1024 : 2048)
   const tex2 = gl.TEXTURE_2D,
     array = gl.TEXTURE_2D_ARRAY,
     fb = gl.FRAMEBUFFER
@@ -29,7 +29,7 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
   }
   function shader(type, source) {
     const s = gl.createShader(type)
-    gl.shaderSource(s, code.header + source)
+    gl.shaderSource(s, code.header + (map.perspective ? '#define PERSPECTIVE\n' : '') + source)
     gl.compileShader(s)
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s))
     return s
@@ -58,11 +58,11 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
     }
   }
   const shadow = program('shadow', '#define LIGHT_PASS\n' + code.meshVertex, code.shadowFragment)
-  const floor = program('floor', code.groundVertex, code.groundFragment)
+  const floor = program('floor', code.groundVertex, map.groundFragment ?? code.groundFragment)
   const mesh = program('mesh', code.meshVertex, code.meshFragment)
   const fx = program('effects', code.fxVertex, code.fxFragment)
   const brighten = program('bloom', code.fullVertex, code.preFragment)
-  const finish = program('grading', code.fullVertex, code.postFragment)
+  const finish = program('grading', code.fullVertex, map.postFragment ?? code.postFragment)
 
   const land = makeLand(map)
   const { meshList, fxList, drawMesh, sprite, drain } = batches(pack)
@@ -274,10 +274,12 @@ export async function glRenderer(map, canvas, assets, makeLand = landscape) {
     gl.disable(gl.DEPTH_TEST)
     gl.bindVertexArray(null)
 
-    gl.bindFramebuffer(fb, bloom)
-    gl.viewport(0, 0, bw, bh)
-    brighten()
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (!map.skipBloom) {
+      gl.bindFramebuffer(fb, bloom)
+      gl.viewport(0, 0, bw, bh)
+      brighten()
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
     gl.bindFramebuffer(fb, null)
     gl.viewport(0, 0, width, height)
     finish()

@@ -86,8 +86,11 @@ function roster(r) {
   for (const p of online(r)) emit(p.ws, { kind: 'players', players })
 }
 function broadcast(r) {
-  const data = JSON.stringify({ kind: 'state', state: r.rules.snapshot(r.world) })
-  for (const { ws } of online(r)) if (ws.readyState === 1 && ws.bufferedAmount < 131072) ws.send(data)
+  const encode = (state) => JSON.stringify({ kind: 'state', state })
+  const shared = r.rules.forSeat ? null : encode(r.rules.snapshot(r.world))
+  for (const { ws, seat } of online(r))
+    if (ws.readyState === 1 && ws.bufferedAmount < 131072)
+      ws.send(shared ?? encode(r.rules.forSeat(r.world, seat)))
 }
 
 export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
@@ -177,6 +180,8 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
           if (!player) return error('重连凭据已失效', true)
           player.ws?.close(4001, 'replaced')
         } else {
+          if (room.rules.canJoin && !room.rules.canJoin(room.world))
+            return error('该对局已经开始，请等待下一局', true)
           const seat = [1, 2, 3, 4].find((s) => !room.players.some((p) => p.seat === s))
           if (!seat) return error('该房间已有四人', true)
           player = { seat, token: randomBytes(24).toString('hex') }
@@ -231,8 +236,14 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
         if (r.rules.roster) broadcast(r)
       }
       if (!r.players.some((p) => p.ws) || r.world.phase !== 'battle') continue
+      const stage = r.world.stage
       r.rules.step(r.world)
-      if (ticks % 2 === 0 || r.world.phase !== 'battle') broadcast(r)
+      if (
+        ticks % (r.rules.interval?.(r.world) ?? 2) === 0 ||
+        r.world.phase !== 'battle' ||
+        (r.rules.interval && stage !== r.world.stage)
+      )
+        broadcast(r)
     }
     if (ticks % (HZ * 10) === 0)
       for (const ws of sockets.clients) {

@@ -7,7 +7,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "assets": "node tools/pack.mjs && npm run assets:mobile && npm run assets:elements",
+    "assets": "node tools/pack.mjs && npm run assets:mobile && npm run assets:elements && npm run assets:chess",
+    "assets:chess": "node tools/pack.mjs --chess && node tools/pack.mjs --chess --mobile",
+    "bench:chess": "node tools/bench-chess.mjs",
     "assets:elements": "node tools/pack.mjs --elements && node tools/pack.mjs --elements --mobile && node tools/element-icons.mjs",
     "balance:elements": "node tools/balance-elements.mjs",
     "assets:mobile": "node tools/pack.mjs --mobile",

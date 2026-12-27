@@ -25,6 +25,20 @@ export const games = [
     key: 'elements',
     bundles: { mobile: 'elementssd.bin', desktop: 'elementshd.bin' },
   },
+  {
+    id: 'chess',
+    title: '星盘对决',
+    page: 'chess.html',
+    entry: 'src/chess/chess.js',
+    style: 'chess.css',
+    cover: 'chess.webp',
+    genre: '自走棋',
+    detail: '四席对战 · 20 种棋子',
+    tagline: '招募棋子，合成三星，靠阵型与羁绊赢下最后一战。',
+    key: 'chess',
+    versus: true,
+    bundles: { mobile: 'chesssd.bin', desktop: 'chesshd.bin' },
+  },
 ]
 export const gameById = (id) => games.find((game) => game.id === id)
 export function gameUrl(game, options = {}) {

@@ -1,5 +1,9 @@
 node_modules/
-assets/
+assets/*
+!assets/chess.webp
+!assets/chessfield.webp
+!assets/chesssd.bin
+!assets/chesshd.bin
 dist/
 *.pem
 *.key

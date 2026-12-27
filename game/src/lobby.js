@@ -10,7 +10,7 @@ function read(key) {
     return null
   }
 }
-$('network').textContent = solo ? '单人模式' : '单人 / 组队'
+$('network').textContent = solo ? '单人模式' : '单人 / 多人'
 $('explain').textContent = solo
   ? '当前为静态网页版，支持单人游玩。组队需要打开由游戏服务器提供的同一地址。'
   : '进入地图后创建房间，与队友分享房间码或链接。断线或返回大厅会保留席位 10 分钟，全员离线时战斗暂停。'
@@ -61,9 +61,9 @@ function render() {
     link('进入战场', {}, 'go')
     if (!solo)
       link(
-        reconnect ? '重连 ' + ticket.code : '组队',
+        reconnect ? '重连 ' + ticket.code : g.versus ? '对战' : '组队',
         reconnect ? { recover: true } : { team: true },
-        'party',
+        'party'
       )
     $('games').append(article)
   }
@@ -71,10 +71,7 @@ function render() {
 if (!solo && /^\d{6}$/.test(search.get('room'))) {
   // Preserve invitations sent by the standalone game.
   location.replace(
-    gameUrl(
-      games.find((g) => g.id === search.get('game')) || games[0],
-      opts({ room: search.get('room') }),
-    ),
+    gameUrl(games.find((g) => g.id === search.get('game')) || games[0], opts({ room: search.get('room') }))
   )
 } else {
   render()

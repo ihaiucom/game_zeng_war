@@ -15,6 +15,8 @@ import { bake } from './poses.mjs'
 import { classic } from './classic.mjs'
 import { makeBundle } from './bundle.mjs'
 import { resizeUnitOrm } from './unit-orm.mjs'
+import { roster } from '../src/chess/data.js'
+const chess = process.argv.includes('--chess')
 const mobile = process.argv.includes('--mobile')
 const elements = process.argv.includes('--elements')
 const files = {}
@@ -24,7 +26,7 @@ const list = (type) => JSON.parse(fs.readFileSync(path.join(out, type + '.json')
 const models = list('models'),
   textures = new Set(list('textures'))
 function write(name, b) {
-  if (mobile || elements) files[name] = Buffer.from(b)
+  if (mobile || elements || chess) files[name] = Buffer.from(b)
   else fs.writeFileSync(path.join(dir, name), b)
 }
 const manifest = { models: {}, materials: [], sounds: {}, icons: [] }
@@ -107,19 +109,61 @@ const selection = {
   shield: ['footman', 'mob', 3],
   shade: ['banshee', 'mob', 3],
 }
-if (elements) {
-  for (const k of [
-    'gun',
-    'ranger',
-    'doctor',
-    'breaker',
-    'keep',
-    'lily',
-    'bridge',
-    'bush',
-    'lamp',
-    'harpy',
-  ])
+if (chess) {
+  const units = JSON.parse(fs.readFileSync(path.join(out, 'units.json')))
+  const skills = JSON.parse(fs.readFileSync(path.join(out, 'skills.json')))
+  selection.column = ['city_columnsingle']
+  selection.arch = ['ruinsarchway0_0']
+  selection.flowers = ['ruins_flower0']
+  for (const key of Object.keys(selection))
+    if (
+      ![
+        'tree',
+        'pine',
+        'rock',
+        'crystal',
+        'brazier',
+        'banner',
+        'nova',
+        'ice',
+        'column',
+        'arch',
+        'flowers',
+        'bush',
+        'lion',
+        'grass',
+        'gate',
+      ].includes(key)
+    )
+      delete selection[key]
+  const sheet = []
+  const size = 192
+  for (const [i, piece] of roster.entries()) {
+    const unit = units.find((u) => u.id === piece.id)
+    const skill = skills.find((s) => s.id === piece.skill)
+    selection[piece.id] = [path.basename(unit.model, '.mdx'), 'actor', 2]
+    classicPaths[piece.id] = unit.model
+    for (const [j, icon] of [unit.icon, skill.icon].entries()) {
+      const file = textures.has(hd + icon) ? hd + icon : icon
+      manifest.icons.push(file)
+      if (!mobile) {
+        const index = i + j * 24
+        sheet.push({
+          input: await decode(read(file)).resize(size, size).png().toBuffer(),
+          left: (index % 8) * size,
+          top: Math.floor(index / 8) * size,
+        })
+      }
+    }
+  }
+  if (!mobile)
+    await sharp({ create: { width: size * 8, height: size * 6, channels: 3, background: '#091729' } })
+      .composite(sheet)
+      .webp({ quality: 91 })
+      .toFile(path.join(dir, 'chess.webp'))
+  if (process.argv.includes('--icons-only')) process.exit(0)
+} else if (elements) {
+  for (const k of ['gun', 'ranger', 'doctor', 'breaker', 'keep', 'lily', 'bridge', 'bush', 'lamp', 'harpy'])
     delete selection[k]
   for (const def of Object.values(selection)) if (['tower', 'mob'].includes(def[1])) def[1] = 'actor'
 }
@@ -156,15 +200,17 @@ let offset = 0,
 for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
   let file = models.find(
     (f) =>
-      f.startsWith(hd) &&
-      !f.includes('teen') &&
-      !f.includes('/voljin/') &&
-      f.endsWith('/' + name + '.mdx'),
+      f.startsWith(hd) && !f.includes('teen') && !f.includes('/voljin/') && f.endsWith('/' + name + '.mdx')
   )
   const sd = mobile && motion !== 'fx'
   if (sd) file = classicPaths[key] ?? file.slice(hd.length)
   const m = parseModel(read(file))
   const { clips, count, data } = sd ? classic(m, motion) : bake(m, motion)
+  // Static arch spans more than 512 units. Fit it in packed model space.
+  if (key === 'arch') {
+    for (const g of m.geosets) for (let i = 0; i < g.vertices.length; i++) g.vertices[i] *= 0.5
+    for (let i = 12; i < data.length; i += 16) for (let k = 0; k < 3; k++) data[i + k] *= 0.5
+  }
   const index = indices.length
   const min = [Infinity, Infinity, Infinity],
     max = min.map((x) => -x)
@@ -178,21 +224,15 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
     const layers = m.materials[g.materialId].layers
     const teamLayer = sd && m.textures[layers[0].textureId].replaceableId === 1
     const paths = sd
-      ? [
-          slash(m.textures[layers.at(-1).textureId].path).replace(/\.[^.]*$/, '.dds'),
-          null,
-          null,
-          teamLayer,
-        ]
-      : layers
-          .slice(0, 3)
-          .map((l) => hd + slash(m.textures[l.textureId].path).replace(/\.[^.]*$/, '.dds'))
+      ? [slash(m.textures[layers.at(-1).textureId].path).replace(/\.[^.]*$/, '.dds'), null, null, teamLayer]
+      : layers.slice(0, 3).map((l) => hd + slash(m.textures[l.textureId].path).replace(/\.[^.]*$/, '.dds'))
     if (sd && key === 'bridge') paths[0] = 'textures/city_cliffsquaretiles.dds'
     if (sd && replacements[key]) paths[0] = 'replaceabletextures/' + replacements[key] + '.dds'
-    const id = material(
-      !sd && replacements[key] ? family('replaceabletextures/' + replacements[key]) : paths,
-    )
+    const id = material(!sd && replacements[key] ? family('replaceabletextures/' + replacements[key]) : paths)
     const n = g.vertices.length / 3
+    // The shaman uses repeating UVs up to 4.56. Translate the whole island by
+    // a full tile to preserve interpolation inside the signed packed range.
+    if (chess && key === 'oshm' && !sd) for (let i = 0; i < g.uvSets[0].length; i++) g.uvSets[0][i] -= 1
     if (!g.skin.length) throw Error('Missing skin ' + key)
     for (let i = 0; i < n; i++) {
       const p = g.vertices.subarray(i * 3, i * 3 + 3)
@@ -204,10 +244,7 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
           const o = 16 * joint[j]
           for (let k = 0; k < 3; k++)
             v[k] +=
-              ((data[o + k] * p[0] +
-                data[o + 4 + k] * p[1] +
-                data[o + 8 + k] * p[2] +
-                data[o + 12 + k]) *
+              ((data[o + k] * p[0] + data[o + 4 + k] * p[1] + data[o + 8 + k] * p[2] + data[o + 12 + k]) *
                 weight[j]) /
               255
         }
@@ -222,7 +259,7 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
         ...(g.tangents.length ? g.tangents.subarray(i * 4, i * 4 + 4) : [1, 0, 0, 1]),
         ...joint,
         ...Array.from(weight, (w) => w / 255),
-        id,
+        id
       )
     }
     for (const f of g.faces) indices.push(f + base)
@@ -250,7 +287,7 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
     key,
     Math.round((indices.length - index) / 3),
     min.map(Math.round).join(','),
-    max.map(Math.round).join(','),
+    max.map(Math.round).join(',')
   )
 }
 // Beveled stone plinths share the material array, depth pass and batching of MDX instances.
@@ -301,7 +338,7 @@ for (let band = 0; band < profile.length - 1; band++) {
         0,
         0,
         0,
-        1,
+        1
       )
     }
     indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2)
@@ -357,9 +394,9 @@ async function packTexture([color, normal, orm, teamLayer], id) {
   write('n' + id + '.webp', await sharp(detail, { raw }).webp({ quality: 87, alphaQuality }).toBuffer())
 }
 for (let i = 0; i < manifest.materials.length; i++) await packTexture(manifest.materials[i], i)
-if (elements) {
+if (elements || chess) {
   manifest.variant = mobile ? 'classic' : 'hd'
-  manifest.game = 'elements'
+  manifest.game = chess ? 'chess' : 'elements'
   // Keep the alpha or luminance of each original rune as a colourable mask.
   // The overlays share the existing decal array and ship only with this game.
   manifest.overlays = {}
@@ -373,10 +410,7 @@ if (elements) {
     spiral: 'textures/magic1.dds',
   }
   for (const [name, file] of Object.entries(overlays)) {
-    const { data, info } = await decode(read(file))
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true })
+    const { data, info } = await decode(read(file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     const hasAlpha = data.some((v, i) => i % 4 === 3 && v < 230)
     const mask = Buffer.alloc(info.width * info.height)
     for (let i = 0; i < mask.length; i++) {
@@ -390,13 +424,13 @@ if (elements) {
       await sharp(mask, { raw: { width: info.width, height: info.height, channels: 1 } })
         .resize(256, 256, { fit: 'fill' })
         .webp({ quality: 95 })
-        .toBuffer(),
+        .toBuffer()
     )
   }
   write('pack.json', JSON.stringify(manifest))
   const bundle = makeBundle(files, mobile)
-  fs.writeFileSync(path.join(dir, mobile ? 'elementssd.bin' : 'elementshd.bin'), bundle)
-  console.log('Expedition 3D', bundle.length)
+  fs.writeFileSync(path.join(dir, manifest.game + (mobile ? 'sd.bin' : 'hd.bin')), bundle)
+  console.log(manifest.game, '3D', bundle.length)
 } else if (mobile) {
   manifest.variant = 'classic'
   write('pack.json', JSON.stringify(manifest))
@@ -416,10 +450,7 @@ if (elements) {
   ].entries()) {
     const file = hd + 'replaceabletextures/commandbuttons/btn' + name + '.dds'
     manifest.icons.push(file)
-    write(
-      'icon' + i + '.webp',
-      await decode(read(file)).resize(192, 192).webp({ quality: 94 }).toBuffer(),
-    )
+    write('icon' + i + '.webp', await decode(read(file)).resize(192, 192).webp({ quality: 94 }).toBuffer())
   }
   const flac = scan(root, /\.flac$/i)
   for (const [key, name] of Object.entries({
@@ -453,6 +484,6 @@ if (elements) {
     manifest.materials.length,
     'materials',
     Object.keys(manifest.sounds).length,
-    'sounds',
+    'sounds'
   )
 }
