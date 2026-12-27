@@ -68,7 +68,7 @@ export function swarmPosition(plan, bug, t) {
   return [home[0] + x * recall, home[1] + y * recall, home[2] + z * recall]
 }
 
-export async function buildSwarm(spec, { actor, pose, fetchModel, stand, cast }) {
+export async function buildSwarm(spec, { actor, pose, fetchModel, stand, cast, bursts }) {
   const { swarm, source, summon, targetUnit, release } = spec
   const [hero, model, victim, missile] = await Promise.all(
     [source.model, summon.model, targetUnit.model, swarm.weapon.model].map(fetchModel)
@@ -85,7 +85,9 @@ export async function buildSwarm(spec, { actor, pose, fetchModel, stand, cast })
     effect: actor(missile, ...swarm.home),
   }))
   const walk = [/^walk/i]
+  const injury = await bursts(enemies.map((e) => e.unit))
   return (t) => {
+    injury?.(t)
     if (t < release + 0.75) pose(caster, t, cast, false)
     else pose(caster, t - release - 0.75, stand)
     for (const { unit, origin, reaction } of enemies) reactTarget(unit, origin, reaction, t, 0, pose, stand)

@@ -156,7 +156,7 @@ export function reactionPlan(skill, level, release, flight, barrage, plan, light
   if (lightning && !['AOcl', 'ANfl', 'Alit', 'AEmb', 'Amfl', 'ANfd'].includes(code)) return
   const stun = level.status.some((id) => ['BPSE', 'BHtb', 'BNcs', 'BNvc'].includes(id))
   const damage =
-    ['AUdc', 'ANca', 'Awar'].includes(code) ||
+    ['AUdc', 'ANca', 'Awar', 'ANso'].includes(code) ||
     Object.entries(skill.fields || {}).some(
       ([key, label]) =>
         /^(伤害|施加伤害|初始伤害|目标伤害|范围伤害|每秒伤害|范围目标伤害|全伤害)(数值)?$/.test(label) &&
@@ -169,6 +169,7 @@ export function reactionPlan(skill, level, release, flight, barrage, plan, light
     (plan ? Array.from({ length: plan.waves }, (_, i) => level.cast + i * plan.period + 0.8) : [impact])
   return {
     kind: stun ? 'stun' : 'hit',
+    damage: !!(barrage || lightning || plan || damage),
     hit: hits[0],
     hits,
     end: hits[0] + level.dur,

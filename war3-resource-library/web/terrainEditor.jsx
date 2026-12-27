@@ -44,6 +44,10 @@ import {
 } from '../shared/terrain.js'
 import { createTerrainView } from './terrainScene.js'
 import './terrain.css'
+import { mapTools } from './mapTools.js'
+import { readObjects } from '../shared/placements.js'
+import { objectLayer } from './mapScene.js'
+import { ToolBar, MapPanel } from './mapPanel.jsx'
 
 const cliffTools = [
   ['down2', '降低两层', 'cliffbrush07'],
@@ -481,13 +485,18 @@ function NewMap({ cat, create, close }) {
   )
 }
 
-function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, reset, storageError }) {
+function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, reset, storageError, db }) {
   const m = doc.terrain
+  const [w] = useState(() => mapTools(doc, db, cat, parsers()))
+  const layer = useRef(),
+    shadow = useRef(),
+    hud = useRef()
   const canvas = useRef(),
     mini = useRef(),
     view = useRef(),
     input = useRef(),
     point = useRef(),
+    pointer = useRef(),
     drag = useRef(),
     saved = useRef(0)
   const history = useRef({ back: [], forward: [] }).current
@@ -497,7 +506,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   const [ready, setReady] = useState(false),
     [err, error] = useState(''),
     [msg, say] = useState(''),
-    [status, report] = useState(storageError ? '仅本次会话' : doc.restored ? '草稿已恢复' : '原始地形')
+    [status, report] = useState(storageError ? '仅本次会话' : doc.restored ? '草稿已恢复' : '原始地图')
   const [camera, setCamera] = useState(),
     [hover, readout] = useState(),
     [modal, dialog] = useState(false),
@@ -511,6 +520,15 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     night: false,
   })
   const [, update] = useState(0)
+  w.update = () => update((v) => v + 1)
+  w.notify = notify
+  w.display = display
+  w.commit = (edit) => {
+    history.back.push(edit)
+    history.forward.length = 0
+    if (history.back.length > 100) history.back.shift()
+    changed()
+  }
   function notify(text) {
     say(text)
   }
@@ -528,19 +546,40 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     options((o) => ({ ...o, [k]: !o[k] }))
   }
   useEffect(() => {
+    let objects
     try {
+      objects = objectLayer(w, layer.current, shadow.current, hud.current)
       const v = (view.current = createTerrainView(canvas.current, mini.current, doc, cat, {
         ready: () => setReady(true),
-        camera: setCamera,
+        camera: (camera) => {
+          setCamera(camera)
+          if (w.pick && pointer.current && w.view) w.cursor(w.view.pick(pointer.current))
+        },
         error,
+        chunk: objects.chunk,
+        frame: (...args) => {
+          try {
+            objects.draw(...args)
+          } catch (e) {
+            error(e.message)
+            console.error(e)
+            objects.dispose()
+          }
+        },
       }))
-      return () => v.dispose()
+      w.view = v
+      return () => {
+        objects.dispose()
+        v.dispose()
+      }
     } catch (e) {
+      objects?.dispose()
       error(e.message)
     }
   }, [])
   useEffect(() => view.current?.options(display), [display])
-  useEffect(() => view.current?.cursor(point.current, brush), [brush])
+  const painting = !w.run && w.tab === 'terrain'
+  useEffect(() => view.current?.cursor(painting ? point.current : null, brush), [brush, painting])
   async function save() {
     const n = ++saved.current
     report('正在保存')
@@ -558,13 +597,19 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     save()
   }
   function undo(forward) {
-    if (drag.current) return
+    if (drag.current || w.run) return
     const from = forward ? history.forward : history.back,
       to = forward ? history.back : history.forward
     const edit = from.pop()
     if (!edit) return
-    replay(m, edit, forward)
     to.push(edit)
+    if (edit.before) {
+      doc.objects = forward ? edit.after : edit.before
+      w.selected = new Set(w.get().map((o) => o.key))
+      changed()
+      return
+    }
+    replay(m, edit, forward)
     if (edit.points.length) {
       let left = m.width,
         bottom = m.height,
@@ -603,6 +648,16 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     if (!ready || drag.current) return
     const v = view.current,
       pos = v.pick(e)
+    if (!painting && !e.altKey && e.button !== 1 && !(e.button === 2 && (!w.run || e.shiftKey))) {
+      e.preventDefault()
+      e.currentTarget.focus({ preventScroll: true })
+      const action = w.down(e, pos)
+      if (action) {
+        drag.current = { ...action, id: e.pointerId }
+        canvas.current.setPointerCapture(e.pointerId)
+      }
+      return
+    }
     const mode = e.altKey || e.button === 1 ? 'rotate' : e.button === 2 || e.shiftKey ? 'pan' : 'paint'
     if (mode === 'paint' && !pos) return
     if (mode === 'paint' && (e.ctrlKey || e.metaKey)) {
@@ -618,6 +673,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
       return
     }
     e.preventDefault()
+    e.currentTarget.focus({ preventScroll: true })
     const d = (drag.current = { mode, id: e.pointerId, px: e.clientX, py: e.clientY })
     canvas.current.setPointerCapture(e.pointerId)
     if (mode === 'paint') {
@@ -633,19 +689,27 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   }
   function move(e) {
     if (!ready) return
+    pointer.current = { clientX: e.clientX, clientY: e.clientY }
     const d = drag.current,
       v = view.current
     if (d && d.id !== e.pointerId) return
-    if (d && d.mode !== 'paint') {
+    if (d && (d.mode === 'rotate' || d.mode === 'pan')) {
       const dx = e.clientX - d.px,
         dy = e.clientY - d.py
       d.px = e.clientX
       d.py = e.clientY
       if (d.mode === 'rotate') v.rotate(-dx * 0.007, dy * 0.006)
-      else v.pan(dx, dy)
+      else {
+        if (dx || dy) d.pan = true
+        v.pan(dx, dy)
+      }
       return
     }
     const pos = (point.current = v.pick(e))
+    if (!painting) {
+      w.move(d, e, pos)
+      return
+    }
     v.cursor(pos, brush)
     if (!pos) {
       readout(null)
@@ -662,13 +726,16 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
     drag.current = null
     clearInterval(d.timer)
     if (canvas.current.hasPointerCapture(d.id)) canvas.current.releasePointerCapture(d.id)
+    if (!d.stroke) {
+      if (d.mode === 'pan' && !d.pan && w.pick) w.setTab('select')
+      w.finish(d)
+      return
+    }
     if (d.stroke) {
       const edit = finishStroke(m, d.stroke, cat)
       if (edit.points.length || edit.paths.length) {
-        history.back.push(edit)
-        history.forward.length = 0
-        if (history.back.length > 100) history.back.shift()
-        changed()
+        doc.terrainEdited = true
+        w.commit(edit)
       } else if (d.stroke.brush.cliff === 'ramp') notify('请在相差一至两层的悬崖边缘绘制斜坡')
     }
   }
@@ -686,13 +753,21 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
   useEffect(() => {
     function hotkey(e) {
       if (e.key === 'Escape') {
-        dialog(false)
-        expand(false)
+        if (modal) dialog(false)
+        else if (w.run) w.toggleRun()
+        else if (w.pick || w.selected.size || w.rotation) w.setTab('select')
+        else expand(false)
         return
       }
-      if (!ready || modal || ['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
+      if (!ready || modal || (e.key !== 'F6' && ['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName)))
+        return
+      if (e.key === 'F6') e.target.blur()
       const key = e.key.toLowerCase(),
         ctrl = e.ctrlKey || e.metaKey
+      if (!drag.current && w.hotkey(key, ctrl)) {
+        e.preventDefault()
+        return
+      }
       if (ctrl && key === 's') save()
       else if (ctrl && (key === 'z' || key === 'y')) undo(e.shiftKey || key === 'y')
       else if (ctrl) return
@@ -774,20 +849,21 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
         <Button
           icon={Undo2}
           title="撤销 Ctrl+Z"
-          disabled={!history.back.length}
+          disabled={!!w.run || !history.back.length}
           onClick={() => undo(false)}
         />
         <Button
           icon={Redo2}
           title="重做 Ctrl+Y"
-          disabled={!history.forward.length}
+          disabled={!!w.run || !history.forward.length}
           onClick={() => undo(true)}
         />
         <Button
           icon={RefreshCcw}
-          title="恢复原始地形"
+          title="恢复原始地图"
+          disabled={!!w.run}
           onClick={() => {
-            if (window.confirm('恢复打开时的地形并清除当前地图的画笔修改？')) reset()
+            if (window.confirm('恢复打开时的地图并清除当前草稿的地形和对象修改？')) reset()
           }}
         />
         <span className="te-spacer" />
@@ -804,10 +880,13 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
         </button>
         <Button icon={full ? Minimize : Maximize} title="切换全屏工作区" onClick={() => expand(!full)} />
       </div>
+      <ToolBar w={w} ready={ready} expand={() => collapse(false)} />
       <div className="te-work">
         <div className="te-viewport">
           <canvas
             aria-label="三维地形"
+            tabIndex={-1}
+            style={{ cursor: painting || w.pick ? 'crosshair' : w.rotation ? 'alias' : 'default' }}
             className={'te-canvas' + (ready ? ' ready' : '')}
             ref={canvas}
             onPointerDown={pointerDown}
@@ -816,6 +895,8 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
             onPointerCancel={finish}
             onLostPointerCapture={finish}
             onPointerLeave={() => {
+              w.ghost = null
+              pointer.current = null
               point.current = null
               view.current?.cursor(null, brush)
               readout(null)
@@ -823,6 +904,9 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
             onWheel={(e) => view.current?.zoom(Math.exp(clamp(e.deltaY, -180, 180) * 0.0014))}
             onContextMenu={(e) => e.preventDefault()}
           />
+          <canvas className="mt-layer" ref={shadow} />
+          <canvas className="mt-layer" ref={layer} aria-label="地图模型" />
+          <canvas className="mt-layer" ref={hud} />
           <div className="te-map">
             <div
               className="te-mini"
@@ -836,6 +920,14 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
               title="点击或拖动定位"
             >
               <canvas ref={mini} width={256} height={256} style={{ aspectRatio: m.width + '/' + m.height }} />
+              <canvas
+                ref={(c) => {
+                  w.mini = c
+                }}
+                className="mt-mini-points"
+                width={256}
+                height={256}
+              />
               {camera && (
                 <i
                   style={{
@@ -892,26 +984,33 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
           )}
           <div className="te-status">
             <span>
-              {c
-                ? 'X ' +
-                  (hover.x * 128 + m.center[0]) +
-                  '　Y ' +
-                  (hover.y * 128 + m.center[1]) +
-                  '　层级 ' +
-                  c.layer +
-                  '　高度 ' +
-                  Math.round(height(c) * 128) +
-                  '　' +
-                  (c.blight ? '荒芜' : cat.tiles[m.tiles[c.tile]]?.name || '') +
-                  (c.water
-                    ? ' · 水深 ' + Math.max(0, Math.round((c.w + set.water.height - height(c)) * 128))
-                    : '')
-                : '左键绘制 · Ctrl + 单击取样 · [ ] 调整大小'}
+              {!painting
+                ? w.run
+                  ? '左键选择 · 右键下令 · 空格暂停 · F6 返回编辑'
+                  : w.pick
+                    ? '放置 ' + w.pick.name + ' · Q / E 旋转 · 右键结束'
+                    : '单击选择 · 拖动移动 · 金色圆点旋转 · Shift 多选'
+                : c
+                  ? 'X ' +
+                    (hover.x * 128 + m.center[0]) +
+                    '　Y ' +
+                    (hover.y * 128 + m.center[1]) +
+                    '　层级 ' +
+                    c.layer +
+                    '　高度 ' +
+                    Math.round(height(c) * 128) +
+                    '　' +
+                    (c.blight ? '荒芜' : cat.tiles[m.tiles[c.tile]]?.name || '') +
+                    (c.water
+                      ? ' · 水深 ' + Math.max(0, Math.round((c.w + set.water.height - height(c)) * 128))
+                      : '')
+                  : '左键绘制 · Ctrl + 单击取样 · [ ] 调整大小'}
             </span>
-            <span>右键平移　滚轮缩放　Alt + 拖动旋转</span>
+            <span>{w.run ? 'Shift + 右键平移' : '右键平移'}　滚轮缩放　Alt + 拖动旋转</span>
           </div>
         </div>
-        {!collapsed && <Panel {...{ m, cat, brush, change, combo, setCombo }} />}
+        {!collapsed &&
+          (painting ? <Panel {...{ m, cat, brush, change, combo, setCombo }} /> : <MapPanel w={w} />)}
       </div>
       {modal && <NewMap cat={cat} create={create} close={() => dialog(false)} />}
     </div>
@@ -919,7 +1018,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
 }
 
 let cachedCatalog
-export function TerrainEditor({ maps, id }) {
+export function TerrainEditor({ maps, id, db }) {
   const [state, set] = useState(null),
     [err, error] = useState('')
   useEffect(() => {
@@ -956,6 +1055,7 @@ export function TerrainEditor({ maps, id }) {
           initial: writeTerrain(terrain),
         }
       } else throw Error('此浏览器中没有找到该地图的草稿')
+      readObjects(parsers(), doc, db)
       if (!cancelled) set({ doc, cat, source, drafts, storageError, revision: 0 })
     }
     load().catch((e) => {
@@ -969,12 +1069,13 @@ export function TerrainEditor({ maps, id }) {
     return (
       <div className="te-fallback">
         {err}
-        <a href={id ? '#terrain' : '#terrain/blank'}>{id ? '返回地形面板' : '打开空白地图'}</a>
+        <a href={id ? '#terrain' : '#terrain/blank'}>{id ? '返回地图编辑器' : '打开空白地图'}</a>
       </div>
     )
   if (!state) return <div className="te-fallback">正在读取地形资源…</div>
   const { cat, doc, source, drafts, revision } = state
   async function create(next) {
+    readObjects(parsers(), next, db)
     const key = 'draft-' + Date.now()
     if (!next.original) next.initial = writeTerrain(next.terrain)
     try {
@@ -997,6 +1098,7 @@ export function TerrainEditor({ maps, id }) {
   }
   async function reset() {
     const next = openMap(parsers(), doc.original || doc.initial, cat, doc.name)
+    readObjects(parsers(), next, db)
     if (!next.original) next.initial = doc.initial
     let storageError = false
     try {
@@ -1011,6 +1113,7 @@ export function TerrainEditor({ maps, id }) {
       key={revision}
       {...state}
       allMaps={maps}
+      db={db}
       create={create}
       importFile={importFile}
       reset={reset}

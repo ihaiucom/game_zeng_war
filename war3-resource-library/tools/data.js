@@ -166,7 +166,7 @@ function soundBank() {
 export function mechanics() {
   const misc = strings('units/miscgame.txt')
   const constants = {
-    previewVersion: 5,
+    previewVersion: 6,
     sounds: soundBank(),
     relativeUpgradeCost: !!number(misc.RelativeUpgradeCost),
   }
@@ -551,6 +551,26 @@ export function convertData() {
   const units = [],
     skills = [],
     owners = new Map()
+  // SPN events may also trigger rubble, bones or unrelated debris. Only keep
+  // dedicated blood emitters for the optional non-lethal hit preview.
+  const spawn = slk('spawndata', 'splats'),
+    bloodByModel = new Map()
+  function bloodEffect(model) {
+    if (!model || !fs.existsSync(path.join(root, model))) return
+    if (!bloodByModel.has(model)) {
+      const effects = parseModel(read(model))
+        .eventObjects.filter((e) => /^spn/i.test(e.name))
+        .map((e) => art(spawn.get(e.name.slice(4).trim().toUpperCase())?.model, 'mdx'))
+      bloodByModel.set(
+        model,
+        effects.find(
+          (pathname) =>
+            pathname && /\/[^/]*blood[^/]*\.mdx$/i.test(pathname) && fs.existsSync(path.join(root, pathname))
+        )
+      )
+    }
+    return bloodByModel.get(model)
+  }
   for (const [id, row] of unitRows) {
     const p = unitText.get(id) || {}
     const weapon = weapons.get(id)
@@ -663,6 +683,7 @@ export function convertData() {
       icon: art(p.art, 'dds'),
       model,
       building,
+      blood: building || /mechanical|ward/i.test(row.type) ? undefined : bloodEffect(model),
       technologies,
       researches,
       hdModel: art(p['file:hd'], 'mdx'),

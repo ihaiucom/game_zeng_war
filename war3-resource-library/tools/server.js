@@ -10,6 +10,7 @@ import { HD, indexFiles, norm, resolveTexture, stem } from '../shared/catalog.js
 import './build.js'
 import { convertData } from './data.js'
 import { terrainCatalog, example } from './terrain.js'
+import { launchTest } from './testMap.js'
 
 const port = Number(process.env.PORT || 4173)
 const objects = ['buffs', 'items', 'destructibles', 'doodads']
@@ -24,7 +25,7 @@ if (
   await import('./convert.js')
 } else if (
   objects.some((name) => !fs.existsSync(path.join(out, name + '.json'))) ||
-  JSON.parse(load('mechanics.json')).previewVersion !== 5
+  JSON.parse(load('mechanics.json')).previewVersion !== 6
 ) {
   convertData()
 }
@@ -124,6 +125,20 @@ const server = http.createServer(async (req, res) => {
     ) {
       if (!task.running) startJob(name)
       return send(Buffer.from(json(task)), 'json')
+    }
+    if (
+      req.method === 'POST' &&
+      pathname === '/test-map' &&
+      req.headers.origin === 'http://' + req.headers.host &&
+      req.headers['x-war-atlas'] === '1' &&
+      req.headers['content-type'] === 'application/json'
+    ) {
+      try {
+        await launchTest(req)
+        return send(Buffer.from('OK'), 'txt')
+      } catch (e) {
+        return send(Buffer.from(e.message), 'txt', 400)
+      }
     }
     if (req.method !== 'GET') return send(Buffer.from('Method not allowed'), 'txt', 405)
     if (kind === 'task') return send(Buffer.from(json(task)), 'json')

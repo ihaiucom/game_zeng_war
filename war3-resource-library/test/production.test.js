@@ -16,7 +16,7 @@ import { buffArt, glowModels } from '../web/buffs.js'
 import { statusDemo, unitDemo } from '../web/demo.js'
 
 const load = (k) => JSON.parse(fs.readFileSync(path.join(out, k + '.json')))
-const ready = fs.existsSync(path.join(out, 'mechanics.json')) && load('mechanics').previewVersion === 5
+const ready = fs.existsSync(path.join(out, 'mechanics.json')) && load('mechanics').previewVersion === 6
 const shared = ready && {
   unit: new Map(load('units').map((u) => [u.id, u])),
   skill: new Map(load('skills').map((s) => [s.id, s])),

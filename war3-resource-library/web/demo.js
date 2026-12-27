@@ -7,6 +7,8 @@ import { attackSkill, weaponAnimation } from './weapons.js'
 import { swarmPlan, buildSwarm } from './swarm.js'
 import { buildProcess, blightRenderer, unitSequence, processDemo } from './production.js'
 import { buildBuff, buffDemo } from './buffs.js'
+import { wellArt, wellHeight } from './moonwell.js'
+import { createBursts } from './damage.js'
 
 export function unitDemo(db, unit, option, settings) {
   if (!resolveModel(db.modelIndex, unit.model)) return
@@ -197,6 +199,7 @@ export function demoFor(db, skill, level, targets, caster) {
     source,
     summon,
     plan,
+    art: skill.code === 'Ambt' ? wellArt(source, level) : undefined,
     anchor,
     flight,
     release,
@@ -270,7 +273,7 @@ function targetPositions(count, fork) {
 
 // All coordinates are in model units. The stage is a visual preview, without
 // pathfinding or combat. Position the actors along +X as in the MDX files.
-export async function buildDemo(spec, db, scene, load) {
+export async function buildDemo(spec, db, scene, load, settings = {}) {
   const { source, summon, plan, spin, level, skill, flight, release, lightning, blink } = spec
   const { reaction, barrage, material, weapon } = spec
   const impact = barrage?.first ?? reaction?.hit ?? release + flight
@@ -342,6 +345,7 @@ export async function buildDemo(spec, db, scene, load) {
       obj.show()
       obj.setSequence(index)
       obj.clearEmittedObjects()
+      for (const e of obj.particleEmitters2 || []) e.lastEmissionKey = -1
       item.index = index
       item.visible = true
     }
@@ -373,9 +377,11 @@ export async function buildDemo(spec, db, scene, load) {
   function setColors(color) {
     for (const a of actors) a.obj.setTeamColor(a.enemy ? (color === 0 ? 1 : 0) : color)
   }
+  const bursts = (targets) => createBursts(spec, targets, { db, fetchModel, actor, pose, settings })
   if (spec.action || spec.swarm || spec.process || spec.buff) {
     const build = spec.process ? buildProcess : spec.buff ? buildBuff : spec.swarm ? buildSwarm : buildAction
     const animate = await build(spec, {
+      bursts,
       actor,
       pose,
       fetchModel,
@@ -481,6 +487,8 @@ export async function buildDemo(spec, db, scene, load) {
   const channel =
     !!plan || spin || lightning?.channel || anim?.includes('channel') || anim?.includes('looping')
   const effects = []
+  const injury = await bursts(targets)
+  if (injury) effects.push(injury)
   const cues = []
   if (skill.code === 'Apts') {
     const cloud = actor(await fetchModel(db.unit.get(level.summons[0])?.model), x1, 0, 0)
@@ -510,6 +518,15 @@ export async function buildDemo(spec, db, scene, load) {
       return
     const birth = lengthOf(model, /^birth/i),
       death = lengthOf(model, /^death/i)
+    if (e.well) {
+      const surface = actor(model, 0, 0, wellHeight(level))
+      surface.obj.setParent(caster.obj)
+      effects.push((t) => {
+        surface.obj.setLocation([0, 0, wellHeight(level, 1 - 0.32 * ease((t - release) / 0.65))])
+        pose(surface, t, stand)
+      })
+      return
+    }
     if (lightning) {
       const life = lengthOf(model, /^stand/i) || birth
       if (e.role === '投射物') {
@@ -575,6 +592,14 @@ export async function buildDemo(spec, db, scene, load) {
       for (const [k, unit] of targets.entries()) {
         if (k && e.role === '命中') continue
         const fx = actor(model, ...origins[k])
+        // Instant weapons make a single burst at the victim's impact
+        // height. Keep it in world space even while the target animates.
+        if (e.role === '命中') {
+          const [x, y, z] = origins[k]
+          fx.obj.setLocation([x, y, z + targetUnit.impactZ])
+          effects.push((t) => pose(fx, t - reaction.hits[k], [/^birth/i, /^stand/i], false))
+          continue
+        }
         const node = attachment(unit, e.attach || 'chest')
         fx.obj.setParent(node || unit.obj)
         fx.obj.setLocation([0, 0, node ? 0 : targetUnit.impactZ])

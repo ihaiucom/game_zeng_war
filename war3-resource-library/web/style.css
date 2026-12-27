@@ -1293,6 +1293,15 @@ td .active {
     padding: 0 1.3vw;
   }
 }
+@media (max-width: 1460px) {
+  nav button {
+    padding: 0 0.53vw;
+    gap: 4px;
+  }
+  .status {
+    display: none;
+  }
+}
 @media (max-width: 1310px) {
   header {
     gap: 12px;
@@ -1303,9 +1312,6 @@ td .active {
   }
   .logo svg {
     width: 33px;
-  }
-  .status {
-    display: none;
   }
   .player {
     gap: 10px;

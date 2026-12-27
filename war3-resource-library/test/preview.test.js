@@ -11,6 +11,8 @@ import { swarmPosition } from '../web/swarm.js'
 import { growthFactor } from '../web/actions.js'
 import { barragePlan, reactionAt, reactionPlan, reactTarget } from '../web/reactions.js'
 import { modelSounds, skillSounds } from '../web/sound.js'
+import { damageTimes, damageTarget, bloodFile } from '../web/damage.js'
+import { wellArt, wellHeight } from '../web/moonwell.js'
 
 test('launch offsets include both units’ flying heights and extra lift preserves endpoints', () => {
   const source = { launch: [8, 20, 50], stats: { moveheight: 120 } }
@@ -157,7 +159,93 @@ test('Berserk damage does not drive the size effect', () => {
 })
 
 const load = (name) => JSON.parse(fs.readFileSync(path.join(out, name + '.json')))
-const available = fs.existsSync(path.join(out, 'mechanics.json')) && load('mechanics').previewVersion === 5
+const available = fs.existsSync(path.join(out, 'mechanics.json')) && load('mechanics').previewVersion === 6
+test(
+  'instant hits and tank upgrade rockets retain distinct weapons and impact times',
+  { skip: !available },
+  () => {
+    const { db } = catalog()
+    for (const u of db.unit.values())
+      for (const slot of u.attacks.filter((w) => w.kind === 'instant')) {
+        const attack = attackDemo(db, u, slot)
+        assert.equal(attack.flight, 0, u.id)
+        assert.equal(attack.art[0].role, '命中')
+        assert.equal(attack.reaction.hit, attack.release)
+        assert.equal(attack.path, null)
+      }
+    const tank = db.unit.get('hmtt')
+    const air = attackDemo(db, tank, tank.weaponSlots[1])
+    assert.equal(air.weapon.type, 'air')
+    assert.equal(air.weapon.slot.enabled, false)
+    assert.match(air.art[0].file, /rocketmissile\.mdx$/)
+    assert.ok(air.path.to[2] >= air.targetUnit.stats.moveheight && air.flight > 0)
+    assert.match(tank.weaponSlots[1].model, /steamtankimpact\.mdx$/)
+    const dragon = db.unit.get('nbwm')
+    for (const slot of dragon.attacks) {
+      const attack = attackDemo(db, dragon, slot)
+      assert.equal(attack.flight.toFixed(3), (attack.path.distance / 900).toFixed(3))
+    }
+  }
+)
+test(
+  'moon well art has one caster water surface, with healing left on the recipient',
+  { skip: !available },
+  () => {
+    const { db, get } = catalog()
+    const spell = get('Ambt')
+    assert.equal(spell.art.filter((a) => a.well).length, 1)
+    for (const id of ['emow', 'ncmw']) {
+      const art = wellArt(db.unit.get(id), spell.level)
+      const water = art.filter((a) => /moonwelltarget/i.test(a.file))
+      assert.equal(water.length, 1)
+      assert.equal(water[0].role, '施法者')
+      assert.equal(water[0].file.includes('corrupted'), id === 'ncmw')
+      assert.ok(art.some((a) => a.role !== '施法者' && a.file.endsWith('/healtarget.mdx')))
+    }
+    assert.ok(wellHeight(spell.level, 0) < wellHeight(spell.level, 1))
+  }
+)
+test(
+  'optional blood uses the victim model, damage ticks, and per-target impact times only',
+  { skip: !available },
+  () => {
+    const { db, get } = catalog()
+    const footman = db.unit.get('hfoo')
+    const hit = attackDemo(db, footman, footman.attacks[0])
+    assert.deepEqual(damageTimes(hit), [hit.release])
+    assert.match(bloodFile(damageTarget(hit, db)), /humanbloodfootman\.mdx$/)
+    assert.match(bloodFile(db.unit.get('Hblm')), /herobloodelfblood\.mdx$/)
+    assert.equal(bloodFile(db.unit.get('hmtt')), undefined)
+    assert.equal(damageTarget(attackDemo(db, footman, footman.attacks[0], 'structure'), db), undefined)
+    for (const id of [
+      'AHdr',
+      'AOhw',
+      'Aens',
+      'Aweb',
+      'Acyc',
+      'AUsl',
+      'AOhx',
+      'AHhb',
+      'ANhs',
+      'Ambt',
+      'Ablo',
+      'Aivs',
+    ]) {
+      assert.equal(damageTarget(get(id), db), undefined, id)
+    }
+    for (const id of ['Aspo', 'Aven', 'Apoi', 'AEsh', 'ANab', 'ANdr']) {
+      const ticks = damageTimes(get(id))
+      assert.ok(ticks.length > 1, id)
+      assert.ok(Math.abs(ticks[1] - ticks[0] - (id === 'AEsh' ? 3 : 1)) < 1e-6, id)
+    }
+    const chain = get('AOcl')
+    for (const [i, t] of chain.reaction.hits.entries()) assert.deepEqual(damageTimes(chain, i), [t])
+    const rockets = get('ANcs')
+    assert.deepEqual(damageTimes(rockets), rockets.barrage.hits)
+    assert.deepEqual(damageTimes(get('ANvc'), 1), get('ANvc').reaction.waves[1])
+    assert.deepEqual(damageTimes(get('AUls'), 2), get('AUls').swarm.victims[2].hits)
+  }
+)
 test('switching units keeps the attack preference without selecting inactive slots', () => {
   const first = { index: 1, enabled: true }
   const second = { index: 2, enabled: true }

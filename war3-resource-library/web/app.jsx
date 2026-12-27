@@ -55,6 +55,7 @@ import { unitOptions, modeLabels, researchChanges } from './production.js'
 import { buffArt, glowModels } from './buffs.js'
 import {
   attackDemo,
+  previewSlot,
   preferredWeapon,
   weaponNames,
   targetNames,
@@ -75,7 +76,7 @@ const tabs = {
   effects: ['特效', Sparkles],
   textures: ['贴图', Image],
   maps: ['地图', MapIcon],
-  terrain: ['地形', Mountain],
+  terrain: ['地图编辑器', Mountain],
   mechanics: ['机制', BookOpen],
 }
 const races = {
@@ -475,7 +476,8 @@ function Links({ tab, ids, go, auto = [] }) {
 function UnitTabs({ unit, slot, type, select, aim, go, meta, options, mode, chooseMode, children }) {
   if (!unit.weaponSlots?.length && !Object.keys(options).length) return null
   const targets = slot ? weaponTargets(slot) : []
-  const projectile = slot && slot.kind !== 'normal' && resolveModel(db.modelIndex, slot.model)
+  const weapon = slot && previewSlot(db, unit, slot)
+  const projectile = slot && slot.kind !== 'normal' && resolveModel(db.modelIndex, weapon.model)
   return (
     <div className="unitPreview">
       <div className="levels" role="group" aria-label="单位预览">
@@ -524,8 +526,11 @@ function UnitTabs({ unit, slot, type, select, aim, go, meta, options, mode, choo
             </select>
           </div>
           <small>
-            攻击前摇 {slot.point} 秒 · 基础间隔 {slot.cooldown} 秒
+            攻击前摇 {weapon.point} 秒 · 基础间隔 {weapon.cooldown} 秒
           </small>
+          {slot.kind === 'instant' && (
+            <small className="reserve">瞬发武器 · 开火时直接在目标处播放命中特效</small>
+          )}
           {!slot.enabled && <small className="reserve">{weaponCondition(unit, slot)}</small>}
           {meta && !meta.sequences.some((s) => /attack/i.test(s.name)) && (
             <small>模型没有独立攻击动作，使用待机动作。</small>
@@ -1545,7 +1550,7 @@ function Detail({ row, tab, go, favorites, toggle, reselect }) {
             <>
               <button className="fx on" onClick={() => go('terrain', { id: row.file })}>
                 <Mountain size={16} />
-                编辑地形
+                编辑地图
               </button>
               <Heading title="地图信息" />
               <Values
@@ -1883,7 +1888,7 @@ function App() {
         </button>
       </header>
       {tab === 'terrain' ? (
-        <TerrainEditor key={row.id} id={row.id} maps={db.maps} />
+        <TerrainEditor key={row.id} id={row.id} maps={db.maps} db={db} />
       ) : tab === 'mechanics' ? (
         <Mechanics />
       ) : (

@@ -62,7 +62,7 @@ export function materialAt(plan, age) {
 // SD's opaque draw ignores vertex alpha and its cutout shader discards
 // fragments below .75. Keep the original cutout test, then blend just the
 // visible surface with constant alpha. No shared model/layer is mutated.
-function fadeRenderer(obj) {
+export function fadeRenderer(obj) {
   const { model } = obj
   const gl = model.viewer.gl
   const opaque = obj.renderOpaque,

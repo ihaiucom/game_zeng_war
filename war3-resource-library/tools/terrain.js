@@ -35,7 +35,16 @@ export function terrainCatalog(models, textures) {
       blight: dds(texture),
       tiles: [],
       cliffs: [],
-      water: { height: +w.height, rate: +w.texrate, frames, colors, impassable: w.impassable === '1' },
+      water: {
+        height: +w.height,
+        rate: +w.texrate,
+        frames,
+        colors,
+        impassable: w.impassable === '1',
+        shoreline: ['shoresfile', 'shoreicfile', 'shoreocfile'].map((k) =>
+          slash(w.shoredir + '/' + w[k] + '/' + w[k] + '0.mdx')
+        ),
+      },
     }
   }
   for (const [id, r] of slk('terrain', 'terrainart')) {

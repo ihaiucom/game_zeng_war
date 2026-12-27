@@ -1,4 +1,5 @@
 import { readTerrain, writeTerrain, makePathing } from './terrain.js'
+import { writeObjects } from './placements.js'
 
 export function openMap(w3x, bytes, catalog, name) {
   let map, terrain
@@ -173,14 +174,12 @@ export function exportMap(p, doc, preview) {
   map.set('war3map.w3e', w3e)
   map.set('war3map.wpm', wpm)
   if (preview) map.set('war3mapMap.blp', minimapBlp(preview))
+  const files = writeObjects(p, map, doc)
   const result = map.save()
   // Reject an incomplete archive rather than offering it for download.
   const check = new p.Map()
   check.load(result, true)
-  for (const [file, expected] of [
-    ['war3map.w3e', w3e],
-    ['war3map.wpm', wpm],
-  ]) {
+  for (const [file, expected] of [['war3map.w3e', w3e], ['war3map.wpm', wpm], ...files]) {
     const actual = new Uint8Array(check.get(file).arrayBuffer())
     if (actual.length !== expected.length || actual.some((b, i) => b !== expected[i]))
       throw Error('导出校验失败，请先下载 W3E 地形')

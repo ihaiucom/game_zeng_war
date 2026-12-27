@@ -74,7 +74,21 @@ function targetFor(db, type, code) {
   return db.unit.get('hfoo')
 }
 
+export function previewSlot(db, source, slot) {
+  if (source.id === 'hmtt' && slot.index === 2) {
+    const rocket = db.unit.get('hrtt')?.weaponSlots.find((s) => s.index === 2)
+    if (rocket) return { ...rocket, enabled: slot.enabled }
+  }
+  return slot
+}
+
+// The black dragon has RedDragonMissile in both slots but omits the
+// speed field. Use the other dragons' speed for that same art.
+export function flightSpeed(slot) {
+  return slot.speed || (slot.model?.endsWith('/reddragonmissile.mdx') ? 900 : 800)
+}
 export function attackDemo(db, source, slot, type, skill, level) {
+  slot = previewSlot(db, source, slot)
   const basic = !skill
   const code = skill?.code
   const rocket = code === 'Aroc'
@@ -82,7 +96,11 @@ export function attackDemo(db, source, slot, type, skill, level) {
   const targetUnit = targetFor(db, type, code)
   const melee = slot.kind === 'normal',
     instant = slot.kind === 'instant'
-  const distance = melee ? Math.max(100, Math.min(slot.range + 27, 164)) : 360
+  const distance = melee
+    ? Math.max(100, Math.min(slot.range + 27, 164))
+    : instant
+      ? Math.min(360, Math.max(256, slot.range))
+      : 360
   const x0 = -distance / 2
   const [side, forward, height] = source.launch
   const from = [x0 + forward, -side, Math.max(0, source.stats.moveheight + height)]
@@ -91,7 +109,7 @@ export function attackDemo(db, source, slot, type, skill, level) {
   const file = override?.file || slot.model
   const model = (!melee || override) && resolveModel(db.modelIndex, file)?.file
   const projectile = model && !instant
-  const speed = override ? skill.missileSpeed || slot.speed : slot.speed
+  const speed = (override && skill.missileSpeed) || flightSpeed(slot)
   const arc = override ? skill.missileArc : slot.arc
   const effect = model && {
     file: model,
@@ -127,7 +145,7 @@ export function attackDemo(db, source, slot, type, skill, level) {
   const bounce = slot.kind === 'mbounce'
   const step = (origin, to, start, last = true) => {
     const length = Math.hypot(to[0] - origin[0], to[1] - origin[1])
-    const time = projectile ? Math.max(0.08, length / (speed || 800)) : 0
+    const time = projectile ? Math.max(0.08, length / speed) : 0
     const shot = {
       from: origin,
       to,
@@ -162,7 +180,10 @@ export function attackDemo(db, source, slot, type, skill, level) {
   const flight = shots[0].impact - release
   const material = skill && materialPlan(skill, level)
   const end = Math.max(...hits)
-  const duration = Math.max(slot.cooldown || 0, end + (material ? material.hold + 1.25 : basic ? 0.95 : 1.8))
+  const duration = Math.max(
+    slot.cooldown || 0,
+    end + (material ? material.hold + 1.25 : /steamtankimpact/i.test(file) ? 1.6 : basic ? 0.95 : 1.8)
+  )
   const reaction = { kind: 'hit', hits, hit: hits[0], perTarget: true }
   const weapon = {
     slot,

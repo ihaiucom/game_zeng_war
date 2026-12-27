@@ -1,0 +1,499 @@
+import { Vector3 } from 'three'
+import { endpoint, norm, resolveTexture, resolveModel } from '../shared/catalog.js'
+import { at, clamp, rampLayer } from '../shared/terrain.js'
+import { worldPos, ground, cellPos } from '../shared/placements.js'
+import { unitSequence } from './production.js'
+import { soundtrack } from './sound.js'
+import { tickRun } from './mapRuntime.js'
+import { flightPose } from './demo.js'
+import { wellSurface, wellHeight } from './moonwell.js'
+import { fadeRenderer } from './materials.js'
+
+export const colors = [
+  '#f52524',
+  '#4284ff',
+  '#1fc6bd',
+  '#b24edb',
+  '#f9df1d',
+  '#fc8a1a',
+  '#62d141',
+  '#ff8ecd',
+  '#b6bbbe',
+  '#92bdf9',
+  '#22a883',
+  '#bb784a',
+  '#ff6451',
+  '#676767',
+  '#e0dbac',
+  '#e4cf91',
+]
+// Shoreline MDX emitters have local offsets relative to the middle of a terrain cell.
+// A straight model starts on +X. The inner and outer corners start on NW and SE.
+export function shores(m, water, x0, y0, size) {
+  const result = []
+  if (!water.shoreline) return result
+  for (let y = y0; y < Math.min(y0 + size, m.height); y++)
+    for (let x = x0; x < Math.min(x0 + size, m.width); x++) {
+      if (![at(m, x, y), at(m, x + 1, y), at(m, x, y + 1), at(m, x + 1, y + 1)].some((p) => p.water)) continue
+      const wet = []
+      for (const [dx, dy] of [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [1, 0],
+      ]) {
+        const p = at(m, x + dx, y + dy),
+          z = p.w + water.height
+        if (z > rampLayer(m, x + dx, y + dy) - 2 + p.z && p.water) wet.push([dx * 2 - 1, dy * 2 - 1, z])
+      }
+      if (!wet.length || wet.length === 4) continue
+      const sx = wet.reduce((s, p) => s + p[0], 0),
+        sy = wet.reduce((s, p) => s + p[1], 0)
+      const end = (dx, dy, kind, offset) => {
+        const model = water.shoreline[kind]
+        if (model)
+          result.push({
+            key: 'wave-' + x + '-' + y + '-' + dx + '-' + dy,
+            model,
+            shore: true,
+            group: 'shore',
+            ...worldPos(m, x + 0.5, y + 0.5),
+            z: 128 * wet[0][2],
+            angle: (Math.atan2(dy, dx) * 180) / Math.PI + offset,
+          })
+      }
+      if (!sx && !sy) wet.forEach(([dx, dy]) => end(dx, dy, 1, -135))
+      else if (wet.length === 2) end(sx, sy, 0, 0)
+      else if (wet.length === 1) end(sx, sy, 1, -135)
+      else end(sx, sy, 2, 45)
+    }
+  return result
+}
+
+function createMask(viewer, scene, m) {
+  const { gl, webgl } = viewer
+  const shader = webgl.createShader(
+    'attribute vec3 pos;uniform mat4 vp;uniform vec2 center;void main(){gl_Position=vp*vec4(pos*128.+vec3(center,-1.),1.);}',
+    'precision mediump float;void main(){gl_FragColor=vec4(0.);}'
+  )
+  const chunks = new Map()
+  function chunk(key, g) {
+    let rec = chunks.get(key)
+    if (!rec) {
+      rec = { v: gl.createBuffer(), i: gl.createBuffer() }
+      chunks.set(key, rec)
+    }
+    const index = g.index.array
+    gl.bindBuffer(gl.ARRAY_BUFFER, rec.v)
+    gl.bufferData(gl.ARRAY_BUFFER, g.attributes.position.array, gl.STATIC_DRAW)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, rec.i)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
+    rec.count = index.length
+    rec.type = index.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT
+    rec.sphere = g.boundingSphere
+  }
+  function draw(camera) {
+    shader.use()
+    gl.uniformMatrix4fv(shader.uniforms.vp, false, scene.camera.viewProjectionMatrix)
+    gl.uniform2fv(shader.uniforms.center, m.center)
+    gl.enable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+    gl.colorMask(false, false, false, false)
+    for (const r of chunks.values()) {
+      const c = r.sphere.center
+      const v = c.clone().project(camera)
+      if (Math.abs(v.x) > 2.6 || Math.abs(v.y) > 2.6) {
+        const d = c.distanceTo(camera.position)
+        if (d > r.sphere.radius * 4) continue
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, r.v)
+      gl.vertexAttribPointer(shader.attribs.pos, 3, gl.FLOAT, false, 0, 0)
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, r.i)
+      gl.drawElements(gl.TRIANGLES, r.count, r.type, 0)
+    }
+    gl.colorMask(true, true, true, true)
+  }
+  return { chunk, draw }
+}
+
+export function objectLayer(w, canvas, shadow, hud) {
+  const m = w.doc.terrain,
+    db = w.db,
+    water = w.water
+  const { ModelViewer, handlers } = window.ModelViewer.viewer
+  const viewer = new ModelViewer(canvas, { alpha: true, antialias: true, premultipliedAlpha: true })
+  const scene = viewer.addScene(),
+    gl = viewer.gl
+  scene.alpha = true
+  gl.blendFunc = (src, dst) => {
+    // The preview blends into a transparent canvas above the terrain.
+    // Preserve its coverage as well as its RGB, unlike additive particles.
+    if (dst === gl.ONE_MINUS_CONSTANT_ALPHA) gl.blendFuncSeparate(src, dst, src, dst)
+    else if (dst === gl.ONE_MINUS_SRC_ALPHA) gl.blendFuncSeparate(src, dst, gl.ONE, dst)
+    else gl.blendFuncSeparate(src, dst, gl.ZERO, gl.ONE)
+  }
+  function resolve(src, model = '') {
+    if (/\.slk$/i.test(src)) return endpoint('support', norm(src))
+    if (/\.md[lx]$/i.test(src)) {
+      const file = resolveModel(db.modelIndex, src)
+      if (file) return endpoint('model', file.file)
+    }
+    const tex = resolveTexture(db.textureIndex, src, false, model)
+    if (tex)
+      return endpoint(
+        tex.format.startsWith('DX10') || tex.width % 4 || tex.height % 4 ? 'png' : 'raw',
+        tex.file
+      )
+    return new ImageData(1, 1)
+  }
+  viewer.on('error', (e) => {
+    if (e.reason) console.warn('地图模型', e.src, e.reason.message)
+  })
+  viewer.addHandler(handlers.dds)
+  viewer.addHandler(handlers.blp)
+  if (!viewer.addHandler(handlers.mdx, (src) => resolve(src), true)) throw Error('地图模型加载失败')
+  const floor = createMask(viewer, scene, m),
+    ctx = hud.getContext('2d'),
+    shade = shadow.getContext('2d')
+  const waves = new Map(),
+    instances = new Map(),
+    loads = new Map(),
+    v = new Vector3()
+  const audio = soundtrack(db.mechanics.sounds)
+  const soundState = { volume: 0.38, speed: 1, speech: true, previewVoice: true, playing: true }
+  w.speak = (o, action) => {
+    if (w.sound && o) soundState.sample = (w.row(o)?.voice || '') + action
+  }
+  let stopped = false,
+    last = 0,
+    report = 0,
+    clock = 0,
+    lastMini = -Infinity
+  function drawMarkers(world) {
+    const c = w.mini.getContext('2d')
+    c.clearRect(0, 0, 256, 256)
+    for (const o of world) {
+      if (o.dead || o.hidden || !['units', 'items'].includes(o.group)) continue
+      const [i, j] = cellPos(m, o),
+        x = (i / m.width) * 256,
+        y = 256 - (j / m.height) * 256
+      const r = o.id === 'sloc' ? 6 : w.row(o)?.building ? 4 : 2.5
+      c.fillStyle = o.group === 'items' ? '#ffdf77' : colors[o.player] || '#ddd'
+      if (o.id !== 'sloc') c.fillRect(x - r, y - r, r * 2, r * 2)
+      c.strokeStyle = w.selected.has(o.key) ? '#fff' : o.id === 'sloc' ? c.fillStyle : '#0009'
+      c.lineWidth = w.selected.has(o.key) || o.id === 'sloc' ? 2 : 1
+      c.strokeRect(x - r, y - r, r * 2, r * 2)
+    }
+  }
+  function load(path) {
+    if (!loads.has(path))
+      loads.set(
+        path,
+        viewer.load(path, (src) => resolve(src, path)).catch(() => null)
+      )
+    return loads.get(path)
+  }
+  function instance(o, row, variant) {
+    const path = o.model || variant?.model || row?.model
+    let entry = instances.get(o.key)
+    if (!entry || entry.path !== path || entry.texture !== row?.texture) {
+      entry?.obj?.detach()
+      entry = { path, texture: row?.texture }
+      instances.set(o.key, entry)
+      if (!path || !resolveModel(db.modelIndex, path)) {
+        entry.failed = true
+        return entry
+      }
+      const target = entry
+      load(path)
+        .then(async (model) => {
+          if (!model) {
+            target.failed = true
+            return
+          }
+          const skin = row?.texture ? await load(row.texture) : null
+          if (stopped || instances.get(o.key) !== target) return
+          const obj = (target.obj = model.addInstance())
+          // Keep foliage and other cutout layers opaque for their alpha test.
+          // Only fade the preview instance, never the placed model sharing its mesh.
+          if (o.key === 'ghost') fadeRenderer(obj)
+          if (skin)
+            model.textures.forEach((tex, i) => {
+              if (tex.replaceableId === row.textureId) obj.setTexture(i, skin)
+            })
+          obj.setScene(scene)
+        })
+        .catch(() => {
+          target.failed = true
+        })
+    }
+    return entry
+  }
+  function position(o, row) {
+    if (o.z != null) return o.z
+    return ground(m, o) + (o.alt || 0) + (row?.stats?.moveheight || 0)
+  }
+  function screen(camera, x, y, z) {
+    v.set((x - m.center[0]) / 128, (y - m.center[1]) / 128, z / 128).project(camera)
+    return [((1 + v.x) * canvas.clientWidth) / 2, ((1 - v.y) * canvas.clientHeight) / 2, v.z]
+  }
+  function ellipse(c, x, y, r, k, fill, stroke) {
+    c.beginPath()
+    c.ellipse(x, y, r, Math.max(0.1, r * k), 0, 0, Math.PI * 2)
+    if (fill) {
+      c.fillStyle = fill
+      c.fill()
+    }
+    if (stroke) {
+      c.strokeStyle = stroke
+      c.lineWidth = 2
+      c.stroke()
+    }
+  }
+  function draw(ts, camera, focus, width, height) {
+    if (stopped) return
+    const dt = last ? Math.min(0.125, (ts - last) / 1000) : 0
+    last = ts
+    const run = w.run,
+      speed = run ? (run.paused ? 0 : run.speed) : 1
+    if (run) tickRun(w, dt * speed)
+    if (run && ts - report > 130) {
+      report = ts
+      w.update()
+    }
+    const cw = canvas.clientWidth,
+      ch = canvas.clientHeight
+    if (!cw || !ch) return
+    if (canvas.width !== width || canvas.height !== height) {
+      for (const c of [canvas, shadow, hud]) {
+        c.width = width
+        c.height = height
+      }
+      scene.viewport.set([0, 0, width, height])
+    }
+    for (const c of [ctx, shade]) {
+      c.setTransform(width / cw, 0, 0, height / ch, 0, 0)
+      c.clearRect(0, 0, cw, ch)
+    }
+    const toWorld = (t) => [m.center[0] + t.x * 128, m.center[1] + t.y * 128, t.z * 128]
+    scene.camera.perspective((camera.fov * Math.PI) / 180, camera.aspect, camera.near * 128, camera.far * 128)
+    scene.camera.moveToAndFace(toWorld(camera.position), toWorld(focus), [0, 0, 1])
+    scene.lightPosition.set([m.center[0] + focus.x * 128 - 1000, m.center[1] + focus.y * 128 - 800, 2600])
+    const ratio = Math.max(0.22, (camera.position.z - focus.z) / camera.position.distanceTo(focus))
+    const world = w.current(),
+      keep = new Set(),
+      hits = []
+    if (w.mini && ts - lastMini >= 100) {
+      drawMarkers(world)
+      lastMini = ts
+    }
+    function show(o) {
+      if (o.hidden || (o.id === 'sloc' && run) || (o.fell != null && run.time - o.fell > 4)) return
+      const row = w.row(o),
+        variant = row?.variants?.[o.variation],
+        selected = w.selected.has(o.key),
+        ghost = o.key === 'ghost'
+      const z = position(o, row),
+        [x, y, depth] = screen(camera, o.x, o.y, z)
+      if (depth < -1 || depth > 1 || x < -240 || x > cw + 240 || y < -150 || y > ch + 360) return
+      const factor =
+        ch /
+        (2 *
+          Math.tan((camera.fov * Math.PI) / 360) *
+          v.set((o.x - m.center[0]) / 128, (o.y - m.center[1]) / 128, z / 128).distanceTo(camera.position) *
+          128)
+      const scale = row?.scale || 1,
+        sz = (o.scale?.[0] || 1) * scale
+      const deg = (o.angle * Math.PI) / 180
+      let entry
+      if (o.id !== 'sloc') {
+        keep.add(o.key)
+        entry = instance(o, row, variant)
+        const obj = entry.obj
+        if (obj) {
+          obj.setLocation([o.x, o.y, z])
+          obj.setRotation(o.rotation || [0, 0, Math.sin(deg / 2), Math.cos(deg / 2)])
+          obj.setScale(o.scale ? o.scale.map((n) => n * scale) : [1, 1, 1])
+          if (o.group === 'units') obj.setTeamColor(clamp(o.player, 0, 15))
+          let mode = o.mode || (o.group === 'destructibles' && !o.life ? 'death' : 'stand')
+          if (entry.mode !== mode || o.swing !== entry.swing || (o.shore && obj.sequenceEnded)) {
+            const seq = obj.model.sequences
+            let index = seq.indexOf(unitSequence(obj.model, row, mode))
+            if (mode === 'death') index = seq.findIndex((s) => /^death/i.test(s.name))
+            if (o.shot && mode === 'death' && index < 0) {
+              obj.hide()
+              return
+            }
+            if (o.shore && seq.length > 1) index = Math.random() < 0.085 ? 1 : 0
+            if (index < 0) index = seq.findIndex((s) => /^stand|^birth/i.test(s.name))
+            obj.setSequence(index < 0 && seq.length ? 0 : index)
+            obj.setSequenceLoopMode(mode === 'stand' || mode === 'walk' || o.shore ? 2 : 0)
+            if (o.shore && entry.mode == null && seq[index]) {
+              const [a, b] = seq[index].interval
+              obj.frame = a + Math.random() * (b - a)
+            }
+            entry.mode = mode
+            entry.swing = o.swing
+          }
+          const tint = variant?.tint || row?.tint || [255, 255, 255]
+          const hit = o.hit > run?.time,
+            light = w.display.night && !o.shore ? 0.65 : 1
+          obj.setVertexColor([
+            hit ? 1 : (tint[0] / 255) * light,
+            hit ? 0.4 : (tint[1] / 255) * light,
+            hit ? 0.36 : (tint[2] / 255) * (w.display.night ? 0.88 : 1),
+            ghost ? 0.6 : 1,
+          ])
+        }
+      }
+      if (o.shore || o.shot) return
+      const fallback = o.id === 'sloc' || entry?.failed
+      const rad = clamp(
+        (row?.building ? 125 : o.group === 'items' ? 34 : o.group === 'units' ? 49 : 58) * sz * factor,
+        6,
+        cw / 3
+      )
+      const modelHeight = clamp((entry?.obj?.getBounds()?.r || 80) * 1.25, 36, 320)
+      const lift = clamp(
+        (row?.building ? 195 : o.group === 'items' ? 46 : o.id === 'sloc' ? 18 : modelHeight) *
+          factor *
+          sz *
+          (1.55 - ratio),
+        9,
+        240
+      )
+      const [, base] = screen(camera, o.x, o.y, ground(m, o) + 1)
+      if (!ghost && !o.dead)
+        hits.push({ key: o.key, x, y, top: y - lift, r: Math.max(11, rad), depth, start: o.id === 'sloc' })
+      if (!o.dead) {
+        const col = colors[o.player] || colors[0]
+        if (o.group === 'units' || selected || ghost || o.group === 'items')
+          ellipse(shade, x, base, rad, ratio, '#050a0c58', null)
+        if (selected || ghost || o.id === 'sloc') {
+          ellipse(shade, x, base, rad + 3, ratio, null, ghost ? '#ffe09b' : o.id === 'sloc' ? col : '#66ff82')
+          if (!run && !ghost && selected) {
+            const [rx, ry] = screen(
+              camera,
+              o.x + (Math.cos(deg) * (rad + 15)) / factor,
+              o.y + (Math.sin(deg) * (rad + 15)) / factor,
+              ground(m, o) + 1
+            )
+            ellipse(ctx, rx, ry, 5, 1, '#ffda88', '#503914')
+            hits.at(-1).handle = [rx, ry]
+          }
+        }
+        if (fallback) {
+          ctx.fillStyle = '#0f151bd9'
+          ctx.fillRect(x - 22, y - 21, 44, 20)
+          ctx.fillStyle = o.id === 'sloc' ? col : '#ffe2a4'
+          ctx.textAlign = 'center'
+          ctx.font = 'bold 12px sans-serif'
+          ctx.fillText(o.id === 'sloc' ? 'P' + (o.player + 1) : o.id, x, y - 7)
+        } else if (o.group === 'units' && !ghost && (run || selected)) {
+          const len = clamp(rad * 1.9, 30, 86)
+          ctx.fillStyle = '#101319'
+          ctx.fillRect(x - len / 2 - 1, y - lift - 9, len + 2, 7)
+          ctx.fillStyle = col
+          ctx.fillRect(
+            x - len / 2,
+            y - lift - 8,
+            len * (run ? o.hp / o.max : o.life < 0 ? 1 : o.life / 100),
+            5
+          )
+        }
+      }
+    }
+    for (const o of world) {
+      show(o)
+      if (!o.dead && (o.id === 'emow' || o.id === 'ncmw')) {
+        const row = w.row(o),
+          level = db.skill.get('Ambt').levels[0],
+          model = wellSurface(row, level)?.file
+        const ratio = o.mana < 0 ? 1 : o.mana / (row.stats.manan || 300)
+        if (model && ratio > 0)
+          show({
+            key: 'water' + o.key,
+            model,
+            shot: true,
+            x: o.x,
+            y: o.y,
+            z: position(o, row) + wellHeight(level, ratio) * o.scale[2],
+            angle: o.angle,
+            scale: o.scale,
+          })
+      }
+    }
+    if (w.ghost && !run) show(w.ghost)
+    if (w.display.water && w.display.waves) for (const list of waves.values()) for (const o of list) show(o)
+    if (run)
+      for (const s of run.shots) {
+        const a = s.from,
+          b = s.target,
+          u = s.instant ? 1 : clamp((run.time - s.start) / (s.end - s.start), 0, 1)
+        const dest = s.dest || b,
+          dx = dest.x - s.x,
+          dy = dest.y - s.y,
+          distance = Math.hypot(dx, dy)
+        const z1 = (s.originZ ??= position(a, a.row) + (a.row.launch?.[2] ?? 65))
+        const z2 = position({ ...b, x: dest.x, y: dest.y }, b.row) + (s.ground ? 0 : (b.row?.impactZ ?? 50))
+        const {
+          pos: [x, y, z],
+          rotation,
+        } = flightPose({ from: [s.x, s.y, z1], to: [dest.x, dest.y, z2], distance, arc: s.arc * distance }, u)
+        show({
+          key: s.key,
+          shot: true,
+          mode: s.instant ? 'birth' : s.done ? 'death' : 'stand',
+          model: s.model,
+          x,
+          y,
+          z,
+          rotation: s.done ? [0, 0, 0, 1] : rotation,
+        })
+      }
+    w.hits = hits
+    if (w.box) {
+      const { x, y, dx, dy } = w.box
+      ctx.fillStyle = '#6bf5a51d'
+      ctx.strokeStyle = '#91efb3'
+      ctx.fillRect(x, y, dx, dy)
+      ctx.strokeRect(x, y, dx, dy)
+    }
+    if (w.marker && ts - w.marker.t < 700) {
+      const o = w.marker,
+        [x, y] = screen(camera, o.x, o.y, ground(m, o))
+      ellipse(ctx, x, y, 5 + (ts - o.t) / 35, ratio, null, '#84f686')
+    }
+    for (const [key, r] of instances)
+      if (!keep.has(key)) {
+        r.obj?.detach()
+        instances.delete(key)
+      }
+    if (!keep.size && !w.hadObjects) return
+    w.hadObjects = !!keep.size
+    viewer.update(Math.max(0.0001, dt * 1000 * speed))
+    clock += dt * speed
+    Object.assign(soundState, { playing: !!run && !!speed, volume: w.sound ? 0.38 : 0, speed: speed || 1 })
+    audio.tick(run ? scene.instances : [], clock, soundState, false)
+    gl.viewport(0, 0, width, height)
+    gl.scissor(0, 0, width, height)
+    gl.depthMask(true)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    floor.draw(camera)
+    viewer.render()
+  }
+  return {
+    chunk(key, x, y, n, g) {
+      floor.chunk(key, g)
+      waves.set(key, shores(m, water, x, y, n))
+    },
+    draw,
+    dispose() {
+      stopped = true
+      audio.stop()
+      scene.clear()
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    },
+  }
+}

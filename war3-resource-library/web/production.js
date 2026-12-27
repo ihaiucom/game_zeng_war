@@ -1,4 +1,5 @@
 import { ease, lengthOf } from './actions.js'
+import { wellArt, wellHeight } from './moonwell.js'
 
 export const modeLabels = {
   build: '建造',
@@ -642,13 +643,12 @@ async function buildBuildingAbility(spec, tools) {
   const friend = id === 'Aawa' ? unit('Hamg') : unit('hfoo')
   const guest = self ? null : await make(friend, 194, -32, true)
   center.obj.setLocation([self ? 0 : -110, 0, 0])
-  const list = level.effects.filter(
-    (e, i, all) => id !== 'Ambt' || e.role !== '效果' || all.findIndex((a) => a.role === '效果') === i
-  )
+  const list = skill.code === 'Ambt' ? wellArt(source, level) : level.effects
   const art = await Promise.all(
     list.map(async (e) => {
       const anchor = e.role === '施法者' ? center : guest
       const fx = anchor ? await artOn(anchor, e) : actor(await fetchModel(e.file), 180, -105, 0)
+      if (fx && e.well) fx.well = true
       return fx
     })
   )
@@ -656,6 +656,16 @@ async function buildBuildingAbility(spec, tools) {
     stay(t)
     if (guest) idle(guest, friend, id === 'Aawa' ? t - start : t)
     for (const item of art) {
+      if (!item) continue
+      if (item.well) {
+        item.obj.setLocation([
+          0,
+          0,
+          wellHeight(level, 1 - 0.32 * Math.max(0, Math.min(1, (t - start) / 0.65))),
+        ])
+        pose(item, t, [/^stand/i])
+        continue
+      }
       const age = t - start,
         birth = lengthOf(item.model, /^birth/i)
       if (age < birth) pose(item, age, [/^birth/i], false)

@@ -14,11 +14,14 @@ import {
   Volume2,
   VolumeX,
   Speech,
+  Droplet,
 } from 'lucide-react'
 import { base, norm, HD, resolveTexture, resolveModel, endpoint } from '../shared/catalog.js'
 import { buildDemo } from './demo.js'
 import { buildingSounds, modeLabels, processStatus, unitSequence } from './production.js'
 import { soundtrack, soundReady, unlockSound } from './sound.js'
+import { wellSurface, wellHeight } from './moonwell.js'
+import { damageTarget } from './damage.js'
 
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 // Impale's meshes extend far below zero. The library has a transparent
@@ -49,7 +52,7 @@ function groundMask(scene) {
     gl.colorMask(true, true, true, true)
   }
 }
-function run(canvas, db, file, meta, state, report, demo, appearance, buildingAudio) {
+function run(canvas, db, file, meta, state, report, demo, appearance, buildingAudio, speaker) {
   const { ModelViewer, handlers } = window.ModelViewer.viewer
   const viewer = new ModelViewer(canvas, { alpha: true, antialias: true, premultipliedAlpha: true })
   const scene = viewer.addScene(),
@@ -61,7 +64,10 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
     demo?.reaction?.kind === 'impale' ||
     demo?.barrage?.volcano ||
     demo?.level.summonGroup ||
-    demo?.source.building
+    demo?.source.building ||
+    demo?.targetUnit?.building ||
+    (!demo && speaker?.building) ||
+    (demo && damageTarget(demo, db))
       ? groundMask(scene)
       : null
   // The viewer targets opaque framebuffers. On a transparent canvas,
@@ -75,6 +81,7 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
   let stopped = false,
     frameId,
     instance,
+    well,
     loadError,
     showDemo,
     manualBuild = false,
@@ -119,7 +126,8 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
   const size = max.map((v, i) => v - min[i])
   const center = max.map((v, i) => (v + min[i]) / 2)
   const effect = /^(abilities|objects)\//.test(base(file))
-  if (!demo && !effect && min[2] < 0 && -min[2] < size[2] * 0.3) center[2] = max[2] * 0.48
+  if (!demo && !effect && min[2] < 0 && (speaker?.building || -min[2] < size[2] * 0.3))
+    center[2] = max[2] * 0.48
   const height = Math.max(8, size[2] || 80)
   const width = Math.max(size[0] * 0.78, size[1], height * 0.56)
   const fov = 0.52
@@ -204,6 +212,10 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
         instance.forced = true
         state.seek = null
       }
+      if (well) {
+        if (/^stand/i.test(meta.sequences[state.seq]?.name)) well.show()
+        else well.hide()
+      }
       viewer.update(step)
       sound.tick(scene.instances, manualBuild ? (instance.frame - interval[0]) / 1000 : elapsed, state, reset)
       gl.depthMask(true)
@@ -229,7 +241,7 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
   }
   async function init() {
     if (demo) {
-      showDemo = await buildDemo(demo, db, scene, (f) => viewer.load(f, solve))
+      showDemo = await buildDemo(demo, db, scene, (f) => viewer.load(f, solve), state)
       sound.cues.push(...(showDemo.cues || []))
     } else {
       const model = await viewer.load(file, solve)
@@ -249,6 +261,19 @@ function run(canvas, db, file, meta, state, report, demo, appearance, buildingAu
       }
       instance.setScene(scene)
       instance.setSequence(state.seq)
+      const level = db.skill.get('Ambt')?.levels[0]
+      const effect = level && wellSurface(speaker, level)
+      if (effect) {
+        const model = await viewer.load(effect.file, solve)
+        if (stopped) return
+        if (model) {
+          well = model.addInstance()
+          well.setScene(scene)
+          well.setLocation([0, 0, wellHeight(level)])
+          well.setSequence(0)
+          well.setSequenceLoopMode(2)
+        }
+      }
     }
     await viewer.whenAllLoaded()
     if (!stopped) {
@@ -381,6 +406,7 @@ function Player({
     color: 1,
     speed: 1,
     speech: localStorage.getItem('atlas-speech') !== 'off',
+    blood: localStorage.getItem('atlas-blood') === 'on',
     greeting: building
       ? !demo || demo.onSelection
         ? fx.selection
@@ -476,7 +502,8 @@ function Player({
         },
         demo,
         appearance,
-        fx
+        fx,
+        speaker
       )
     } catch (e) {
       fail(e.message)
@@ -627,6 +654,20 @@ function Player({
               />
             </label>
           </div>
+          {demo && damageTarget(demo, db) && (
+            <button
+              className={props.blood ? 'on' : ''}
+              aria-label="受伤血花"
+              aria-pressed={props.blood}
+              title={props.blood ? '关闭受伤血花' : '开启受伤血花'}
+              onClick={() => {
+                localStorage.setItem('atlas-blood', props.blood ? 'off' : 'on')
+                apply({ blood: !props.blood })
+              }}
+            >
+              <Droplet />
+            </button>
+          )}
           {demo?.path && !demo.path.ground && !demo.barrage?.herd && (
             <div className="stageOption">
               <button title="调整飞行高度" aria-label="调整飞行高度">

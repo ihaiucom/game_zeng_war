@@ -39,12 +39,10 @@ void main(){
    float depth=max(0.,surface.y);
    vec4 tint=depth<.5?mix(waterColors[0],waterColors[1],clamp((depth-.078)/.422,0.,1.)):
     mix(waterColors[2],waterColors[3],clamp((depth-.5)/.063,0.,1.));
-   vec2 st=world.xy*.52+vec2(.009,-.008)*clock;
+   vec2 st=world.xy*vec2(.5,-.5);
    vec3 wave=mix(texture(ocean,vec3(st,floor(frame))).rgb,texture(ocean,vec3(st,mod(floor(frame)+1.,frames))).rgb,fract(frame));
-   float froth=(1.-smoothstep(.0,.135,abs(depth-.07+.038*sin(clock*2.+wave.r*7.))))*smoothstep(.02,.22,depth);
-   float shore=smoothstep(.16,.58,surface.w+.13*sin(clock*1.9+wave.r*9.));
-   rgb=wave*tint.rgb*vec3(.65,1.,1.15)+vec3(.005,.045,.075)+froth*.33+shore*wave.b*.35;
-   alpha=clamp(tint.a+.17+froth,.0,.98);
+   rgb=wave*tint.rgb*vec3(.92,.97,1.);
+   alpha=clamp(tint.a,.0,.98);
  }else{
    if(surface.x>.5){
     rgb=texture(atlas,vec3(tc,patches.x)).rgb;
@@ -554,6 +552,7 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
           scene.add(mesh)
         })
         chunks.set(key, meshes)
+        callbacks.chunk?.(key, x, y, chunkSize, meshes[0]?.geometry)
       }
     }
   }
@@ -563,7 +562,7 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
   }
   function refreshMini() {
     refreshPath()
-    preview = drawMini(mini, m, catalog, colors, doc.starts)
+    preview = drawMini(mini, m, catalog, colors, doc.objects ? [] : doc.starts)
   }
   function options({ grid, edges, path, water, waves, night }) {
     dirty = true
@@ -602,6 +601,7 @@ export function createTerrainView(canvas, mini, doc, catalog, callbacks) {
       gl.render(scene, camera)
       dirty = false
     }
+    callbacks.frame?.(ts, camera, focus, canvas.width, canvas.height)
     frame = requestAnimationFrame(render)
   }
   const files = [
