@@ -497,7 +497,7 @@ function Unit({ row: u, go, level, change }) {
     </>
   )
 }
-function Skill({ row: s, level, change, go, effects, effect, select, spec, show }) {
+function Skill({ row: s, level, change, go, effects, effect, select, spec, show, setTargets }) {
   const l = s.levels[level - 1]
   const [targets, count] = useState(1)
   return (
@@ -518,6 +518,23 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show 
             {show ? '单项预览' : '技能演示'}
           </button>
           {show && <small>经典模型演示 · 站位和施法时序仅作示意</small>}
+          {show && spec.lightning?.targetLimit > 1 && (
+            <label className="demoTargets">
+              演示目标
+              <select
+                aria-label="演示目标数量"
+                value={spec.lightning.bolts.length}
+                onChange={(e) => setTargets(+e.target.value)}
+              >
+                {Array.from({ length: Math.min(spec.lightning.targetLimit, 8) }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1} 个
+                  </option>
+                ))}
+              </select>
+              <small>本级上限 {spec.lightning.targetLimit} 个</small>
+            </label>
+          )}
         </>
       )}
       <Heading title="技能数值">{l.required != null && <small>需要英雄等级 {l.required}</small>}</Heading>
@@ -540,7 +557,7 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show 
           />
         ))}
         {s.missileSpeed > 0 && <Pair label="投射速度" value={s.missileSpeed} />}
-        {s.lightning && <Pair label="闪电效果" value={s.lightning} />}
+        {(s.lightning || l.lightning) && <Pair label="闪电效果" value={s.lightning || l.lightning} />}
       </div>
       {spec?.plan && (
         <details>
@@ -558,6 +575,20 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show 
         </details>
       )}
       <Heading title="特效资源" />
+      {spec?.lightning &&
+        [...new Set(spec.lightning.bolts.map((b) => b.id))].map((id) => {
+          const row = resolveTexture(db.textureIndex, db.mechanics.lightning?.[id]?.texture)
+          return (
+            row && (
+              <button key={id} className="fx" onClick={() => go('textures', row)}>
+                <Icon tab="textures" row={row} size={22} />
+                <b>{id}</b>
+                <span>{stem(row.file)}</span>
+                <ChevronRight size={13} />
+              </button>
+            )
+          )
+        })}
       {effects.map((e, i) => (
         <button
           key={i}
@@ -566,7 +597,7 @@ function Skill({ row: s, level, change, go, effects, effect, select, spec, show 
           onClick={() => select(i)}
         >
           <Sparkles />
-          <b>{e.role}</b>
+          <b>{e.unused ? '备用' : e.caster ? '施法者' : e.role}</b>
           <span>{stem(e.file)}</span>
           <Play size={13} />
         </button>
@@ -697,6 +728,7 @@ function Downloads({ model, row, tab }) {
 }
 function Detail({ row, tab, go, favorites, toggle }) {
   const [level, changeLevel] = useState(1),
+    [targets, setTargets] = useState(),
     [effect, select] = useState(-1),
     [version, choose] = useState(null)
   const [metadata, setMeta] = useState(null),
@@ -707,10 +739,20 @@ function Detail({ row, tab, go, favorites, toggle }) {
     map = tab === 'maps',
     texture = tab === 'textures'
   const levelData = skill && row.levels[level - 1]
-  const effects = skill
-    ? [...levelData.effects].sort((a, b) => Number(a.role === '目标') - Number(b.role === '目标'))
-    : []
-  const spec = skill ? demoFor(db, row, levelData) : null
+  const spec = skill ? demoFor(db, row, levelData, targets) : null
+  const effects = []
+  if (spec?.lightning) {
+    const active = spec.lightning.effects
+    const files = new Set(active.map((e) => e.file))
+    effects.push(...active)
+    for (const e of levelData.effects) {
+      if (!files.has(e.file)) effects.push({ ...e, unused: true })
+      files.add(e.file)
+    }
+  } else if (skill) {
+    effects.push(...levelData.effects)
+    effects.sort((a, b) => Number(a.role === '目标') - Number(b.role === '目标'))
+  }
   const show = !!spec && effect === -1
   const selected = show ? -1 : Math.max(0, effect)
   const file = unit
@@ -744,6 +786,7 @@ function Detail({ row, tab, go, favorites, toggle }) {
   const icon = <Icon row={row.id ? row : links[0] || related[0] || row} tab={tab} size={62} />
   const change = (v) => {
     changeLevel(v)
+    setTargets(undefined)
     select(-1)
   }
   return (
@@ -853,6 +896,7 @@ function Detail({ row, tab, go, favorites, toggle }) {
               select={select}
               spec={spec}
               show={show}
+              setTargets={setTargets}
             />
           )}
           {texture && (

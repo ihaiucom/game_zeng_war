@@ -104,12 +104,21 @@ function run(canvas, db, file, meta, state, report, demo) {
       )
       if (showDemo) {
         if (state.restart) elapsed = 0
-        if (state.seek != null) elapsed = state.seek * demo.duration
+        if (state.seek != null) {
+          elapsed = state.seek * demo.duration
+          // Attachment particles are integrated over time by the MDX viewer.
+          // Rebuild the last second when jumping to a paused frame.
+          viewer.clearEmittedObjects()
+          for (let t = Math.max(0, elapsed - 1); t < elapsed; t += 0.05) {
+            showDemo.update(t, state.color)
+            viewer.update(Math.min(50, (elapsed - t) * 1000))
+          }
+        }
         state.restart = false
         state.seek = null
         if (state.playing) elapsed += (dt * state.speed) / 1000
-        if (elapsed >= demo.duration) elapsed = state.loop ? 0 : demo.duration
-        showDemo(elapsed, state.color)
+        if (elapsed >= demo.duration) elapsed = state.playing && state.loop ? 0 : demo.duration
+        showDemo.update(elapsed, state.color)
       } else if (instance.sequence !== state.seq || state.restart) {
         instance.setSequence(state.seq)
         state.restart = false
@@ -127,6 +136,8 @@ function run(canvas, db, file, meta, state, report, demo) {
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       viewer.render()
+      // Read animated attachment positions after the viewer's bone update.
+      showDemo?.draw?.(elapsed)
       if ((demo || interval) && now - last > 55) {
         last = now
         const progress = demo
@@ -181,6 +192,15 @@ const colors = [
   '#885a37',
 ]
 const home = { yaw: -0.98, pitch: 0.18, zoom: 1, pan: 0, auto: false }
+function cameraHome(demo) {
+  if (!demo) return home
+  if (demo.plan) return { ...home, yaw: -1.45, pitch: 0.48, zoom: 1.32 }
+  if (demo.skill.code === 'AEsf') return { ...home, yaw: -1.4, pitch: 0.42, zoom: 1.25, pan: 0.1 }
+  if (demo.lightning?.bolts.length > 1) return { ...home, yaw: -1.5, pitch: 0.72, pan: -0.13, zoom: 1.22 }
+  if (demo.skill.code === 'Amls') return { ...home, yaw: -1.45, pitch: 0.4, pan: 0.26, zoom: 1.24 }
+  if (demo.skill.code === 'Alit') return { ...home, yaw: -1.45, pitch: 0.4, zoom: 1.38 }
+  return { ...home, yaw: -1.4, pitch: 0.36 }
+}
 const initial = { ...home, playing: true, seq: -1, loop: true, color: 1, speed: 1 }
 function Player({ row, db, meta, icon, change, high, expand, expanded, demo, leaveDemo }) {
   const canvas = useRef(),
@@ -198,9 +218,7 @@ function Player({ row, db, meta, icon, change, high, expand, expanded, demo, lea
     if (!meta) return
     const stand = meta.sequences.findIndex((x) => /^stand(?:\s*\d+)?$/i.test(x.name))
     apply(
-      demo
-        ? { seq: -1, yaw: -1.4, pitch: 0.36 }
-        : { seq: stand < 0 ? (meta.sequences.length ? 0 : -1) : stand }
+      demo ? { seq: -1, ...cameraHome(demo) } : { seq: stand < 0 ? (meta.sequences.length ? 0 : -1) : stand }
     )
     try {
       return run(
@@ -249,7 +267,7 @@ function Player({ row, db, meta, icon, change, high, expand, expanded, demo, lea
         }}
         onLostPointerCapture={() => (drag.current = null)}
         onPointerMove={move}
-        onDoubleClick={() => apply(home)}
+        onDoubleClick={() => apply(cameraHome(demo))}
         onWheel={(e) => {
           const s = control.current
           s.zoom = clamp(s.zoom * Math.exp(e.deltaY * 0.001), 0.12, 6)
@@ -294,7 +312,7 @@ function Player({ row, db, meta, icon, change, high, expand, expanded, demo, lea
           <button title="队伍颜色" onClick={() => toggle(!palette)}>
             <Palette />
           </button>
-          <button title="重置视角" onClick={() => apply(demo ? { ...home, yaw: -1.4, pitch: 0.36 } : home)}>
+          <button title="重置视角" onClick={() => apply(cameraHome(demo))}>
             <RotateCcw />
           </button>
           <button title={expanded ? '退出大图' : '放大预览'} onClick={expand}>
@@ -415,7 +433,14 @@ export function Stage({ db, row, meta, alt, selectVariant, icon, children, demo,
       {children ||
         (row && !row.error ? (
           <Player
-            key={row.file + (demo ? demo.duration + '-' + demo.level.description : '')}
+            key={
+              row.file +
+              (demo
+                ? [demo.skill.id, demo.skill.levels.indexOf(demo.level), demo.lightning?.bolts.length].join(
+                    '-'
+                  )
+                : '')
+            }
             demo={demo}
             leaveDemo={leaveDemo}
             db={db}

@@ -13,9 +13,9 @@ const number = (value) => Number(value) || 0
 const ids = (value) => clean(value).split(',').map(clean).filter(Boolean)
 const unique = (a) => [...new Set(a)]
 
-export function slk(name) {
+export function slk(name, directory = 'units') {
   const table = new viewer.parsers.slk.File()
-  table.load(text('units/' + name + '.slk'))
+  table.load(text(directory + '/' + name + '.slk'))
   const [keys, ...rows] = table.rows
   const result = new Map()
   for (const row of rows) {
@@ -92,6 +92,17 @@ export function mechanics() {
       .filter(([k]) => k.startsWith('DamageBonus'))
       .map(([k, v]) => [k.slice(11).toLowerCase(), v.split(',').map(Number)])
   )
+  constants.lightning = {}
+  for (const [id, row] of slk('lightningdata', 'splats')) {
+    constants.lightning[id] = {
+      texture: slash(row.dir + '/' + row.file),
+      segment: number(row.avgseglen),
+      width: number(row.width),
+      noise: number(row.noisescale),
+      scroll: number(row.texcoordscale),
+      color: [row.r, row.g, row.b, row.a].map((v) => number(v) / 255),
+    }
+  }
   return constants
 }
 
@@ -124,9 +135,15 @@ function effects(profile, source) {
   const result = []
   if (!profile) return result
   for (const [key, role] of Object.entries(roles)) {
-    for (const name of ids(profile[key])) {
-      const file = art(name, 'mdx')
-      if (file) result.push({ role, source, file, attach: profile[key.replace('art', 'attach')] })
+    const names = ids(profile[key])
+    if (!names.length) continue
+    const field = key.replace('art', 'attach')
+    // A single model may be shared by several numbered attachment points.
+    const count = Math.max(names.length, number(profile[field + 'count']))
+    for (let i = 0; i < count; i++) {
+      const file = art(names[i] || names.at(-1), 'mdx')
+      const attach = (i && profile[field + i]) || profile[field]
+      if (file) result.push({ role, source, file, attach })
     }
   }
   return result
@@ -197,6 +214,7 @@ export function convertData() {
       'bldtm',
       'castpt',
       'castbsw',
+      'moveheight',
     ])
       stats[key] = number(row[key])
     const attacks = []
@@ -245,14 +263,12 @@ export function convertData() {
     if (!p) continue
     for (const skill of ids(row.abillist)) {
       if (!itemLinks.has(skill)) itemLinks.set(skill, [])
-      itemLinks
-        .get(skill)
-        .push({
-          id,
-          name: render(p.name),
-          icon: art(p.art, 'dds'),
-          description: render(p.ubertip || p.description),
-        })
+      itemLinks.get(skill).push({
+        id,
+        name: render(p.name),
+        icon: art(p.art, 'dds'),
+        description: render(p.ubertip || p.description),
+      })
     }
   }
   for (const [id, row] of skillRows) {
@@ -280,6 +296,8 @@ export function convertData() {
       const status = unique([...ids(row['buffid' + n]), ...ids(row['efctid' + n])])
       for (const code of status) {
         const info = skillText.get(code) || {}
+        // Mana Flare defines the beam on its active buff, not the ability.
+        if (info.lightningeffect) level.lightning ??= info.lightningeffect
         buffs[code] = {
           name: render(info.bufftip || info.name),
           description: render(info.buffubertip),

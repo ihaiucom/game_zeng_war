@@ -8,6 +8,7 @@ import { demoFor } from '../web/demo.js'
 export async function audit() {
   const load = (name) => JSON.parse(fs.readFileSync(path.join(out, name + '.json'), 'utf8'))
   const units = load('units'),
+    lightning = load('mechanics').lightning,
     skills = load('skills'),
     models = load('models'),
     textures = load('textures'),
@@ -17,7 +18,15 @@ export async function audit() {
   const modelIndex = indexFiles(models),
     textureIndex = indexFiles(textures)
   const icons = new Set(),
-    issues = { unitModels: [], unknownSkills: {}, effects: [], icons: [], textures: {}, brokenPNG: [] }
+    issues = {
+      unitModels: [],
+      unknownSkills: {},
+      effects: [],
+      lightning: [],
+      icons: [],
+      textures: {},
+      brokenPNG: [],
+    }
   const summary = {
     units: units.length,
     skills: skills.length,
@@ -29,6 +38,7 @@ export async function audit() {
     maps: maps.length,
     failedMaps: load('map-errors').length,
     skillsWithEffects: skills.filter((s) => s.levels.some((l) => l.effects.length)).length,
+    skillsWithLightning: skills.filter((s) => s.lightning || s.levels.some((l) => l.lightning)).length,
     skillsWithDemo: skills.filter((s) => s.levels.some((l) => demoFor({ unit, modelIndex }, s, l))).length,
   }
   for (const row of units) {
@@ -39,7 +49,16 @@ export async function audit() {
     }
   }
   const effects = new Set()
-  for (const s of skills) for (const level of s.levels) for (const e of level.effects) effects.add(e.file)
+  for (const s of skills) {
+    for (const level of s.levels) {
+      for (const e of level.effects) effects.add(e.file)
+      const ids = s.lightning || level.lightning
+      if (!ids) continue
+      for (const id of ids.split(',')) {
+        if (!resolveTexture(textureIndex, lightning?.[id]?.texture)) issues.lightning.push([s.id, id])
+      }
+    }
+  }
   for (const file of effects) if (!resolveModel(modelIndex, file)) issues.effects.push(file)
   summary.effectReferences = effects.size
   summary.effectModels = models.filter(

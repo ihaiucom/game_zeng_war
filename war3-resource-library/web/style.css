@@ -922,6 +922,23 @@ summary:hover {
   background: #ffffff06;
   border: 1px solid var(--line);
 }
+.demoTargets {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.demoTargets select {
+  appearance: auto;
+  padding: 4px 7px;
+  color: var(--gold);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.demoTargets select:focus-visible {
+  border-color: var(--gold);
+}
 .fx,
 .texlink {
   width: 100%;
@@ -934,7 +951,7 @@ summary:hover {
   white-space: nowrap;
   font-weight: 400;
 }
-.fx span {
+.fx span:not(.icon) {
   font-size: 12px;
   flex: 1;
 }

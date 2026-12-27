@@ -8,6 +8,7 @@ import { root, out, read, json, scan, parseModel } from './assets.js'
 import { png } from './models.js'
 import { HD, indexFiles, norm, resolveTexture, stem } from '../shared/catalog.js'
 import './build.js'
+import { convertData } from './data.js'
 
 const port = Number(process.env.PORT || 4173)
 const tables = ['units', 'skills', 'mechanics', 'maps', 'models', 'textures']
@@ -15,6 +16,8 @@ const load = (f) => fs.readFileSync(path.join(out, f))
 if ([...tables, 'coverage'].some((name) => !fs.existsSync(path.join(out, name + '.json')))) {
   process.argv[2] = 'all'
   await import('./convert.js')
+} else if (!JSON.parse(load('mechanics.json')).lightning) {
+  convertData()
 }
 
 let models, textures, maps, support, cache

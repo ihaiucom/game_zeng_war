@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { indexFiles, resolveTexture, armorFactor, statsAt, blizzardPlan } from '../shared/catalog.js'
 import { read, normalize, parseModel, decode, root, out } from '../tools/assets.js'
 import { splitLevels } from '../tools/data.js'
+import { demoTarget } from '../web/demo.js'
 
 test('quoted level text retains commas in rawcode references', () => {
   assert.deepEqual(splitLevels('"伤害<AHtb,DataA1>","伤害<AHtb,DataA2>"'), [
@@ -143,6 +144,25 @@ test('Blizzard wave timing and damage cap', { skip: !hasLibrary }, () => {
   assert.equal(plan.period, 1.8)
   assert.equal(plan.damage(10, false), 25)
   assert.equal(plan.damage(10, true), 12.5)
+  const rain = load('skills').find((s) => s.id === 'ACrf')
+  assert.equal(blizzardPlan(rain.levels[0]).damage(10, false), 25)
+})
+
+test('numbered attachment points, self buffs and friendly spell targets', { skip: !hasLibrary }, () => {
+  const skills = new Map(load('skills').map((s) => [s.id, s]))
+  const sockets = (id) =>
+    skills
+      .get(id)
+      .levels[0].effects.filter((e) => e.role === '目标')
+      .map((e) => e.attach)
+  const mode = (id) => demoTarget(skills.get(id), skills.get(id).levels[0])
+  assert.deepEqual(sockets('AUts'), ['chest,left', 'chest,right', 'chest,mount,left', 'chest,mount,right'])
+  assert.deepEqual(sockets('Ablo'), ['hand,left', 'hand,right'])
+  assert.deepEqual(sockets('Asph'), ['sprite,first', 'sprite,second', 'sprite,third'])
+  assert.ok(mode('AUts').self && mode('AUts').passive)
+  assert.ok(mode('ANms').self)
+  assert.ok(mode('Ablo').friendly)
+  assert.equal(mode('AEer').self, false)
 })
 
 test('W3E and WPM dimensions and all exported preview layers agree', { skip: !hasLibrary }, () => {

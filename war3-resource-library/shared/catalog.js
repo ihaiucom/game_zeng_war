@@ -85,7 +85,7 @@ export function armorFactor(armor, k) {
   return armor >= 0 ? 1 / (1 + k * armor) : 2 - (1 - k) ** -armor
 }
 export function blizzardPlan(level) {
-  const { dataa: waves, datab: damage, datac: count, datad: building, dataf: cap } = level.data
+  const { dataa: waves, datab: damage, datac: count, datad: building, dataf: cap = Infinity } = level.data
   const period = level.cast + 0.8
   return {
     waves,
