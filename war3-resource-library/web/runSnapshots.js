@@ -42,6 +42,8 @@ export function restoreRun(w, snapshot, map) {
     throw Error('快照数据不完整')
   const sources = new Map(w.doc.objects.map((o) => [o.key, o]))
   for (const a of state.actors) {
+    // Older saves rotated the entire building towards its last target.
+    if (a.row?.building && a.source?.angle != null) a.angle = a.source.angle
     if (a.runtime || a.temporary) continue
     const source = sources.get(a.key)
     if (!source || source.id !== a.source?.id) throw Error('快照与当前地图的对象不匹配')

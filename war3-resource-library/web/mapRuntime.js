@@ -452,7 +452,8 @@ function frame(w, dt) {
           pickup(a, b, w)
           continue
         }
-        a.angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI
+        const aim = Math.atan2(b.y - a.y, b.x - a.x)
+        if (!a.row?.building) a.angle = (aim * 180) / Math.PI
         const atk = weapon(a, b)
         if (!atk) {
           stop(a)
@@ -493,10 +494,9 @@ function frame(w, dt) {
               done: true,
             })
           } else if (atk.model && atk.kind !== 'normal') {
-            const [side, forward] = a.row.launch || [0, 0],
-              rad = (a.angle * Math.PI) / 180
-            const x = a.x + forward * Math.cos(rad) + side * Math.sin(rad),
-              y = a.y + forward * Math.sin(rad) - side * Math.cos(rad)
+            const [side, forward] = a.row.launch || [0, 0]
+            const x = a.x + forward * Math.cos(aim) + side * Math.sin(aim),
+              y = a.y + forward * Math.sin(aim) - side * Math.cos(aim)
             sim.shots.push({
               key: 'shot-' + a.key + '-' + a.swing,
               model: atk.model,

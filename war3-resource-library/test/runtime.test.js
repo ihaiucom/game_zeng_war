@@ -14,7 +14,7 @@ import { canStand, distance, formUp } from '../web/navigation.js'
 import { armSkill, learnSkill, requestCast, blockedReason, active, kindOf } from '../web/runSkills.js'
 import { hurt, kill } from '../web/runUnits.js'
 import { setAutomation } from '../web/runAI.js'
-import { buildingSelectionRadius } from '../web/mapScene.js'
+import { bindTurret, buildingSelectionRadius } from '../web/mapScene.js'
 import { captureRun, mapIdentity, restoreRun } from '../web/runSnapshots.js'
 
 const catalog = {
@@ -52,6 +52,80 @@ test(
     assert.equal(radius('htow', [1, 1.5, 1]), radius('htow') * 1.5)
   }
 )
+test('turret aiming is local to one instance and releases the authored idle rotation', () => {
+  const model = { genericObjects: [{ name: 'Base' }, { name: 'Bone_Turret' }] }
+  const make = () => ({
+    model,
+    nodes: [
+      {},
+      {
+        localRotation: [0, 0, 0.5, Math.sqrt(0.75)],
+        recalculateTransformation() {
+          this.pose = Array.from(this.localRotation)
+        },
+      },
+    ],
+  })
+  const a = make(),
+    b = make()
+  const aim = bindTurret(a)
+  aim.yaw = -Math.PI / 2
+  a.nodes[1].recalculateTransformation(a)
+  b.nodes[1].recalculateTransformation(b)
+  assert.ok(Math.abs(a.nodes[1].pose[2] + Math.SQRT1_2) < 1e-6)
+  assert.deepEqual(a.nodes[1].localRotation, b.nodes[1].pose)
+  aim.yaw = null
+  a.nodes[1].recalculateTransformation(a)
+  assert.deepEqual(a.nodes[1].pose, b.nodes[1].pose)
+})
+
+test('restoring an older battle keeps the tower target but repairs the rotated base', { skip }, () => {
+  const w = match([
+    ['hctw', 0, 0, { angle: 214, acquire: -1 }],
+    ['ogru', 400, 0, { player: 1 }],
+  ])
+  tickRun(w, 0.14)
+  const id = mapIdentity(w.doc)
+  const snapshot = structuredClone(captureRun(w, id))
+  snapshot.state.units[0].angle = 0
+  restoreRun(w, snapshot, id)
+  const [tower, target] = w.run.units
+  assert.equal(tower.angle, 214)
+  assert.equal(tower.target, target)
+  assert.equal(tower.mode, 'attack')
+})
+
+test(
+  'towers keep their placement angle and launch the correct projectile across target changes',
+  { skip },
+  () => {
+    for (const id of ['hgtw', 'hctw', 'hatw', 'owtw', 'uzg1', 'uzg2']) {
+      const w = match([
+        [id, 0, 0, { angle: 237, acquire: -1 }],
+        ['ogru', 0, -320, { player: 1 }],
+        ['ogru', 470, 0, { player: 1 }],
+      ])
+      const [tower, first, second] = w.run.units
+      first.hold = second.hold = true
+      for (const target of [first, second]) {
+        for (let i = 0; i < 130 && !w.run.shots.some((s) => s.from === tower && s.target === target); i++) {
+          tickRun(w, 1 / 30)
+          assert.equal(tower.angle, 237, id)
+        }
+        const shot = w.run.shots.find((s) => s.from === tower && s.target === target)
+        assert.ok(shot, id)
+        assert.equal(shot.model, tower.row.attacks[0].model, id)
+        tickRun(w, 0.8)
+        assert.ok(target.hp < target.max, id)
+        kill(w.run, target)
+      }
+      tickRun(w, 0.5)
+      assert.equal(tower.mode, 'stand', id)
+      assert.equal(tower.angle, 237, id)
+    }
+  }
+)
+
 function match(rows, edit) {
   const terrain = newTerrain(catalog, 'L', 32, 32)
   edit?.(terrain)

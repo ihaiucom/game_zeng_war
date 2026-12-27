@@ -5,7 +5,7 @@ import { barragePlan, reactionPlan, reactTarget } from './reactions.js'
 import { materialPlan, materialAt, applyMaterial } from './materials.js'
 import { attackSkill, weaponAnimation } from './weapons.js'
 import { swarmPlan, buildSwarm } from './swarm.js'
-import { buildProcess, blightRenderer, unitSequence, processDemo } from './production.js'
+import { buildProcess, blightRenderer, buildingAnimations, processDemo } from './production.js'
 import { buildBuff, buffDemo } from './buffs.js'
 import { wellArt, wellHeight } from './moonwell.js'
 import { createBursts } from './damage.js'
@@ -415,17 +415,17 @@ export async function buildDemo(spec, db, scene, load, settings = {}) {
   let attackPose
   if (weapon) {
     caster.obj.setUniformScale(source.scale || 1)
-    const strike = weaponAnimation(casterModel, source, weapon, true)
-    const idle = source.building
-      ? unitSequence(casterModel, source)
-      : weaponAnimation(casterModel, source, weapon, false)
+    const building = source.building && buildingAnimations(casterModel, source)
+    const strike = building ? building.attack : weaponAnimation(casterModel, source, weapon, true)
+    const idle = building ? building.stand : weaponAnimation(casterModel, source, weapon, false)
     const match = (seq) => ({ test: (name) => name === seq?.name })
     const attack = [match(strike), match(idle), ...stand]
     const rest = [match(idle), ...stand]
     const length = strike ? (strike.interval[1] - strike.interval[0]) / 1000 : 0
     attackPose = (t) => {
       const age = t - weapon.windup
-      if (age >= 0 && age < length) pose(caster, age, attack, false)
+      if (!strike) pose(caster, t, rest)
+      else if (age >= 0 && age < length) pose(caster, age, attack, false)
       else pose(caster, age < 0 ? t : age - length, rest)
     }
   }

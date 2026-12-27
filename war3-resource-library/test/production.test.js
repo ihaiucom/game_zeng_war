@@ -7,6 +7,7 @@ import { indexFiles, resolveModel } from '../shared/catalog.js'
 import {
   unitOptions,
   unitSequence,
+  buildingAnimations,
   processStatus,
   processDemo,
   researchChanges,
@@ -42,6 +43,64 @@ test('stand, work and shared tower construction match the selected branch', () =
   assert.equal(unitSequence(model, tower, 'birth').name, 'Birth Upgrade First Second Third')
   assert.equal(unitSequence(model, tower, 'work').name, 'Stand Upgrade First Work')
   assert.equal(unitSequence(model, {}).name, 'Stand')
+})
+
+test('an attack clip for one tower branch never replaces another branch or restarts its stand loop', () => {
+  const model = {
+    sequences: [
+      'Stand Ready Attack',
+      'Stand Upgrade First Ready Attack',
+      'Attack Stand  Ready Upgrade Second',
+      'Stand Upgrade Second',
+      'Stand Upgrade Third Attack Ready',
+    ].map((name) => ({ name })),
+  }
+  const branch = (tag) => buildingAnimations(model, { building: {}, animProps: ['upgrade', tag] })
+  const guard = branch('first'),
+    cannon = branch('second'),
+    arcane = branch('third')
+  assert.equal(guard.attack, undefined)
+  assert.equal(guard.stand, model.sequences[1])
+  assert.equal(cannon.attack, model.sequences[2])
+  assert.equal(cannon.stand, model.sequences[3])
+  assert.equal(arcane.attack, undefined)
+  assert.equal(arcane.stand, model.sequences[4])
+})
+
+local('armed buildings keep the correct model branch while firing and producing', (db) => {
+  const clips = (id) => {
+    const u = db.unit.get(id)
+    return buildingAnimations(load('models/' + resolveModel(db.modelIndex, u.model).file), u)
+  }
+  for (const id of [
+    'hgtw',
+    'hatw',
+    'owtw',
+    'unp1',
+    'unp2',
+    'nbt1',
+    'nbt2',
+    'ndt1',
+    'ndt2',
+    'net1',
+    'net2',
+    'nft1',
+    'nft2',
+    'ntt1',
+    'ntx2',
+  ]) {
+    const { stand, work, attack } = clips(id)
+    assert.equal(attack, undefined, id)
+    for (const tag of db.unit.get(id).animProps) {
+      assert.ok(stand.name.toLowerCase().includes(tag), id)
+      assert.ok(work.name.toLowerCase().includes(tag), id)
+    }
+  }
+  assert.match(clips('unp2').work.name, /Work Upgrade Second/i)
+  assert.match(clips('hctw').attack.name, /^Attack.*Upgrade Second/i)
+  assert.match(clips('uzg1').attack.name, /^Attack Upgrade First/i)
+  assert.match(clips('uzg2').attack.name, /^Attack Upgrade Second/i)
+  assert.match(clips('eaoe').attack.name, /alternate attack/i)
 })
 
 local('every explicit building upgrade has a preview, build animation and matching final stance', (db) => {

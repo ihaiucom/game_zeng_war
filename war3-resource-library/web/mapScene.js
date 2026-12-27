@@ -3,7 +3,7 @@ import { resolveModel } from '../shared/catalog.js'
 import { viewerResource } from './viewerResource.js'
 import { at, clamp, rampLayer } from '../shared/terrain.js'
 import { worldPos, ground, cellPos } from '../shared/placements.js'
-import { unitSequence, buildingSounds } from './production.js'
+import { unitSequence, buildingAnimations, buildingSounds } from './production.js'
 import { updateVision, visibility, visible } from './vision.js'
 import { soundtrack } from './sound.js'
 import { tickRun } from './mapRuntime.js'
@@ -31,6 +31,37 @@ export const colors = [
   '#e0dbac',
   '#e4cf91',
 ]
+// MDX samples the local rotation immediately before building each node's
+// world matrix. Aim only this instance's turret, leaving the shared model,
+// placement and authored tilt intact. Other bones inherit the result.
+export function bindTurret(obj) {
+  const index = obj.model.genericObjects.findIndex((bone) => /^bone_turret$/i.test(bone.name))
+  if (index < 0) return
+  const node = obj.nodes[index]
+  const update = node.recalculateTransformation.bind(node)
+  const aimed = new Float32Array(4)
+  const turret = { yaw: null }
+  node.recalculateTransformation = (instance) => {
+    if (turret.yaw == null) return update(instance)
+    const rotation = node.localRotation
+    const [x, y, z, w] = rotation
+    const half = turret.yaw / 2 - Math.atan2(z, w)
+    const c = Math.cos(half),
+      s = Math.sin(half)
+    aimed[0] = c * x - s * y
+    aimed[1] = c * y + s * x
+    aimed[2] = c * z + s * w
+    aimed[3] = c * w - s * z
+    node.localRotation = aimed
+    try {
+      update(instance)
+    } finally {
+      node.localRotation = rotation
+    }
+  }
+  return turret
+}
+
 // The classic selection scale is independent of the model scale. Keep the
 // outline outside the footprint, even for buildings with undersized rings.
 export function buildingSelectionRadius(w, id, scale) {
@@ -237,6 +268,7 @@ export function objectLayer(w, canvas, shadow, hud) {
           const skin = row?.texture ? await load(row.texture) : null
           if (stopped || instances.get(o.key) !== target) return
           const obj = (target.obj = model.addInstance())
+          if (row?.building) target.turret = bindTurret(obj)
           // Keep foliage and other cutout layers opaque for their alpha test.
           // Only fade the preview instance, never the placed model sharing its mesh.
           if (o.key === 'ghost') {
@@ -369,20 +401,30 @@ export function objectLayer(w, canvas, shadow, hud) {
           obj.setScale(o.scale ? o.scale.map((n) => n * scale) : [1, 1, 1])
           if (o.group === 'units') obj.setTeamColor(clamp(o.player, 0, 15))
           let mode = o.mode || (o.group === 'destructibles' && !o.life ? 'death' : 'stand')
+          if (entry.turret) {
+            const target = !o.dead && !construction && o.target
+            entry.turret.yaw =
+              target && !target.dead ? Math.atan2(target.y - o.y, target.x - o.x) - deg : null
+          }
+          if (entry.unit !== row?.id) entry.clips = row?.building ? buildingAnimations(obj.model, row) : null
+          // Towers without a dedicated firing clip keep their current loop.
+          // This includes training halls firing while production is in progress.
+          if (entry.clips && mode === 'attack' && !entry.clips.attack) mode = 'stand'
           if (!o.dead && construction) mode = 'birth'
           else if (!o.dead && (job || o.workingUntil > run?.time) && mode === 'stand') mode = 'work'
           if (o.mods?.spin) mode = 'spin'
           if (o.cast?.phase === 'channel') mode = 'channel'
+          const swing = entry.clips && (mode === 'stand' || mode === 'work') ? 0 : o.swing
           const carrying = o.cargo?.type === 'gold' ? 'gold' : o.cargo?.type === 'wood' ? 'lumber' : ''
           if (
             entry.mode !== mode ||
             entry.carrying !== carrying ||
             entry.unit !== row?.id ||
-            o.swing !== entry.swing ||
+            swing !== entry.swing ||
             (o.shore && obj.sequenceEnded)
           ) {
             const seq = obj.model.sequences
-            let index = seq.indexOf(unitSequence(obj.model, row, mode))
+            let index = seq.indexOf(entry.clips?.[mode] || unitSequence(obj.model, row, mode))
             if (carrying && ['walk', 'stand', 'work'].includes(mode)) {
               const carried = seq.findIndex(
                 (s) => s.name.toLowerCase().includes(carrying) && s.name.toLowerCase().includes(mode)
@@ -392,7 +434,9 @@ export function objectLayer(w, canvas, shadow, hud) {
             if (mode === 'channel' || mode === 'spin')
               index = seq.findIndex((s) => s.name.toLowerCase().includes(mode))
             if (index < 0 && ['spell', 'channel', 'spin'].includes(mode))
-              index = seq.findIndex((s) => /spell|attack/i.test(s.name))
+              index = entry.clips
+                ? seq.indexOf(entry.clips.attack || entry.clips.stand)
+                : seq.findIndex((s) => /spell|attack/i.test(s.name))
             if (mode === 'death') index = seq.findIndex((s) => /^death/i.test(s.name))
             if (o.shot && mode === 'death' && index < 0) {
               obj.hide()
@@ -415,7 +459,7 @@ export function objectLayer(w, canvas, shadow, hud) {
             entry.mode = mode
             entry.unit = row?.id
             entry.carrying = carrying
-            entry.swing = o.swing
+            entry.swing = swing
           }
           if (job && construction && obj.sequence >= 0) {
             const [from, to] = obj.model.sequences[obj.sequence].interval

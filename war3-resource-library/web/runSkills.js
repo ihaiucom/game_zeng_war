@@ -825,7 +825,7 @@ export function castStep(w, a, releaseItem) {
     }
     a.path = []
     a.walkTo = null
-    if (a !== b) a.angle = (Math.atan2(aim.y - a.y, aim.x - a.x) * 180) / Math.PI
+    if (a !== b && !a.row?.building) a.angle = (Math.atan2(aim.y - a.y, aim.x - a.x) * 180) / Math.PI
     a.effects = a.effects.filter((e) => !e.mods.invisible || e.id === s.id)
     refresh(a)
     cast.phase = 'windup'

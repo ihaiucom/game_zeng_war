@@ -60,6 +60,7 @@ const buildingActions = [
 export function unitSequence(model, u, action = 'stand') {
   const tags = u?.animProps || []
   const alternate = tags.includes('alternate') || rooted(u)
+  const buildingAttack = action === 'attack' && u?.building
   let best,
     top = -Infinity
   for (const s of model.sequences) {
@@ -70,10 +71,17 @@ export function unitSequence(model, u, action = 'stand') {
         ? !tokens.includes('work')
         : action === 'stand'
           ? !tokens.includes('stand') || tokens.includes('work')
-          : !name.startsWith(action)
+          : !name.startsWith(action) && !(buildingAttack && name.startsWith('alternate attack'))
     )
       continue
     if (/death|decay|cinematic|portrait|stand hit/.test(name)) continue
+    // A shared tower model may only contain a firing clip for one upgrade.
+    // "Stand ... Ready Attack" belongs to the idle loop of the other towers.
+    if (buildingAttack) {
+      if (tokens.includes('upgrade') && !tags.includes('upgrade')) continue
+      const branches = ordinals.filter((tag) => tokens.includes(tag))
+      if (branches.length && !branches.some((tag) => tags.includes(tag))) continue
+    }
     let score = 0
     for (const t of ['upgrade', ...ordinals]) {
       const wanted = tags.includes(t)
@@ -89,6 +97,15 @@ export function unitSequence(model, u, action = 'stand') {
     }
   }
   return best
+}
+
+export function buildingAnimations(model, unit) {
+  const stand = unitSequence(model, unit)
+  return {
+    stand,
+    work: unitSequence(model, unit, 'work') || stand,
+    attack: unitSequence(model, unit, 'attack'),
+  }
 }
 
 function family(db, unit) {
