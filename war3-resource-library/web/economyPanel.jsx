@@ -66,6 +66,7 @@ export function workLabel(o) {
   if (o.path.length && !o.job && !o.target) return '移动中'
   if (o.site) return o.site.active ? '建造中' : '等待工人'
   const j = o.job
+  if (j?.kind === 'mobilize') return '集结 · ' + j.target.row.name
   if (j?.kind === 'build')
     return '建造 · ' + j.target.row.name + (j.target.site?.crew > 1 ? ' · ' + j.target.site.crew + ' 人' : '')
   if (j?.kind === 'repair') return '修理中'

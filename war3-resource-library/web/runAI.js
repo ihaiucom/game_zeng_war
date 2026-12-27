@@ -10,11 +10,12 @@ import {
   targetReason,
   targetRange,
   toggles,
-  active,
+  canAuto,
   arrows,
   isTree,
   summons,
 } from './runSkills.js'
+import { mobilized, recruits } from './militia.js'
 
 export function setAutomation(w, key, value) {
   const sim = w.run
@@ -71,6 +72,10 @@ function decide(sim, a, s, friends, foes) {
   const injured = (b) => b.hp < b.max - 0.5
   const inBattle = (b) => b.target || foes.some((e) => distance(b, e) < 750)
   if (kind === 'self') {
+    if (code === 'Amic') {
+      if (!danger || mobilized(sim, a).length || !recruits(sim, a, s).length) return
+      return foes.some((b) => b.target?.player === a.player && distance(a, b) <= 900) ? a : null
+    }
     if (toggles.has(code) && a.effects.some((e) => e.id === s.id)) {
       if (code === 'AEim' && !foes.some((b) => distance(a, b) <= area + 100)) return a
       return
@@ -154,7 +159,7 @@ export function autoCast(w, a) {
     a.mods.spin
   )
     return
-  const slots = a.skills.filter((s) => s.auto && active(s) && !blockedReason(sim, a, s))
+  const slots = a.skills.filter((s) => s.auto && canAuto(s) && !blockedReason(sim, a, s))
   if (!slots.length) return
   const friends = [],
     foes = []

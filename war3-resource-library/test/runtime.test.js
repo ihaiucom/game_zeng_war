@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { out } from '../tools/assets.js'
-import { movementData } from '../tools/terrain.js'
+import { movementData, skirmishMap, terrainCatalog } from '../tools/terrain.js'
+import viewer from 'mdx-m3-viewer'
+import { indexFiles } from '../shared/catalog.js'
+import { openMap } from '../shared/mapFile.js'
 import { newTerrain, makePathing, at } from '../shared/terrain.js'
-import { placement } from '../shared/placements.js'
+import { placement, readObjects } from '../shared/placements.js'
 import { prepareRun, tickRun, order, halt } from '../web/mapRuntime.js'
 import { canStand, distance, formUp } from '../web/navigation.js'
 import { armSkill, learnSkill, requestCast, blockedReason, active, kindOf } from '../web/runSkills.js'
@@ -362,7 +365,7 @@ test('automatic casting and cancellation preserve a manual attack target', { ski
   assert.ok(b.hp < b.max)
 })
 test('mapped active ability levels release without invalidating simulation state', { skip }, () => {
-  const w = match([
+  const standard = match([
     ['Hamg', 0, 0, { level: 10 }],
     ['ogru', 240, 0, { player: 1 }],
     ['hfoo', 140, 80, { life: 30 }],
@@ -372,6 +375,19 @@ test('mapped active ability levels release without invalidating simulation state
     for (const level of skill.levels) {
       const s = { skill, code: skill.code || skill.id, level, rank: 1, id: skill.id, ready: 0 }
       if (!active(s)) continue
+      // The bell and the individual command require a hall and a worker.
+      const w =
+        s.code === 'Amic'
+          ? match([
+              ['hcas', 0, 0],
+              ['hpea', 640, 0],
+            ])
+          : s.code === 'Amil'
+            ? match([
+                ['hpea', 640, 0],
+                ['hkee', 0, 0],
+              ])
+            : standard
       w.run = prepareRun(w)
       w.run.autoAttack = false
       const [a, b, c] = w.run.units
@@ -624,5 +640,40 @@ test(
     order(w, b, b)
     tickRun(w, 4)
     assert.ok(a.x > 100 && a.target === b && !a.guard)
+  }
+)
+
+test(
+  'Booty Bay workers take the southern land route to the gold mine on the opposite bank',
+  {
+    skip: skip || !fs.existsSync(skirmishMap) || path.basename(skirmishMap) !== '(2)BootyBay.w3m',
+  },
+  () => {
+    const p = viewer.parsers.w3x
+    const terrain = terrainCatalog(indexFiles(read('models')), indexFiles(read('textures')))
+    const w = match([])
+    w.doc = openMap(p, new Uint8Array(fs.readFileSync(skirmishMap)), terrain, path.basename(skirmishMap))
+    readObjects(p, w.doc, { destructibles: [...db.destructibles.values()], item: index('items') })
+    w.run = prepareRun(w)
+    const sim = w.run
+    sim.rivals = false
+    sim.autoAttack = false
+    const pair = sim.units.filter((a) => a.player === 0 && a.id === 'hpea').slice(0, 2)
+    assert.equal(pair.length, 2)
+    pair.forEach((a, i) => Object.assign(a, { x: -7024 + i * 40, y: 224 + i * 80 }))
+    const goal = { x: -4920, y: -540 }
+    w.selected = new Set(pair.map((a) => a.key))
+    order(w, goal, null)
+    for (const a of pair) {
+      assert.deepEqual(a.path.at(-1), a.walkTo)
+      assert.ok(distance(a.walkTo, goal) < 100)
+      assert.ok(a.path.some((p) => p.y < -2300))
+    }
+    for (let i = 0; i < 1800; i++) {
+      tickRun(w, 1 / 30)
+      for (const a of pair) assert.ok(canStand(sim, a, a))
+      assert.ok(distance(...pair) >= pair[0].radius + pair[1].radius - 0.01)
+    }
+    for (const a of pair) assert.ok(!a.path.length && distance(a, goal) < 100)
   }
 )

@@ -99,7 +99,11 @@ function develop(w, p, base, own, hall) {
   }
   const upgrade = hall.row.building?.upgrades[0]
   if (free(hall)) {
-    if (workers.length < (base.race === 'undead' ? 5 : 9)) queueOrder(w, hall, 'train', f.worker)
+    if (
+      workers.length + own.filter((a) => a.militia?.normal === f.worker).length <
+      (base.race === 'undead' ? 5 : 9)
+    )
+      queueOrder(w, hall, 'train', f.worker)
     else if (upgrade && troops.length >= 2 && altar) queueOrder(w, hall, 'upgrade', upgrade)
   }
   // Reserve the next tier's cost once there is a field army.
@@ -121,7 +125,13 @@ function develop(w, p, base, own, hall) {
 function campaign(w, p, base, own, hall, issue) {
   const sim = w.run
   const army = own.filter(
-    (a) => a.speed && !a.job && !a.temporary && a.id !== factions[base.race].worker && a.row?.attacks?.length
+    (a) =>
+      a.speed &&
+      !a.job &&
+      !a.temporary &&
+      !a.militia &&
+      a.id !== factions[base.race].worker &&
+      a.row?.attacks?.length
   )
   if (!army.length) {
     base.plan = null

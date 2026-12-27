@@ -9,7 +9,7 @@ import { placement } from '../shared/placements.js'
 import { prepareRun, tickRun, order, halt } from '../web/mapRuntime.js'
 import { distance } from '../web/navigation.js'
 import * as eco from '../web/economy.js'
-import { blockedReason } from '../web/runSkills.js'
+import { armSkill, blockedReason } from '../web/runSkills.js'
 import { hurt, kill } from '../web/runUnits.js'
 import { rollDrops } from '../web/loot.js'
 import { heroesOf, revivalAt } from '../web/heroes.js'
@@ -1215,3 +1215,139 @@ test('looted strength, intelligence and agility equipment use their own attribut
   assert.equal(hero.stats.agi, agi + 3)
   assert.ok(Math.abs(hero.stats.def - armor - 3 * db.mechanics.AgiDefenseBonus) < 1e-6)
 })
+
+test(
+  'the castle bell sends nearby workers to arm, preserves production and protects the hall',
+  { skip },
+  () => {
+    const w = match([
+      ['hcas', 0, 0],
+      ['hpea', 0, 950],
+      ['hpea', 760, 520],
+      ['hpea', -840, 250],
+      ['hpea', 840, -300],
+      ['ogru', 0, -425, { player: 1 }],
+      ['ogru', -120, -440, { player: 1 }],
+      ['hpea', -850, -750, { player: 1 }],
+    ])
+    const sim = w.run,
+      [castle, ...units] = sim.units
+    const workers = units.slice(0, 4),
+      raiders = units.slice(4, 6)
+    const source = JSON.stringify(w.doc.objects)
+    const sounds = []
+    w.effectSound = (key) => sounds.push(key)
+    w.selected = new Set(raiders.map((a) => a.key))
+    order(w, castle, castle)
+    tickRun(w, 2)
+    assert.ok(castle.hp < castle.max)
+    assert.ok(eco.queueOrder(w, castle, 'train', 'hpea'))
+    const before = eco.supply(sim, 0)
+    w.selected = new Set([castle.key])
+    const bell = castle.skills.find((s) => s.id === 'Amic')
+    armSkill(w, castle, bell)
+    assert.equal(w.message, '4 名农夫正在集结')
+    assert.ok(sounds.includes('townhallcalltoarms'))
+    tickRun(w, 0.5)
+    assert.ok(workers.every((a) => a.id === 'hpea' && a.job.kind === 'mobilize' && a.path.length))
+    tickRun(w, 10)
+    assert.equal(units.at(-1).id, 'hpea')
+    for (const a of workers) {
+      assert.equal(a.id, 'hmil')
+      assert.equal(a.stats.def, db.unit.get('hmil').stats.def)
+      assert.equal(a.speed, db.unit.get('hmil').stats.spd)
+      assert.ok(raiders.includes(a.target))
+    }
+    assert.ok(raiders.some((o) => o.hp < o.max))
+    assert.ok(castle.queue[0].elapsed >= 10)
+    assert.deepEqual(eco.supply(sim, 0), before)
+    assert.equal(JSON.stringify(w.doc.objects), source)
+  }
+)
+
+test('mobilization keeps resources, work and individual 40-second timers across snapshots', { skip }, () => {
+  const w = match(opening)
+  const sim = w.run,
+    funds = eco.bank(sim)
+  sim.rivals = false
+  const hall = sim.units.find((a) => a.key === funds.start)
+  const workers = sim.units.filter((a) => a.player === 0 && a.id === 'hpea')
+  const mine = sim.units.find((a) => a.id === 'ngol' && a.x < 0)
+  const tree = sim.trees.find((o) => o.x < 0)
+  for (const [i, a] of workers.entries()) eco.gather(a, i < 3 ? mine : tree)
+  tickRun(w, 8)
+  const bell = hall.skills.find((s) => s.id === 'Amic')
+  assert.ok(bell)
+  const wood = funds.wood + workers.reduce((n, a) => n + (a.cargo?.type === 'wood' ? a.cargo.amount : 0), 0)
+  assert.ok(wood > 150)
+  armSkill(w, hall, bell)
+  tickRun(w, 12)
+  assert.equal(funds.wood, wood)
+  assert.ok(workers.every((o) => o.id === 'hmil' && !o.cargo && !o.inside))
+  const key = mapIdentity(w.doc)
+  const next = match(opening)
+  restoreRun(next, structuredClone(captureRun(w, key)), key)
+  next.run.paused = false
+  const team = next.run.units.filter((a) => a.id === 'hmil')
+  assert.equal(team.length, 5)
+  tickRun(next, Math.min(...team.map((o) => o.militia.until)) - next.run.time - 0.1)
+  assert.ok(team.every((a) => a.id === 'hmil'))
+  tickRun(next, 12)
+  assert.deepEqual(
+    team.map((a) => a.id),
+    Array(5).fill('hpea')
+  )
+  assert.deepEqual(
+    team.map((a) => a.job?.type),
+    ['gold', 'gold', 'gold', 'wood', 'wood']
+  )
+  tickRun(next, 25)
+  assert.ok(eco.bank(next.run).wood > wood && eco.bank(next.run).gold > funds.gold)
+})
+
+test(
+  'bell radius, individual selection, nearest hall, early recall and failed mobilization',
+  { skip },
+  () => {
+    const w = match([
+      ['hkee', -1100, 0],
+      ['hcas', 1100, 0],
+      ['hpea', -250, 0],
+      ['hpea', 200, 0],
+      ['hpea', 1050, 650],
+    ])
+    const [keep, castle, a, b, far] = w.run.units
+    w.run.autoAttack = false
+    const call = (o) =>
+      armSkill(
+        w,
+        o,
+        o.skills.find((s) => s.id === (o.row.building ? 'Amic' : 'Amil'))
+      )
+    call(keep)
+    assert.equal(a.job.target, keep)
+    assert.equal(b.job.target, keep)
+    assert.ok(!far.job)
+    tickRun(w, 0.5)
+    call(keep)
+    assert.ok(!a.job && !b.job)
+    w.selected = new Set([a.key, b.key])
+    call(a)
+    assert.equal(a.job.target, keep)
+    assert.equal(b.job.target, castle)
+    kill(w.run, castle)
+    tickRun(w, 6)
+    assert.equal(b.id, 'hpea')
+    assert.ok(!b.job)
+    assert.equal(a.id, 'hmil')
+    a.hp = 90
+    call(a)
+    assert.equal(a.id, 'hpea')
+    assert.equal(a.hp, 90)
+    assert.equal(a.speed, db.unit.get('hpea').stats.spd)
+    assert.equal(a.stats.def, 0)
+    kill(w.run, keep)
+    call(a)
+    assert.match(w.message, /需要已完工/)
+  }
+)

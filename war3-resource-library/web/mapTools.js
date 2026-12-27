@@ -7,6 +7,7 @@ import { heroesOf, revivalAt } from './heroes.js'
 import { targetItem } from './shop.js'
 import { openBase, bank, placeBuilding, gatherer, town, idleWorker } from './economy.js'
 import { unlockSound } from './sound.js'
+import { militiaSkill } from './militia.js'
 
 const snap = (n, size) => Math.round(n / size) * size
 export function mapTools(doc, db, cat, p) {
@@ -450,6 +451,8 @@ export function mapTools(doc, db, cat, p) {
         else if (key === 'y') w.toggleCamera()
         else if (key === 'f8') w.idle()
         else if (key === 'home') w.home()
+        else if (key === 'c' && actor?.skills?.some(militiaSkill))
+          armSkill(w, actor, actor.skills.find(militiaSkill))
         else if (key === 'b' && actor?.row?.build?.length) {
           sim.buildMenu = !sim.buildMenu
           sim.aim = null

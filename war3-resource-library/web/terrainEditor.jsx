@@ -827,7 +827,7 @@ function CanvasEditor({ doc, cat, source, allMaps, drafts, create, importFile, r
       if (e.key === 'F6') e.target.blur()
       const key = e.key.toLowerCase(),
         ctrl = e.ctrlKey || e.metaKey
-      if (w.run && (key.startsWith('arrow') || (e.repeat && key === 'y'))) return
+      if (w.run && (key.startsWith('arrow') || (e.repeat && ['y', 'c'].includes(key)))) return
       if (!drag.current && w.hotkey(key, ctrl)) {
         e.preventDefault()
         return

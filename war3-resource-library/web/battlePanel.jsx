@@ -39,6 +39,7 @@ import {
 } from './runSkills.js'
 import './battlePanel.css'
 import { dropLabel } from './loot.js'
+import { militiaCommand, militiaSkill } from './militia.js'
 
 function status(o) {
   if (o.dead) return '已死亡'
@@ -339,6 +340,7 @@ function skillAction(w, o, s, i) {
       .join('\n'),
     auto,
     on: sim.aim?.s === s || (toggles.has(s.code) && o.effects.some((e) => e.id === s.id)),
+    ...(militiaSkill(s) ? militiaCommand(sim, o, s) : {}),
     upgrade: learn ? () => learnSkill(w, o, s) : null,
     run: () => {
       if (s.learn && !s.rank) {

@@ -199,19 +199,36 @@ function pop(queue) {
   }
   return result
 }
+// Reuse scratch space outside the simulation (and its snapshots). Each
+// search is bounded by the actual grid, including long detours around bays.
+const searchCosts = new WeakMap()
 function search(m, start, end, pass, reach) {
   const width = m.width * 4,
     [sx, sy] = cell(m, start),
     [ex, ey] = cell(m, end)
-  const remaining = (x, y) => Math.hypot(x - ex, y - ey)
-  let best = { x: sx, y: sy, g: 0, score: 0 },
-    gap = remaining(sx, sy)
-  const queue = [best],
-    dist = new Map([[sy * width + sx, 0]])
-  for (let count = 0; queue.length && count < 16000; count++) {
+  if (sx < 0 || sy < 0 || sx >= width || sy >= m.height * 4) return []
+  let cost = searchCosts.get(m)
+  if (cost?.length !== m.pathing.length) {
+    cost = new Float64Array(m.pathing.length)
+    searchCosts.set(m, cost)
+  } else cost.fill(0)
+  // Zero is undiscovered and -1 is settled. Octile distance is consistent
+  // with the eight possible steps, so a settled cell never needs reopening.
+  const remaining = (x, y) => {
+    const dx = Math.abs(x - ex),
+      dy = Math.abs(y - ey)
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)
+  }
+  let best = { x: sx, y: sy, g: 1, score: 0 },
+    gap = Infinity
+  const queue = [best]
+  cost[sy * width + sx] = 1
+  while (queue.length) {
     const cur = pop(queue)
-    if (cur.g > dist.get(cur.y * width + cur.x)) continue
-    const d = remaining(cur.x, cur.y)
+    const index = cur.y * width + cur.x
+    if (cur.g !== cost[index]) continue
+    cost[index] = -1
+    const d = Math.hypot(cur.x - ex, cur.y - ey)
     if (d < gap) {
       gap = d
       best = cur
@@ -222,15 +239,15 @@ function search(m, start, end, pass, reach) {
         y = cur.y + dy,
         i = y * width + x
       const g = cur.g + (dx && dy ? Math.SQRT2 : 1)
-      if (g >= (dist.get(i) ?? Infinity) || !pass(x, y)) continue
+      if ((cost[i] && g >= cost[i]) || !pass(x, y)) continue
       if (dx && dy && (!pass(x, cur.y) || !pass(cur.x, y))) continue
-      dist.set(i, g)
-      push(queue, { x, y, g, score: g + remaining(x, y) * 1.04, prev: cur })
+      cost[i] = g
+      push(queue, { x, y, g, score: g + remaining(x, y), prev: cur })
     }
   }
   const path = []
   for (let node = best; node.prev; node = node.prev) path.push(coord(m, node.x, node.y))
-  if (!gap && pass(ex, ey)) path[0] = { x: end.x, y: end.y }
+  if (!gap && pass(ex, ey) && distance(start, end) > 0.01) path[0] = { x: end.x, y: end.y }
   return path.reverse()
 }
 export function findRoute(m, start, end, mask, blocked = new Set(), reach = 0) {

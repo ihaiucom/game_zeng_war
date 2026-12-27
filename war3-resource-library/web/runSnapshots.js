@@ -1,4 +1,5 @@
 import { rebuildObstacles } from './navigation.js'
+import { installTownBell } from './militia.js'
 import { writeTerrain } from '../shared/terrain.js'
 
 const version = 1
@@ -52,6 +53,7 @@ export function restoreRun(w, snapshot, map) {
   state.movement = w.movement
   state.mechanics = w.db.mechanics
   state.itemCatalog = w.db.item
+  installTownBell(w, state)
   state.paused = true
   // Don't call prepareRun: starting bases, orders in transit and the exact
   // waypoints around obstacles are already present.

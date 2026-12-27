@@ -18,6 +18,7 @@ import { castStep, performSkillTask } from './runSkills.js'
 import { weapon, actionRange, combatStep, disengage } from './runCombat.js'
 import { autoCast } from './runAI.js'
 import { rivalStep } from './rivalAI.js'
+import { installTownBell, mobilizeStep, standDown } from './militia.js'
 import { permanentHero } from './heroes.js'
 import { readTome } from './loot.js'
 import { equipment, releaseItem } from './shop.js'
@@ -88,12 +89,15 @@ export function prepareRun(w, previous) {
     if ((a.target && !alive.has(a.target)) || (a.cast?.b && !alive.has(a.cast.b))) stop(a)
   remesh(sim)
   setupEconomy(w, sim, !previous)
+  installTownBell(w, sim)
   sim.fog ??= sim.opening !== 'placed' && !!sim.banks[0]?.start && (w.run?.fog ?? true)
   if (sim.rebuild) remesh(sim)
   for (const a of sim.units) {
     if (a.alert && !alive.has(a.alert.enemy)) a.alert = null
     if (a.following && !alive.has(a.following)) stop(a, true)
     if (a.rally?.target && !alive.has(a.rally.target)) a.rally.target = null
+    if (a.job?.kind === 'mobilize' && !alive.has(a.job.target)) standDown(w, a)
+    if (a.militia?.work?.target && !alive.has(a.militia.work.target)) a.militia.work = null
     if (a.orders?.length) a.orders = a.orders.filter((q) => !q.target || alive.has(q.target))
     if (a.job?.target && !alive.has(a.job.target)) stop(a, true)
     else if (a.job?.base && !alive.has(a.job.base)) a.job.base = null
@@ -402,6 +406,7 @@ function frame(w, dt) {
   sim.shots = sim.shots.filter((s) => t < s.end + (s.instant ? 1.6 : 0.65))
   for (const a of sim.units) {
     if (a.dead) continue
+    if (a.militia && (a.militia.until <= t || a.job)) standDown(w, a)
     upkeep(sim, a, dt)
     if (a.dead || a.mods.stun || a.mods.hex) continue
     if (a.site || a.queue?.[0]?.type === 'upgrade') continue
@@ -409,7 +414,8 @@ function frame(w, dt) {
     const speed =
       Math.min(a.speed, a.pace ?? Infinity) * Math.max(0.1, 1 + (a.mods.move || 0) - (a.mods.slow || 0))
     if (a.job) {
-      workerStep(w, a, dt, speed)
+      if (a.job.kind === 'mobilize') mobilizeStep(w, a, dt, speed)
+      else workerStep(w, a, dt, speed)
       continue
     }
     if (a.following) {

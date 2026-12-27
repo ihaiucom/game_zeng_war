@@ -1,7 +1,6 @@
 import { placement } from '../shared/placements.js'
 import { spawn, stop, fx, kill } from './runUnits.js'
 import { advance, distance, route, landing, mobile, follow, reachableRoute } from './navigation.js'
-import { isTree } from './runSkills.js'
 import { buildingSounds } from './production.js'
 import { heroesOf, permanentHero, revivalOffer, reviveHero } from './heroes.js'
 
@@ -19,11 +18,13 @@ export const factions = {
   undead: { name: '亡灵', hall: 'unpl', worker: 'uaco', farm: 'uzig', barracks: 'usep', soldier: 'ugho' },
 }
 export const mine = (o) => ['ngol', 'ugol', 'egol'].includes(o?.id)
+export const isTree = (o) => o.group === 'destructibles' && !o.dead && o.row?.type?.includes('树')
 export const gatherer = (o) => o?.row?.abilities?.some((id) => ['Ahar', 'Ahrl', 'Aaha', 'Awha'].includes(id))
 export const idleWorker = (a) =>
   !a.dead &&
   !a.hidden &&
   a.player === 0 &&
+  !a.militia &&
   gatherer(a) &&
   !a.job &&
   !a.path.length &&
@@ -222,7 +223,7 @@ function startingPoint(sim, start, id) {
       }
 }
 
-function applyTech(a, t, rank) {
+export function applyTech(a, t, rank) {
   if (!t?.affected.includes(a.id)) return
   const r = a.row
   a.row = { ...r, attacks: r.attacks.map((v) => ({ ...v })) }
@@ -581,7 +582,7 @@ function nextTree(sim, a) {
 }
 // Route towards the nearest point of the target footprint instead of its
 // blocked center. This also distributes workers along the edge of a mine.
-function approach(sim, a, o, dt, speed) {
+export function approach(sim, a, o, dt, speed) {
   const half = bounds(sim, o)
   const edge = {
     x: o.x + Math.max(-half.x, Math.min(half.x, a.x - o.x)),
@@ -655,7 +656,7 @@ function approach(sim, a, o, dt, speed) {
   if (a.path.length && !a.mods.root) advance(sim, a, dt, speed)
   return false
 }
-function deposit(w, a) {
+export function deposit(w, a) {
   const sim = w.run,
     j = a.job,
     { type, amount } = a.cargo

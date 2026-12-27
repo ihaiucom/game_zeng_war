@@ -1,6 +1,9 @@
 import { clamp } from '../shared/terrain.js'
 import { distance, route, landing } from './navigation.js'
 import { combatant, fx, heal, hurt, kill, refresh, status, stop, summon } from './runUnits.js'
+import { isTree } from './economy.js'
+import { callToArms, militiaSkill } from './militia.js'
+export { isTree }
 
 // The palette includes information-only records. Explicit targeting rules
 // prevent an arbitrary metadata field from being mistaken for a damage value.
@@ -11,7 +14,7 @@ const groups = {
     'AHtb ANfb ACtb AEmb AOcl ANfl AUfn AEer AOhx Aply Aens Aweb Aslo Acri Afae AEsh ANab ANso AUsl Acyc AHbn Amls Adev ANfd ACdv Acrs Aprg ANdh AHca AHfa ANia ANba',
   ally: 'Ahea Ainf Ablo Aivs Auhf AOhw Ambt Arep AHmt AUfa AUfu Arej Anhe',
   unit: 'AHhb AUdc AHdr',
-  self: 'AHwe AHds AHre AHtc AOws AOww AEsf AOmi AOwk AEim AHav AEme Adef Absk Afzy Aroa Amil Ashm AOsf AHpx AEst AEsv ANsg ANsq ANsw ANlm AOvd AEtq AEfk ANms ANht ACtc ANcr AUls',
+  self: 'AHwe AHds AHre AHtc AOws AOww AEsf AOmi AOwk AEim AHav AEme Adef Absk Afzy Aroa Amil Amic Ashm AOsf AHpx AEst AEsv ANsg ANsq ANsw ANlm AOvd AEtq AEfk ANms ANht ACtc ANcr AUls',
   passive:
     'AHad AHab AOae AUau AEar AHbh AOcr AEev Apoi Aspo Aven AEah AUav AUts ANdb ANca Afbk Amim Avul Awar Aoar Aarm',
 }
@@ -65,7 +68,7 @@ export const targetRange = (a, s, b) =>
     : castRange(s) + (b?.row?.building ? b.radius : 0)
 export const costOf = (a, s) =>
   toggles.has(s.code) && a.effects.some((e) => e.id === s.id) ? 0 : s.level.cost || 0
-export const canAuto = (s) => active(s)
+export const canAuto = (s) => active(s) && s.code !== 'Amil'
 export function learnSkill(w, a, s) {
   const l = s.skill.levels[s.rank]
   if (a.dead || !s.learn || !l || a.points <= 0 || a.level < l.required) return false
@@ -143,6 +146,9 @@ export function requestCast(w, a, s, point, target, automatic = false) {
   }
   const reason = blockedReason(sim, a, s) || targetReason(a, s, target)
   if (reason) return fail(reason)
+  // Mobilization is an immediate order. Remember interrupted work before
+  // the standard casting path can clear it, including workers inside mines.
+  if (militiaSkill(s)) return callToArms(w, a, s, automatic)
   const b = kind === 'self' ? a : kind === 'point' ? null : target
   if (!b && !point) return fail('请选择地图位置')
   const aim = b || { x: point.x, y: point.y }
@@ -166,7 +172,6 @@ export function requestCast(w, a, s, point, target, automatic = false) {
   a.check = sim.time + 0.5
   return true
 }
-export const isTree = (o) => o.group === 'destructibles' && !o.dead && o.row?.type?.includes('树')
 function schedule(sim, delay, a, b, event, channel = false) {
   // Keep the spell level from release even if the hero learns a rank in flight.
   sim.tasks.push({ time: sim.time + delay, a, b, task: channel ? a.task : null, ...event, s: { ...event.s } })
@@ -784,9 +789,6 @@ function applySpell(w, a, b, s) {
       break
     case 'AEme':
       effect({ growth: 0.25, power: 0.3 })
-      break
-    case 'Amil':
-      effect({ model: w.db.unit.get(d.datab)?.model, armor: 3, bonus: 7 })
       break
     case 'AOwk':
     case 'Aivs':
