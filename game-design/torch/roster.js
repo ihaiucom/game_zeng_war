@@ -1,0 +1,303 @@
+'use strict'
+// 交互提案专用数据。数值仅用于比较职业和验证短战斗。
+// 两军各占三排，格号从各自区域的左上角开始。坐标为战场宽高的百分比。
+const board = { columns: 6, rows: 3, left: 4.4, top: 8.2, stepX: 15.2, stepY: 14.8 }
+const halfSize = board.columns * board.rows
+function cellCenter(index) {
+  return {
+    x: board.left + ((index % board.columns) + 0.5) * board.stepX,
+    y: board.top + (Math.floor(index / board.columns) + 0.5) * board.stepY,
+  }
+}
+function point(u) {
+  return cellCenter(u.pos + (u.enemy ? 0 : halfSize))
+}
+function cellDistance(a, b) {
+  return Math.hypot((a.x - b.x) / board.stepX, (a.y - b.y) / board.stepY)
+}
+function attackRange(unit, attacks = 0) {
+  return unit.key === 'hkni' && attacks === 0 ? 2 : unit.range
+}
+function inReach(a, b, range) {
+  // 百分比坐标转回格距时容忍相邻格的浮点误差。
+  return cellDistance(a, b) <= range + 1e-8
+}
+
+// 敌军编队依次填写兵种、列、排。0 为最后排，2 为面向我方的前排。
+const chapters = [
+  {
+    id: 'forest',
+    title: '翡翠王庭',
+    place: '石阶伏击',
+    num: '一',
+    modifier: '狼群突袭',
+    desc: '两头暮狼从两翼突袭，先让盾卫接敌。',
+    units: [
+      ['nogr', 3, 1],
+      ['nwld', 1, 2],
+      ['nwld', 4, 2],
+    ],
+  },
+  {
+    id: 'moon',
+    title: '月汐神殿',
+    place: '银潮祭坛',
+    num: '二',
+    modifier: '月泉回响',
+    desc: '双方每 3 秒恢复 6% 生命，优先击破后排投矛手。',
+    units: [
+      ['ohun', 1, 1],
+      ['ohun', 4, 1],
+      ['nogr', 3, 2],
+      ['nwld', 0, 2],
+      ['nwld', 5, 2],
+    ],
+  },
+  {
+    id: 'lava',
+    title: '烬铁要塞',
+    place: '熔心之门',
+    num: '三',
+    modifier: '熔火脉冲',
+    desc: '每 3 秒灼烧我方全体 38 点。让祭司持炬可抵消首次伤害。',
+    units: [
+      ['nggr', 2, 1],
+      ['ohun', 0, 1],
+      ['ohun', 5, 1],
+      ['nogr', 1, 2],
+      ['nogr', 4, 2],
+    ],
+  },
+]
+const types = {
+  // 名称、定位、生命、攻击、护甲、魔抗、射程、技能图标、技能名、技能效果、升星分支
+  hfoo: ['盾卫', '先锋', 550, 42, 18, 8, 1, 12, '坚盾', '首次接敌时，获得 140 点护盾。', ['hkni', 'hsor']],
+  hkni: [
+    '白银重骑',
+    '先锋',
+    960,
+    81,
+    32,
+    16,
+    1,
+    9,
+    '破阵冲锋',
+    '冲锋射程 2 格。首击对最近的敌人造成 3 倍伤害，击晕 1 秒。',
+  ],
+  hsor: [
+    '寒霜女巫',
+    '远攻',
+    620,
+    106,
+    10,
+    28,
+    3,
+    5,
+    '霜雪风暴',
+    '每第 3 次攻击冰封全体敌人 1 秒，造成 1.6 倍法术伤害。',
+  ],
+  hrif: [
+    '火枪手',
+    '远攻',
+    390,
+    73,
+    8,
+    6,
+    3,
+    16,
+    '穿甲弹',
+    '每第 3 发子弹无视护甲，造成 2 倍伤害。',
+    ['nhea', 'nhrw'],
+  ],
+  nhea: [
+    '逐风游侠',
+    '远攻',
+    605,
+    112,
+    15,
+    14,
+    4,
+    45,
+    '逐风箭',
+    '每次攻击向射程内的另一名敌人补射一箭，造成 65% 伤害。',
+  ],
+  nhrw: [
+    '风翼女妖',
+    '远攻',
+    679,
+    92,
+    14,
+    24,
+    3,
+    6,
+    '雷鸣',
+    '每第 2 次攻击释放闪电，对所有敌人造成等同攻击力的法术伤害。',
+  ],
+  hmpr: [
+    '晨光祭司',
+    '支援',
+    415,
+    46,
+    6,
+    19,
+    3,
+    14,
+    '晨光',
+    '每第 2 次攻击为生命比例最低的队友恢复 125 点生命。',
+    ['nfsp', 'hsor'],
+  ],
+  nfsp: ['林地贤者', '支援', 750, 78, 18, 30, 3, 8, '繁花', '每第 2 次攻击为我方全体恢复 105 点生命。'],
+  nwld: ['暮狼', '突袭', 310, 46, 5, 5, 1, 30, '裂爪', '首次扑击造成 1.5 倍物理伤害。'],
+  nogr: ['食人魔', '重甲', 860, 66, 21, 7, 1, 10, '碎岩', '每第 3 次挥棒对近处敌人造成 1.5 倍伤害。'],
+  ohun: ['投矛手', '远攻', 405, 60, 7, 10, 3, 31, '毒矛', '每第 3 支长矛附加 45 点法术伤害。'],
+  nggr: [
+    '熔心巨像',
+    '首领',
+    1470,
+    82,
+    32,
+    22,
+    1,
+    42,
+    '烈焰震地',
+    '每第 3 次攻击对所有敌人额外造成 65 点法术伤害。',
+  ],
+}
+const roster = Object.fromEntries(
+  Object.entries(types).map(([key, [name, role, hp, atk, armor, res, range, icon, skill, text, next]]) => [
+    key,
+    { key, name, role, hp, atk, armor, res, range, icon, skill, text, next, stars: next ? 1 : 2 },
+  ])
+)
+const gear = [
+  {
+    name: '远征火炬',
+    icon: 4,
+    quality: 'legend',
+    hp: 80,
+    text: '开战时根据持有者的职责点燃火炬。放在候补或背包时不生效。',
+  },
+  {
+    name: '铁壁圆盾',
+    icon: 22,
+    quality: 'rare',
+    armor: 14,
+    hp: 120,
+    text: '物理伤害会被护甲抵消一部分。适合放在最前排的单位。',
+  },
+  {
+    name: '逐风长靴',
+    icon: 28,
+    quality: 'epic',
+    atk: 18,
+    res: 12,
+    text: '提升攻击和魔法抗性。适合需要持续输出的远程单位。',
+  },
+  {
+    name: '月泉法杖',
+    icon: 18,
+    quality: 'rare',
+    atk: 12,
+    hp: 65,
+    text: '增加攻击与生命。施法者的伤害技能也会随攻击提升。',
+  },
+  {
+    name: '烈阳之刃',
+    icon: 32,
+    quality: 'legend',
+    atk: 42,
+    text: '大幅提升攻击。对攻击倍率高的单位尤其有效。',
+  },
+  {
+    name: '紫晶指环',
+    icon: 25,
+    quality: 'epic',
+    hp: 160,
+    res: 15,
+    text: '增加生命和魔抗，适合抵挡敌方法术。',
+  },
+  {
+    name: '守夜战盔',
+    icon: 34,
+    quality: 'rare',
+    hp: 110,
+    armor: 10,
+    text: '增加生命和护甲，适合承担近战伤害。',
+  },
+  { name: '星辉魔杖', icon: 19, quality: 'epic', atk: 27, res: 14, text: '为队伍的后排提供输出和魔抗。' },
+  {
+    name: '霜心宝石',
+    icon: 38,
+    quality: 'rare',
+    hp: 235,
+    text: '提升生命上限。可以带上战场，也可以留给候补。',
+  },
+  {
+    name: '裂山战锤',
+    icon: 41,
+    quality: 'rare',
+    atk: 15,
+    text: '每次挥击的基础攻击提高，重击也会变得更强。',
+  },
+  { name: '荒狼利爪', icon: 30, quality: 'rare', atk: 8, text: '增强扑击伤害。护甲可以减轻爪击。' },
+  { name: '兽骨坠饰', icon: 35, quality: 'epic', hp: 100, res: 8, text: '额外生命与魔抗可抵挡法术攻击。' },
+  { name: '铁棘长矛', icon: 31, quality: 'epic', atk: 13, text: '提高攻击，投矛的毒伤保持不变。' },
+  {
+    name: '熔岩拳套',
+    icon: 40,
+    quality: 'legend',
+    atk: 21,
+    armor: 12,
+    text: '巨像的铁拳能承受更多物理伤害。',
+  },
+  { name: '红玉束带', icon: 33, quality: 'epic', hp: 180, text: '强化首领的生命上限。' },
+]
+const torch = { 先锋: '全队获得 95 点护盾', 远攻: '全队首击连射两次', 支援: '第 3 秒全队回复 165 点生命' }
+const statNames = { hp: '生命', atk: '攻击', armor: '护甲', res: '魔抗' }
+const bonuses = (i) =>
+  Object.keys(statNames)
+    .filter((k) => gear[i][k])
+    .map((k) => statNames[k] + ' +' + gear[i][k])
+    .join('　')
+function baseStats(u) {
+  const t = { ...roster[u.key] }
+  if (u.enemy) {
+    t.hp += 35 * (u.level - 1)
+    t.atk += 3 * (u.level - 1)
+  }
+  return t
+}
+function stats(u) {
+  const t = baseStats(u)
+  for (const i of u.items) if (i !== null) for (const s in statNames) t[s] += gear[i][s] || 0
+  return t
+}
+function unit(id, key, pos, items = [], enemy = false) {
+  return { id, key, pos, enemy, items: [...items, ...Array(3 - items.length).fill(null)] }
+}
+function newParty(start) {
+  return start
+    ? [unit(1, 'hfoo', -1), unit(2, 'hfoo', -2), unit(3, 'hfoo', -3)]
+    : [
+        unit(1, 'hfoo', 3, [0, 1]),
+        unit(2, 'hrif', 13, [2]),
+        unit(3, 'hmpr', 16, [3]),
+        unit(4, 'hfoo', -1),
+        unit(5, 'hfoo', -2),
+        unit(6, 'hrif', -3, [6]),
+      ]
+}
+function garrison(n, intro) {
+  const army = intro ? [['nwld', 3, 1]] : chapters[n].units
+  const loadout = intro
+    ? [[]]
+    : [
+        [[9], [10], []],
+        [[12], [], [9, 11], [10], []],
+        [[13, 14], [12], [], [9], [11]],
+      ][n]
+  return army.map(([key, col, row], i) => ({
+    ...unit(50 + i, key, row * board.columns + col, loadout[i], true),
+    level: intro ? 1 : 1 + n + (key === 'nogr' ? 1 : key === 'nggr' ? 2 : 0),
+  }))
+}

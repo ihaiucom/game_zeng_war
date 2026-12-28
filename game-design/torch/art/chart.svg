@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 520" preserveAspectRatio="none">
+ <defs>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter>
+ <filter id="weather"><feTurbulence type="fractalNoise" baseFrequency=".022" numOctaves="3"/></filter>
+ <radialGradient id="paper" r="70%"><stop stop-color="#f4e7c9"/><stop offset=".8" stop-color="#eddbb4"/><stop offset="1" stop-color="#d4b780"/></radialGradient>
+ <g id="peak" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M0 47 9 39 15 27 23 19 29 8 35 1 38 11 45 17 52 30 61 36 69 46" fill="#efdfbd" stroke-width="1.8"/>
+  <path d="M12 40 25 25 29 27 34 6 38 21 41 18 48 30 53 34M36 9 44 29 52 39M35 14 39 26 48 37M35 20 39 31 43 36M34 24 39 36M34 29 36 34M32 31 34 34M17 42 24 33M15 45 23 37M8 46 10 44M52 40 55 41M59 42 63 45"/>
+ </g>
+ <g id="pine" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10 30V6M10 0 5 12 8 11 2 20 6 19 0 26Q9 24 20 26L14 18 18 20 12 10 15 11Z" fill="#eddfba" stroke-width="1.6"/>
+  <path d="m10 9 2 3m-2 0 4 5m-4-1 3 4m-3-1 5 5m-5-2 2 2M5 30l8 0"/>
+ </g>
+ <g id="grove"><use href="#pine" x="0"/><use href="#pine" transform="translate(17 -10) scale(1.2)"/><use href="#pine" transform="translate(33 5) scale(.78)"/><use href="#pine" transform="translate(8 14) scale(.73)"/></g>
+ <g id="range"><use href="#peak" transform="translate(22 0) scale(1.2)"/><use href="#peak" y="23"/><use href="#peak" transform="translate(55 32) scale(.72)"/></g>
+ <g id="waves"><path d="M0 4q6 4 12 0t12 0t12 0t12 0M4 10q4 2 8 0t9 0t10 0M19 16q6 2 14 0"/></g>
+ <g id="compass" stroke-width="1.2">
+  <circle r="25"/><circle r="22"/><circle r="18" stroke-dasharray="1 3"/>
+  <path d="m0-37 5 31 27 6-27 5-5 29-5-29-27-5 27-6z" fill="#e4cca0"/>
+  <path fill="#735432" d="M0-37V0L-5-6ZM0 0 32 0 5 5ZM0 34 0 0 5 5ZM0 0H-32L-5-6Z"/>
+ </g>
+ </defs>
+ <rect width="380" height="520" fill="url(#paper)"/>
+ <rect width="380" height="520" filter="url(#weather)" opacity=".12" style="mix-blend-mode:multiply"/>
+ <rect width="380" height="520" filter="url(#grain)" opacity=".24" style="mix-blend-mode:multiply"/>
+ <g fill="none" stroke="#78512b" opacity=".25">
+  <use href="#range" transform="translate(-5 22) scale(.97)"/><use href="#peak" x="61" y="58"/><use href="#range" transform="translate(296 30) scale(.78)"/>
+  <use href="#grove" transform="translate(14 74) scale(.75)"/>
+  <path d="M-4 186Q47 223 59 221T110 254Q119 270 86 273T3 293M-4 199Q44 232 65 234T100 259Q99 268 74 268T-4 281M379 221Q352 226 346 239T306 242Q254 251 274 261T320 275Q351 277 381 298M379 224Q359 228 352 244T311 248Q276 248 278 257T318 268Q359 271 381 288"/>
+  <use href="#waves" x="19" y="247"/><use href="#waves" x="302" y="255"/>
+  <use href="#grove" transform="translate(297 211) scale(.77)"/><use href="#pine" x="345" y="211"/>
+  <use href="#grove" transform="translate(70 270) scale(.64)"/><use href="#grove" transform="translate(4 290) scale(.82)"/>
+  <use href="#grove" transform="translate(-9 414) scale(1.2)"/><use href="#grove" transform="translate(60 435) scale(.83)"/>
+  <use href="#grove" transform="translate(296 412) scale(.8)"/><use href="#grove" transform="translate(331 427)"/>
+  <use href="#grove" transform="translate(246 452) scale(.61)"/><use href="#compass" transform="translate(45 471) rotate(12) scale(.84)"/>
+ </g>
+ <g fill="none" stroke="#9b783d" opacity=".55"><path d="M12 0V520M368 0V520M7 0V520M373 0V520" stroke-width=".8"/><path d="M19 0V520M361 0V520" stroke-dasharray="1 8" stroke-width="1.6"/></g>
+</svg>

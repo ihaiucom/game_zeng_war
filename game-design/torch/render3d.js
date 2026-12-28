@@ -1,0 +1,720 @@
+'use strict'
+// 单个透明 WebGL2 画布负责整个战场的单位。每个模型只上传一次，顶点着色器做骨骼蒙皮。
+const Torch3D = (() => {
+  const canvas = document.getElementById('units3d')
+  const gl = canvas.getContext('webgl2', {
+    alpha: true,
+    antialias: true,
+    premultipliedAlpha: true,
+    depth: true,
+    powerPreference: 'low-power',
+  })
+  const vertex = `#version 300 es
+ precision highp float;
+ precision highp int;
+ layout(location=0) in vec3 point;
+ layout(location=1) in vec3 normal;
+ layout(location=2) in vec2 tex;
+ layout(location=3) in vec4 tangent;
+ layout(location=4) in vec4 joints;
+ layout(location=5) in vec4 weights;
+ layout(location=6) in float layer;
+ uniform highp sampler2D poses;
+ uniform ivec2 offsets;
+ uniform float phase;
+ uniform vec4 place; // 世界空间中的脚底坐标与模型缩放
+ uniform mat4 vp;
+ uniform vec3 ambient;
+ uniform vec3 rotation; // 朝向、模型脚底高度
+ out vec3 uv;
+ out vec3 N,T;
+ out float hand,high;
+ mat4 bone(int i){
+   ivec2 p=ivec2((i & 255)*4,i>>8);
+   return mat4(texelFetch(poses,p,0),texelFetch(poses,p+ivec2(1,0),0),
+      texelFetch(poses,p+ivec2(2,0),0),texelFetch(poses,p+ivec2(3,0),0));
+ }
+ mat4 skin(int first){
+   ivec4 j=ivec4(joints)+first;
+   if(weights.x>.999)return bone(j.x);
+   mat4 m=bone(j.x)*weights.x+bone(j.y)*weights.y;
+   if(weights.z>0.)m+=bone(j.z)*weights.z;
+   if(weights.w>0.)m+=bone(j.w)*weights.w;
+   return m;
+ }
+ vec3 turn(vec3 p) {
+   return vec3(dot(p.xy,rotation.xy),p.x*rotation.y-p.y*rotation.x,p.z);
+ }
+ void main(){
+   mat4 m=skin(offsets.x);
+   if(phase>.0001)m=m*(1.-phase)+skin(offsets.y)*phase;
+   vec3 p=turn((m*vec4(point,1.)).xyz);
+   p.z-=rotation.z;
+   vec3 local=vec3(p.x,-p.y,p.z)*place.w;
+   if(ambient.x>0.)local.x+=ambient.y*max(local.z,0.)*.023*sin(ambient.z*1.22+place.x*8.+p.z*.04);
+   gl_Position=vp*vec4(place.xyz+local,1.);
+   uv=vec3(tex,layer);
+   N=turn(mat3(m)*normal);
+   T=turn(mat3(m)*tangent.xyz);
+   hand=-tangent.w;
+   high=clamp(.6+p.z*place.w*6.,.48,1.);
+ }`
+  const fragment = `#version 300 es
+ precision highp float;
+ precision highp sampler2DArray;
+ uniform sampler2DArray colors,details;
+ uniform vec3 ambient;
+ uniform vec3 team;
+ uniform vec3 state; // 受击、冰冻、不透明度
+ in vec3 uv,N,T;
+ in float hand, high;
+ out vec4 color;
+ void main(){
+   vec4 base=texture(colors,uv);
+   if(base.a<.44)discard;
+   vec4 d=texture(details,uv);
+   vec3 t=normalize(T), n=normalize(N);
+   vec2 xy=(d.rg-.5)*1.55;
+   n=normalize(n*sqrt(max(.05,1.-dot(xy,xy)))+t*xy.x+cross(n,t)*hand*xy.y);
+   vec3 L=normalize(vec3(-.52,-.44,1.)),V=vec3(0.,.886,.464);
+   float lit=max(0.,dot(L,n)), f=abs(dot(V,n)),rim=pow(1.-min(1.,f),3.);
+   float spec=pow(max(dot(n,normalize(L+V)),0.),mix(55.,9.,d.a));
+   float v=dot(base.rgb,vec3(.25,.60,.15));
+   vec3 dye=.14+team*.39;
+   vec3 pigment=max(base.rgb*1.28-v*.28,vec3(0.));
+   vec3 paint=mix(pigment,mix(base.rgb,vec3(v),.24)*dye,d.b);
+   vec3 light=vec3(.32,.40,.56)*(.8+.28*n.z)+vec3(1.32,1.21,1.)*lit+
+     vec3(.5,.42,.32)*f*(1.-.65*lit);
+   vec3 rgb=paint*paint*light*high+paint*.075;
+   rgb+=vec3(1.,.9,.75)*spec*(1.-d.a)*.37+dye*dye*(d.b*(.025+.16*v)+rim*.23)+vec3(.032,.045,.06)*rim;
+   rgb/=1.+.43*max(max(rgb.r,max(rgb.g,rgb.b))-.55,0.);
+   rgb=mix(rgb,vec3(.08,.68,1.4)*(.34+dot(rgb,vec3(.3,.56,.14))+rim*.3),state.y);
+   rgb=sqrt(clamp(rgb*(2.51*rgb+.03)/(rgb*(2.43*rgb+.59)+.14),0.,1.));
+   rgb=mix(rgb,vec3(1.,.92,.76),state.x*.68);
+   if(ambient.x>0.){
+     float luminance=dot(rgb,vec3(.25,.58,.17));
+     vec3 tone=ambient.x<1.5?vec3(.74,.8,.62):ambient.x<2.5?vec3(.75,.87,1.06):vec3(1.,.67,.51);
+     rgb=mix(rgb,vec3(luminance),.3)*tone+(ambient.x<1.5?vec3(.055,.071,.047):ambient.x<2.5?vec3(.10,.17,.24):vec3(.07,.035,.023));
+     if(ambient.x>2.5)rgb+=vec3(.085,.018,.002)*(.8+.16*sin(ambient.z*5.));
+   }
+   color=vec4(rgb*state.z,state.z);
+ }`
+  let program,
+    terrain,
+    effects,
+    ready = false
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+
+  const uniforms = {}
+  const assets = new Map(),
+    loading = new Map()
+  function init() {
+    if (!gl || !window.DecompressionStream) return
+    program = gl.createProgram()
+    for (const [type, src] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ]) {
+      const shader = gl.createShader(type)
+      gl.shaderSource(shader, src)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+      gl.attachShader(program, shader)
+      gl.deleteShader(shader)
+    }
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    for (const name of ['vp', 'place', 'rotation', 'team', 'phase', 'offsets', 'state', 'ambient'])
+      uniforms[name] = gl.getUniformLocation(program, name)
+    ;['poses', 'colors', 'details'].forEach((name, i) =>
+      gl.uniform1i(gl.getUniformLocation(program, name), i)
+    )
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.clearColor(0, 0, 0, 0)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    terrain = Terrain.create(gl)
+    effects = BattleFX.create(gl)
+    ready = true
+  }
+  function bytes(text) {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text)
+    const raw = atob(text),
+      out = new Uint8Array(raw.length)
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
+    return out
+  }
+  async function upload(data) {
+    const { mesh, textures, frameBytes, vertexBytes, clips, min, size, count, length } = data
+    const stream = new Blob([bytes(mesh)]).stream().pipeThrough(new DecompressionStream('deflate'))
+    const [buf, bitmaps] = await Promise.all([
+      new Response(stream).arrayBuffer(),
+      Promise.all(
+        textures
+          .flat()
+          .map((s) =>
+            createImageBitmap(new Blob([bytes(s)], { type: 'image/webp' }), {
+              premultiplyAlpha: 'none',
+              colorSpaceConversion: 'none',
+            })
+          )
+      ),
+    ])
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+    function buffer(target, body) {
+      const b = gl.createBuffer()
+      gl.bindBuffer(target, b)
+      gl.bufferData(target, body, gl.STATIC_DRAW)
+      return b
+    }
+    const vbo = buffer(gl.ARRAY_BUFFER, new Uint8Array(buf, 0, vertexBytes))
+    const ibo = buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(buf, vertexBytes + frameBytes, length))
+    let offset = 0
+    ;[3, 3, 2, 4, 4, 4, 1].forEach((n, i) => {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i, n, gl.FLOAT, false, 84, offset)
+      offset += n * 4
+    })
+    gl.bindVertexArray(null)
+    const maps = [gl.createTexture(), gl.createTexture(), gl.createTexture()]
+    const rows = Math.ceil(frameBytes / (1024 * 16)),
+      floats = new Float32Array(rows * 4096)
+    floats.set(new Float32Array(buf, vertexBytes, frameBytes / 4))
+    const tex = gl.TEXTURE_2D,
+      arr = gl.TEXTURE_2D_ARRAY
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(tex, maps[0])
+    gl.texStorage2D(tex, 1, gl.RGBA32F, 1024, rows)
+    gl.texSubImage2D(tex, 0, 0, 0, 1024, rows, gl.RGBA, gl.FLOAT, floats)
+    gl.texParameteri(tex, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(tex, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    const side = bitmaps[0].width
+    for (let i = 0; i < 2; i++) {
+      gl.activeTexture(gl.TEXTURE1 + i)
+      gl.bindTexture(arr, maps[1 + i])
+      gl.texStorage3D(arr, 6, gl.RGBA8, side, side, textures.length)
+      for (let j = 0; j < textures.length; j++) {
+        const bitmap = bitmaps[2 * j + i]
+        gl.texSubImage3D(arr, 0, 0, 0, j, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, bitmap)
+        bitmap.close()
+      }
+      gl.generateMipmap(arr)
+      gl.texParameteri(arr, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(arr, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    }
+    return { vao, vbo, ibo, maps, min, size, clips, count, length }
+  }
+  function release(m) {
+    gl.deleteVertexArray(m.vao)
+    gl.deleteBuffer(m.vbo)
+    gl.deleteBuffer(m.ibo)
+    for (const texture of m.maps) gl.deleteTexture(texture)
+  }
+  function supply(id, object) {
+    const request = loading.get(id)
+    if (!request) return
+    upload(object)
+      .then((model) => {
+        if (loading.get(id) !== request || !demand.has(id)) release(model)
+        else assets.set(id, model)
+        request.resolve()
+      })
+      .catch(request.reject)
+  }
+  function load(id) {
+    if (assets.has(id)) return Promise.resolve()
+    if (loading.has(id)) return loading.get(id).promise
+    const script = document.createElement('script')
+    const item = {}
+    item.promise = new Promise((resolve, reject) => {
+      item.resolve = resolve
+      item.reject = reject
+    }).finally(() => {
+      script.remove()
+      if (loading.get(id) === item) loading.delete(id)
+    })
+    loading.set(id, item)
+    script.src = 'art/mesh/' + id + '.js'
+    script.onerror = () => item.reject(Error('加载失败 ' + id))
+    document.head.append(script)
+    return item.promise
+  }
+  let actors = [],
+    demand = new Set(),
+    version = 0,
+    clock = 0,
+    active = false
+  let lastPrep = 0,
+    frameId = 0,
+    compact = false
+  let stageWidth = 0,
+    stageHeight = 0
+  function resize() {
+    if (!ready) return
+    const { width, height } = canvas.getBoundingClientRect()
+    if (!width || !height) return
+    stageWidth = width
+    stageHeight = height
+    if (carried) carried.rect = field.getBoundingClientRect()
+    compact = phone.offsetWidth / phone.offsetHeight >= 0.54
+    const cap = classicModels() ? 880 : 1440
+    const scale = Math.min(cap / width, Math.max(1.5, devicePixelRatio))
+    const w = Math.round(width * scale),
+      h = Math.round(height * scale)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      gl.viewport(0, 0, w, h)
+    }
+  }
+  function pose(actor, now, dt) {
+    const { u, m } = actor,
+      f = u.fight
+    const death = f?.death
+    let name = 'stand',
+      phase = (now * 1000 + u.id * 331) / m.clips.stand.duration
+    if (death) {
+      name = 'death'
+      phase = Math.min(1, (clock - death.time) / death.duration)
+    } else if (f && f.swingAt != null && clock - f.swingAt < 0.9) {
+      name = 'attack'
+      phase = (clock - f.swingAt) / 0.9
+    } else if (f?.el.classList.contains('walk')) {
+      name = 'walk'
+      phase = clock / 0.74
+    }
+    const at = f || actor.home
+    // 布阵时双方朝向对方半场，边路略朝中线收拢。开战后再转向各自的目标。
+    let heading = Math.atan2(u.enemy ? 48 : -48, (50 - at.x) * 0.82)
+    if (f?.target?.fight && !death) {
+      const target = camera.world(f.target.fight),
+        self = camera.world(at)
+      const dx = target[0] - self[0],
+        dy = self[1] - target[1]
+      if (Math.hypot(dx, dy) > 0.001) heading = Math.atan2(dy, dx)
+    }
+    if (actor.angle == null) actor.angle = heading
+    if (!death && !(f?.stun > clock)) {
+      const diff = heading - actor.angle
+      actor.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 15)
+    }
+    const clip = m.clips[name]
+    const index = death ? phase * (clip.samples - 1) : (phase % 1) * clip.samples
+    let a = clip.offset + Math.floor(index) * m.count
+    let b = clip.offset + ((Math.floor(index) + 1) % clip.samples) * m.count
+    let mix = index % 1
+    if (actor.motion !== name) {
+      actor.from = actor.bone
+      actor.changed = now
+      actor.motion = name
+    }
+    if (actor.from != null && now - actor.changed < 0.09) {
+      b = a
+      a = actor.from
+      mix = (now - actor.changed) / 0.09
+    }
+    if (!death && f?.stun > clock && actor.bone != null) {
+      a = actor.bone
+      mix = 0
+    }
+    actor.bone = mix < 0.5 ? a : b
+    gl.uniform2i(uniforms.offsets, a, b)
+    gl.uniform1f(uniforms.phase, mix)
+  }
+  function draw(actor, now, dt) {
+    const { u, m, el } = actor,
+      f = u.fight
+    if (f?.death?.gone) return
+    const at = f || actor.home,
+      base = actor.dragPoint || camera.world(at)
+    const h = unitBodyHeight(u, compact)
+    const span = (h * growth(u) * camera.scale(at.y)) / 100
+    const s = (span * camera.w(base)) / m.size[2]
+    pose(actor, now, dt)
+    const angle = actor.angle
+    gl.uniform4f(uniforms.place, base[0], base[1], u.key === 'nhrw' ? 0.02 : 0, s)
+    gl.uniform3f(uniforms.rotation, Math.cos(angle), Math.sin(angle), m.min[2])
+    const flash = f && f.flashUntil > clock ? Math.min(1, (f.flashUntil - clock) * 8) : 0
+    const alpha =
+      f?.death?.alpha ??
+      (el.classList.contains('picked') ? 0.3 : el.classList.contains('swap-target') ? 0.23 : 1)
+    gl.uniform3f(uniforms.state, flash, el.classList.contains('frozen') ? 0.88 : 0, alpha)
+    if (u.enemy) gl.uniform3f(uniforms.team, 2.4, 0.13, 0.07)
+    else gl.uniform3f(uniforms.team, 0.14, 0.6, 2.6)
+    drawGeometry(m)
+  }
+  function drawGeometry(m) {
+    gl.bindVertexArray(m.vao)
+    for (let i = 0; i < 3; i++) {
+      gl.activeTexture(gl.TEXTURE0 + i)
+      gl.bindTexture(i === 0 ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY, m.maps[i])
+    }
+    gl.drawElements(gl.TRIANGLES, m.length, gl.UNSIGNED_SHORT, 0)
+  }
+  function scenery() {
+    const time = reduced.matches ? 0 : performance.now() / 1000
+    const aspect = stageWidth / stageHeight
+    terrain.draw(chapter, aspect, time)
+    gl.useProgram(program)
+    gl.uniformMatrix4fv(uniforms.vp, false, camera.matrix)
+    gl.uniform2i(uniforms.offsets, 0, 0)
+    gl.uniform1f(uniforms.phase, 0)
+    gl.uniform3f(uniforms.team, 0.92, 0.57, 0.18)
+    gl.uniform3f(uniforms.state, 0, 0, 1)
+    for (const [name, x, y, h, angle, sway = 0] of Terrain.layout[chapter]) {
+      const m = assets.get('stage/' + name)
+      const s = (h / 100 / m.size[2]) * camera.w(camera.ground(0.5, y / 100))
+      for (const side of [-1, 1]) {
+        const a = side < 0 ? angle : Math.PI - angle
+        const base = camera.ground(0.5 + side * (0.5 - x / 100), y / 100)
+        gl.uniform4f(uniforms.place, ...base, s)
+        gl.uniform3f(uniforms.rotation, Math.cos(a), Math.sin(a), m.min[2])
+        gl.uniform3f(uniforms.ambient, chapter + 1, reduced.matches ? 0 : sway, time)
+        drawGeometry(m)
+      }
+    }
+    if (chapter === 2) terrain.draw(chapter, aspect, time, true)
+  }
+  let carried = null
+  function carry(u) {
+    carried = null
+    ghost.hidden = false
+    if (!u || !ready) return
+    const id = (classicModels() ? 'classic/' : 'hd/') + u.key
+    const actor = (carried = { u, id, el: ghost, home: point(u), rect: field.getBoundingClientRect() })
+    demand.add(id)
+    load(id)
+      .then(() => {
+        if (carried !== actor) return
+        actor.m = assets.get(id)
+        ghost.hidden = !!(active && actor.m && actor.dragPoint)
+      })
+      .catch((e) => console.warn(e))
+  }
+  function pointer(x, y) {
+    if (!carried) return
+    const r = carried.rect,
+      u = (x - r.left) / r.width,
+      v = (y - r.top) / r.height
+    const inside = u >= 0 && u <= 1 && v >= 0 && v < 1
+    carried.dragPoint = inside ? camera.ground(u, Math.min(0.943, v + 0.029)) : null
+    ghost.hidden = !!(inside && active && carried.m)
+  }
+  let previous = 0
+  function renderStage() {
+    if (exhibit || !active || !stageWidth || !stageHeight) return
+    const now = mode === 'battle' ? clock : performance.now() / 1000
+    const dt = Math.max(0, Math.min(0.1, now - previous))
+    previous = now
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    scenery()
+    if (pick) {
+      // 布阵格是地表标记。覆盖边缘的岩石和台阶，仍被站在格上的单位遮挡。
+      gl.clear(gl.DEPTH_BUFFER_BIT)
+      effects.cells(grid.children)
+    }
+    effects.shadows(actors)
+    gl.useProgram(program)
+    gl.uniformMatrix4fv(uniforms.vp, false, camera.matrix)
+    gl.uniform3f(uniforms.ambient, 0, 0, 0)
+    for (const actor of actors) draw(actor, now, dt)
+    if (carried?.dragPoint && carried.m && pick === carried.u) {
+      gl.disable(gl.DEPTH_TEST)
+      draw(carried, now, dt)
+      gl.enable(gl.DEPTH_TEST)
+    }
+    effects.draw(now, chapter, reduced.matches)
+    gl.bindVertexArray(null)
+  }
+  function prepLoop(ms) {
+    if (!active || mode === 'battle') return
+    if (!document.hidden && overlay.hidden && ms - lastPrep >= (pick ? 14 : 32)) {
+      lastPrep = ms
+      renderStage()
+    }
+    frameId = requestAnimationFrame(prepLoop)
+  }
+  // 图鉴复用当前 GPU 上下文。翻页只保留当前展示模型，预览时战斗时钟不动。
+  let exhibit = null
+  function closePortrait() {
+    if (!exhibit) return
+    const prev = exhibit
+    exhibit = null
+    cancelAnimationFrame(prev.request)
+    if (prev.temporary) {
+      demand.delete(prev.id)
+      const asset = assets.get(prev.id)
+      if (asset) {
+        release(asset)
+        assets.delete(prev.id)
+      }
+    }
+    if (canvas.parentNode !== field) {
+      field.insertBefore(canvas, document.getElementById('army'))
+      if (active) {
+        resize()
+        renderStage()
+      }
+    }
+  }
+  function motion(name) {
+    if (!exhibit) return
+    exhibit.clip = name
+    exhibit.start = performance.now()
+    if (name === 'death') {
+      Sfx.silence()
+      Sfx.play(exhibit.key + '-death', 0.56)
+    }
+    if (name === 'skill') WarFX.previewSound(exhibit.key)
+    const label = document.querySelector('#portrait small')
+    label?.parentElement.classList.toggle('testing', name === 'skill')
+    if (label)
+      label.textContent =
+        name === 'skill'
+          ? roster[exhibit.key].skill + ' · 再点技能重播'
+          : (classicModels() ? '经典低模' : classicOnly.has(exhibit.key) ? '本兵种仅有经典模型' : '高清') +
+            ' · 左右拖动旋转'
+  }
+  async function portrait(key, node, enemy) {
+    const id = (classicModels() ? 'classic/' : 'hd/') + key
+    const fallback = () => {
+      node.querySelector('small').textContent = '静态预览'
+      document.querySelector('.motion-buttons')?.setAttribute('hidden', '')
+    }
+    if (!ready) {
+      fallback()
+      return
+    }
+    const p = (exhibit = {
+      key,
+      id,
+      temporary: !demand.has(id),
+      angle: 1.19,
+      clip: 'stand',
+      start: performance.now(),
+      last: 0,
+    })
+    demand.add(id)
+    try {
+      await load(id)
+    } catch (err) {
+      if (exhibit === p) fallback()
+      return
+    }
+    if (exhibit !== p || !node.isConnected) return
+    const m = assets.get(id)
+    if (!m) {
+      fallback()
+      return
+    }
+    node.append(canvas)
+    node.querySelector('img').hidden = true
+    let rotate
+    node.onpointerdown = (e) => {
+      node.setPointerCapture(e.pointerId)
+      rotate = e.clientX
+    }
+    node.onpointermove = (e) => {
+      if (rotate == null) return
+      p.angle += (e.clientX - rotate) * 0.022
+      rotate = e.clientX
+    }
+    node.onlostpointercapture = () => {
+      rotate = null
+    }
+    const matrix = new Float32Array(16)
+    function frame(ms) {
+      if (exhibit !== p || !ready) return
+      p.request = requestAnimationFrame(frame)
+      if (document.hidden || ms - p.last < 31) return
+      p.last = ms
+      const w = node.clientWidth,
+        h = node.clientHeight
+      if (!h || !w) return
+      const scale = Math.min(900 / w, Math.max(1.6, devicePixelRatio))
+      const width = Math.round(w * scale),
+        height = Math.round(h * scale)
+      if (!matrix[0] || canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
+        gl.viewport(0, 0, width, height)
+        // 展台使用更低的观察角度，便于查看武器与盔甲。
+        const sin = 0.24,
+          cos = Math.sqrt(1 - sin * sin)
+        matrix.set([
+          (2 * h) / w,
+          0,
+          0,
+          0,
+          0,
+          2 * sin,
+          0.08 * cos,
+          0,
+          0,
+          2 * cos,
+          -0.08 * sin,
+          0,
+          0,
+          -0.605,
+          0,
+          1,
+        ])
+      }
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.useProgram(program)
+      gl.uniformMatrix4fv(uniforms.vp, false, matrix)
+      gl.uniform3f(uniforms.ambient, 0, 0, 0)
+      gl.uniform3f(uniforms.state, 0, 0, 1)
+      if (enemy) gl.uniform3f(uniforms.team, 2.4, 0.13, 0.07)
+      else gl.uniform3f(uniforms.team, 0.14, 0.6, 2.6)
+      const trial = p.clip === 'skill',
+        elapsed = Math.max(0, (ms - p.start) / 1000)
+      const swing = trial && elapsed < 1.04
+      const clip = m.clips[trial ? (swing ? 'attack' : 'stand') : p.clip]
+      const phase = swing ? elapsed / 1.04 : (elapsed * 1000) / clip.duration
+      const step = p.clip === 'death' ? Math.min(phase, 1) * (clip.samples - 1) : (phase % 1) * clip.samples
+      const a = Math.floor(step)
+      gl.uniform2i(
+        uniforms.offsets,
+        clip.offset + a * m.count,
+        clip.offset + ((a + 1) % clip.samples) * m.count
+      )
+      gl.uniform1f(uniforms.phase, step - a)
+      const melee = roster[key].range === 1
+      const angle = trial ? 0.24 : p.angle
+      const shift = key === 'hkni' ? 0.32 * Math.min(1, elapsed / 0.38) : 0
+      const from = [(melee ? -0.227 : -0.34) + (key === 'hkni' ? shift - 0.22 : 0), 0, 0]
+      const to = [melee ? 0.208 : 0.336, 0.085, 0]
+      gl.uniform3f(uniforms.rotation, Math.cos(angle), Math.sin(angle), m.min[2])
+      gl.uniform4f(
+        uniforms.place,
+        trial ? from[0] : 0,
+        0,
+        0,
+        (trial ? 0.412 : key === 'nwld' ? 0.54 : 0.69) / m.size[2]
+      )
+      drawGeometry(m)
+      if (trial) {
+        const other = actors.find((a) => a.u.enemy !== enemy)
+        const target = other && assets.get(other.id)
+        if (target) {
+          const stand = target.clips.stand
+          gl.uniform2i(uniforms.offsets, stand.offset, stand.offset)
+          gl.uniform1f(uniforms.phase, 0)
+          gl.uniform3f(uniforms.team, ...(enemy ? [0.14, 0.6, 2.6] : [2.4, 0.13, 0.07]))
+          gl.uniform3f(uniforms.rotation, -0.96, 0.28, target.min[2])
+          const ice = key === 'hsor' && elapsed > 0.7 && elapsed < 1.8
+          gl.uniform3f(uniforms.state, 0, ice ? 0.86 : 0, 1)
+          gl.uniform4f(uniforms.place, ...to, 0.37 / target.size[2])
+          drawGeometry(target)
+        }
+        if (elapsed < 2) effects.trial(key, elapsed, from, to, matrix)
+      }
+      gl.bindVertexArray(null)
+    }
+    frame(performance.now())
+  }
+  function sync(units) {
+    if (!ready) return
+    version++
+    const build = version
+    active = false
+    cancelAnimationFrame(frameId)
+    if (mode !== 'battle') {
+      clock = 0
+      BattleFX.reset()
+    }
+    const style = classicModels() ? 'classic' : 'hd'
+    const next = units.map((u) => ({
+      u,
+      id: style + '/' + u.key,
+      home: point(u),
+      el: document.querySelector(`#army [data-unit="${u.id}"]`),
+    }))
+
+    demand = new Set([...next.map((a) => a.id), ...Terrain.layout[chapter].map((row) => 'stage/' + row[0])])
+    for (const [id, m] of assets) {
+      if (demand.has(id)) continue
+      release(m)
+      assets.delete(id)
+    }
+    const start = () => {
+      if (build !== version || !ready) return
+      actors = next
+      for (const actor of actors) actor.m = assets.get(actor.id)
+      if (!exhibit) resize()
+      active = true
+      renderStage()
+      field.classList.add('mesh-ready')
+      if (mode !== 'battle') frameId = requestAnimationFrame(prepLoop)
+    }
+    const missing = [...demand].filter((id) => !assets.has(id))
+    Promise.all([terrain.load(chapter), effects.loaded, ...missing.map(load)])
+      .then(start)
+      .catch((err) => {
+        console.warn(err)
+        if (build === version) {
+          ready = false
+          useFallback(units)
+          notify('模型加载失败，暂用预渲染画面')
+        }
+      })
+  }
+  function useFallback(units) {
+    field.classList.remove('mesh-ready')
+    for (const u of units) {
+      const el = document.querySelector(`#army [data-unit="${u.id}"]`)
+      if (!el) continue
+      el.querySelector('.sprite').style.backgroundImage = `url(${unitArt(u.key, '-moves')})`
+      if (u.fight?.death) el.style.setProperty('--fall', `url(${unitArt(u.key, '-death')})`)
+    }
+  }
+  function tick(seconds) {
+    clock = seconds
+    renderStage()
+  }
+  try {
+    init()
+  } catch (e) {
+    console.warn(e)
+  }
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
+    version++
+    active = ready = false
+    closePortrait()
+    useFallback([...foes, ...deployed()])
+    assets.clear()
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    init()
+    sync([...foes, ...deployed()])
+  })
+  new ResizeObserver(() => {
+    if (active && !exhibit) {
+      resize()
+      renderStage()
+    }
+  }).observe(canvas)
+  return {
+    sync,
+    tick,
+    supply,
+    carry,
+    pointer,
+    portrait,
+    closePortrait,
+    motion,
+    get active() {
+      return active
+    },
+    get supported() {
+      return ready
+    },
+  }
+})()

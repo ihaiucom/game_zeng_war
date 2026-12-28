@@ -16,11 +16,12 @@ import { classic } from './classic.mjs'
 import { makeBundle } from './bundle.mjs'
 import { resizeUnitOrm } from './unit-orm.mjs'
 import { roster } from '../src/chess/data.js'
-const chess = process.argv.includes('--chess')
+const expedition = process.argv.includes('--torch') ? await import('../../game-design/tools/torch-cast.mjs') : null
+const chess = !!expedition || process.argv.includes('--chess')
 const mobile = process.argv.includes('--mobile')
 const elements = process.argv.includes('--elements')
 const files = {}
-const dir = path.resolve(import.meta.dirname, '../assets')
+const dir = expedition?.cacheDir ?? path.resolve(import.meta.dirname, '../assets')
 fs.mkdirSync(dir, { recursive: true })
 const list = (type) => JSON.parse(fs.readFileSync(path.join(out, type + '.json'))).map((m) => m.file)
 const models = list('models'),
@@ -109,7 +110,15 @@ const selection = {
   shield: ['footman', 'mob', 3],
   shade: ['banshee', 'mob', 3],
 }
-if (chess) {
+if (expedition) {
+  const units = JSON.parse(fs.readFileSync(path.join(out, 'units.json')))
+  for (const key of Object.keys(selection)) delete selection[key]
+  for (const key of expedition.extras) {
+    const unit = units.find(u => u.id === key)
+    selection[key] = [path.basename(unit.model, '.mdx'), 'actor', 2]
+    classicPaths[key] = unit.model
+  }
+} else if (chess) {
   const units = JSON.parse(fs.readFileSync(path.join(out, 'units.json')))
   const skills = JSON.parse(fs.readFileSync(path.join(out, 'skills.json')))
   selection.column = ['city_columnsingle']
@@ -202,7 +211,8 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
     (f) =>
       f.startsWith(hd) && !f.includes('teen') && !f.includes('/voljin/') && f.endsWith('/' + name + '.mdx')
   )
-  const sd = mobile && motion !== 'fx'
+  if(expedition)file = models.includes(hd + classicPaths[key]) ? hd + classicPaths[key] : undefined
+  const sd = (mobile || (expedition && !file)) && motion !== 'fx'
   if (sd) file = classicPaths[key] ?? file.slice(hd.length)
   const m = parseModel(read(file))
   const { clips, count, data } = sd ? classic(m, motion) : bake(m, motion)
@@ -233,6 +243,20 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
     // The shaman uses repeating UVs up to 4.56. Translate the whole island by
     // a full tile to preserve interpolation inside the signed packed range.
     if (chess && key === 'oshm' && !sd) for (let i = 0; i < g.uvSets[0].length; i++) g.uvSets[0][i] -= 1
+    if (expedition) {
+      for (const axis of [0, 1]) {
+        const uv = g.uvSets[0]
+        let low = Infinity, high = -Infinity
+        for (let i = axis; i < uv.length; i += 2) {
+          low = Math.min(low, uv[i])
+          high = Math.max(high, uv[i])
+        }
+        if (low >= -4 && high < 3.9999) continue
+        const shift = Math.round((low + high) / 2)
+        console.log('UV tile', key, low, high, shift)
+        for (let i = axis; i < uv.length; i += 2) uv[i] -= shift
+      }
+    }
     if (!g.skin.length) throw Error('Missing skin ' + key)
     for (let i = 0; i < n; i++) {
       const p = g.vertices.subarray(i * 3, i * 3 + 3)
@@ -269,6 +293,7 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
   const size = min.map((x, i) => max[i] - x)
   manifest.models[key] = {
     file,
+    ...(expedition && sd ? {classic:true}:{}),
     ...(sd
       ? { scale: classicScale[key], lift: { lily: -7, heavy: 5, tree: -3, pine: -3, oak: -3 }[key] ?? 0 }
       : {}),
