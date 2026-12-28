@@ -68,6 +68,27 @@ void main(){
   vec3 rgb=c*c*(.36+.56*c*c)*(.48+.52*shade);
   rgb+=vec3(1.,.31,.048)*(.34+.05*sin(t*8.+a.y*.035))*glow*glow;
   rgb=mix(rgb,vec3(.034,.105,.134),smoothstep(470.,1100.,r)*.68);
+  // selected.zw = hovered board index and attack range. Use the same
+  // max-axis distance as battle.js, with the perimeter half a cell out.
+  if(selected.z>=0. && r<320.){
+    vec2 origin=(vec2(mod(selected.z,8.),floor(selected.z/8.))-3.5)*80.;
+    vec2 delta=abs(f-origin);
+    float d=max(delta.x,delta.y);
+    float reach=40.+80.*selected.w;
+    if(d<40.){
+      vec3 tint=selected.w>0.?vec3(1.,.52,.065):vec3(1.,.055,.021);
+      float line=1.-smoothstep(1.,3.8,abs(d-36.));
+      rgb+=tint*(.19+.34*smoothstep(20.,40.,d)+line*.95);
+    }else if(d<reach){
+      vec2 edge=abs(fract(f/80.)-.5)*80.;
+      float inset=40.-max(edge.x,edge.y);
+      float rim=min(reach-d,320.-r);
+      float grid=1.-smoothstep(.5,2.6,abs(inset-3.));
+      float line=1.-smoothstep(1.,4.,abs(rim-3.));
+      float light=.094+.12*grid+.16*(1.-smoothstep(0.,15.,rim));
+      rgb+=vec3(.008,.82,.91)*light*smoothstep(0.,2.,inset)+vec3(.18,.92,.81)*line*.72;
+    }
+  }
   pixelColor=vec4(rgb,1.);
 }`
 export const mobilePost = `

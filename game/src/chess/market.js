@@ -111,6 +111,17 @@ export function arrange(p) {
   for (const u of chosen) u.pos = square(p, u.k)
 }
 
+// A reserve can still swap with a deployed piece when the field is full.
+function moveError(p, u, pos) {
+  if (!Number.isInteger(pos) || pos < 0 || pos >= 40) return '只能部署在己方半场或候补区'
+  if (u.pos >= 32 && pos < 32 && !p.units.some((v) => v.pos === pos) && field(p).length >= p.level)
+    return '人口已满，可交换场上棋子'
+}
+
+export function placementRange(p, u, pos) {
+  return pos < 32 && !moveError(p, u, pos) ? roster[u.k].range : 0
+}
+
 export function trade(w, p, c) {
   switch (c.action) {
     case 'buy':
@@ -138,11 +149,10 @@ export function trade(w, p, c) {
       const u = p.units.find((u) => u.id === c.id)
       if (!u) return '未找到棋子'
       if (c.action === 'sell') return sell(w, p, u)
-      if (!Number.isInteger(c.pos) || c.pos < 0 || c.pos >= 40) return '只能部署在己方半场或候补区'
+      const error = moveError(p, u, c.pos)
+      if (error) return error
       const other = p.units.find((v) => v.pos === c.pos)
-      if (!other) {
-        if (c.pos < 32 && u.pos >= 32 && field(p).length >= p.level) return '人口已满，可交换场上棋子'
-      } else other.pos = u.pos
+      if (other) other.pos = u.pos
       u.pos = c.pos
       return
     }

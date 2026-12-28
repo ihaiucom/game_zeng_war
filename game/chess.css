@@ -677,10 +677,40 @@ progress {
   position: fixed;
   top: 0;
   left: 0;
+}
+#ghost,
+#rangePreview {
   pointer-events: none;
   z-index: 6;
-  border: 2px solid var(--gold);
+  padding: 3px;
+  background: #08202bf5;
+  border: 1px solid var(--gold);
   border-radius: 6px;
+  box-shadow: 0 3px 9px #021019a6;
+}
+#ghost .art {
+  width: 32px;
+}
+#rangePreview {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  white-space: nowrap;
+  color: #c6fffb;
+  font-size: 13px;
+  font-weight: 700;
+}
+#rangePreview .art {
+  width: 24px;
+}
+#rangePreview:not([hidden]) ~ #opponent,
+#rangePreview:not([hidden]) ~ #tip {
+  display: none;
 }
 #toast {
   position: fixed;

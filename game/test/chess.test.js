@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { roster as pieces, bonds, field, copies, stock, wild, limit } from '../src/chess/data.js'
-import { duel, advance, duration, monsters } from '../src/chess/battle.js'
+import { duel, advance, duration, monsters, distance } from '../src/chess/battle.js'
 import { solo, create, command, step, roster, snapshot, getFight } from '../src/chess/engine.js'
-import { purchase, trade, plan, refresh } from '../src/chess/market.js'
+import { purchase, trade, plan, refresh, placementRange } from '../src/chess/market.js'
 import { camera } from '../src/chess/camera.js'
 
 test('oblique camera, touch hit test and projected grid match at all elevations', () => {
@@ -33,6 +33,29 @@ test('oblique camera, touch hit test and projected grid match at all elevations'
 
 const send = (w, seat, action, c = {}) => command(w, { epoch: w.epoch, round: w.round, action, ...c }, seat)
 const unit = (k, pos, id = pos + 1, star = 1) => ({ k, pos, id, star })
+
+test('drag preview uses the moving piece’s range and respects legal placements', () => {
+  const guard = unit(0, 3), rifle = unit(1, 32)
+  const p = { level: 1, units: [guard, rifle] }
+  assert.equal(placementRange(p, guard, 0), 1)
+  assert.equal(placementRange(p, rifle, 0), 0) // full field
+  assert.equal(placementRange(p, rifle, guard.pos), 5) // swap
+  assert.equal(placementRange(p, guard, -1), 0) // opponent's half
+  assert.equal(placementRange(p, guard, 32), 0) // reserve
+  p.level = 2
+  assert.equal(placementRange(p, rifle, 0), 5)
+  assert.deepEqual(p.units.map((u) => u.pos), [3, 32])
+  const cells = Array.from({ length: 64 }, (_, i) => i)
+  const reach = (u, cell) => {
+    const range = placementRange(p, u, cell - 32)
+    return cells.filter((i) => i !== cell && distance(i, cell) <= range)
+  }
+  assert.deepEqual(reach(guard, 35), [26, 27, 28, 34, 36, 42, 43, 44])
+  assert.deepEqual(reach(guard, 63), [54, 55, 62])
+  assert.ok(reach(rifle, 63).includes(18))
+  assert.ok(!reach(rifle, 63).includes(17))
+})
+
 function checkPool(w) {
   const total = w.pool.slice()
   for (const p of w.players) {

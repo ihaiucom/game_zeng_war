@@ -3,6 +3,7 @@ import { Sound } from '../audio.js'
 import { lifetime, lobby } from '../platform/lifetime.js'
 import { solo, step, command, snapshot } from './engine.js'
 import { roster, field } from './data.js'
+import { placementRange } from './market.js'
 import { loadView } from './view.js'
 import { crest, icon } from './heraldry.js'
 import {
@@ -53,7 +54,6 @@ let view,
   selected = 0,
   scout = 0,
   drag,
-  hover = -1,
   fast = false,
   trial
 let hard = !!read('hard'),
@@ -285,6 +285,7 @@ function sync(next) {
     return
   }
   if (selected && !p.units.some((u) => u.id === selected)) selected = 0
+  if (drag?.id && (p.ready || at(drag.pos)?.id !== drag.id)) cleanupDrag()
   if (!change && old && next.stage === 'prep') {
     const prev = old.players[me - 1]
     if (p.units.some((u) => u.star > 1 && !prev.units.some((v) => v.id === u.id && v.star === u.star))) {
@@ -387,7 +388,7 @@ function act(action, id = 0, el) {
           e.target.nextElementSibling.textContent = view.pitch + '°'
           write('pitch', view.pitch)
           view.dirty = true
-          view.draw(performance.now(), selected, -1)
+          view.draw(performance.now(), selected)
         }
       sound.settings($('audio'))
       break
@@ -433,6 +434,7 @@ function act(action, id = 0, el) {
       send('sell', { id })
       break
     case 'clear':
+      cleanupDrag()
       selected = 0
       rerender()
       break
@@ -510,8 +512,9 @@ function spot(x, y, pick = false) {
 const at = (pos) => state.players[me - 1].units.find((u) => u.pos === pos)
 function cleanupDrag() {
   drag = null
-  hover = -1
   $('ghost').hidden = true
+  $('rangePreview').hidden = true
+  force = true
 }
 $('game').addEventListener('pointerdown', (e) => {
   if (state?.stage !== 'prep' || !e.isPrimary || e.button !== 0) return
@@ -521,24 +524,39 @@ $('game').addEventListener('pointerdown', (e) => {
   if (pos === -1) return
   e.preventDefault()
   $('game').setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, pos, id: at(pos)?.id, pointer: e.pointerId }
+  drag = { x: e.clientX, y: e.clientY, pos, id: at(pos)?.id, pointer: e.pointerId, cell: -1 }
 })
 $('game').addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.pointer || !drag.id) return
   if (!drag.active && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return
+  const u = at(drag.pos)
+  if (u?.id !== drag.id) return cleanupDrag()
   const ghost = $('ghost')
+  const preview = $('rangePreview')
   if (!drag.active) {
     drag.active = true
-    const u = at(drag.pos)
-    if (!u) return cleanupDrag()
+    const piece = roster[u.k]
     ghost.innerHTML = portrait(u.k)
+    preview.innerHTML = portrait(u.k) + `<span><b>${piece.name}</b> · 射程 ${piece.range} 格</span>`
     ghost.hidden = false
   }
-  ghost.style.transform = 'translate(' + (e.clientX - 27) + 'px,' + (e.clientY - 59) + 'px)'
-  hover = view.cell(e.clientX, e.clientY)
-  force = true
+  const cell =
+    document.elementFromPoint(e.clientX, e.clientY) === $('overlay') ? view.cell(e.clientX, e.clientY) : -1
+  if (cell < 0)
+    ghost.style.transform = `translate(${e.clientX}px,${e.clientY - 12}px) translate(-50%, -100%)`
+  if (cell !== drag.cell) {
+    ghost.hidden = cell >= 0
+    preview.hidden = cell < 0
+    drag.cell = cell
+    drag.range = placementRange(state.players[me - 1], u, cell - 32)
+    force = true
+  }
 })
-$('game').addEventListener('pointercancel', cleanupDrag)
+function cancelPointer(e) {
+  if (e.pointerId === drag?.pointer) cleanupDrag()
+}
+$('game').addEventListener('pointercancel', cancelPointer)
+$('game').addEventListener('lostpointercapture', cancelPointer)
 $('game').addEventListener('pointerup', (e) => {
   if (!drag || e.pointerId !== drag.pointer) return
   const pos = drag.active ? spot(e.clientX, e.clientY) : drag.pos
@@ -603,7 +621,7 @@ function loop(now) {
     measured = 0
     frames = 0
   }
-  view.draw(now, selected, hover)
+  view.draw(now, selected, drag?.cell, drag?.range)
   trial?.record(now)
   drawn = now - drawn < interval * 2 ? drawn + interval : now
   if (force || drawn > now + 2) drawn = now

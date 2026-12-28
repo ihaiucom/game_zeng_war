@@ -3,7 +3,7 @@ import { compact, loadAssets } from '../view/3d/loading.js'
 import { glRenderer } from '../view/3d/webgl.js'
 import { groundFragment, landscape, mobilePost } from './board.js'
 import { field, roster, wild } from './data.js'
-import { monsters } from './battle.js'
+import { distance, monsters } from './battle.js'
 import { camera } from './camera.js'
 
 const blue = [0.1, 0.84, 1.62],
@@ -18,6 +18,25 @@ stone.src = './assets/chessfield.webp'
 const xy = (pos) => [((pos % 8) - 3.5) * 80, ((pos >> 3) - 3.5) * 80]
 const mirror = (pos, flip) => (flip ? 63 - pos : pos)
 const points = Array.from({ length: 64 }, (_, pos) => xy(pos))
+const corners = [[-37, -37], [37, -37], [37, 37], [-37, 37]]
+
+// Cache projected paths until the cursor changes cells or the camera moves.
+function flatPreview(cam, cell, range) {
+  const area = new Path2D()
+  const target = new Path2D()
+  for (let i = 0; i < points.length; i++) {
+    if (distance(cell, i) > range) continue
+    const path = i === cell ? target : area
+    const [x, y] = points[i]
+    for (const [j, [dx, dy]] of corners.entries()) {
+      const p = cam.project(x + dx, y + dy)
+      if (j === 0) path.moveTo(p.x, p.y)
+      else path.lineTo(p.x, p.y)
+    }
+    path.closePath()
+  }
+  return { cell, range, area, target }
+}
 
 export async function loadView(light, sound) {
   const small = light || compact()
@@ -120,6 +139,7 @@ class Board {
       0,
     ])
     if (!this.gpu) {
+      this.preview = null
       this.flat = document.createElement('canvas')
       this.flat.width = w
       this.flat.height = h
@@ -199,7 +219,7 @@ class Board {
     }
     this.solo = w.solo
   }
-  draw(now, selection, hover) {
+  draw(now, selection, hover = -1, range = 0) {
     if (this.dirty) this.resize()
     if (!this.w || !this.units) return
     const { gpu, g, w, h, k, b, flip, cam } = this
@@ -259,24 +279,20 @@ class Board {
     } else {
       g.drawImage(this.flat, 0, 0)
     }
-    if (!b && hover >= 0) {
-      const [x, y] = points[hover]
-      g.fillStyle = hover < 32 ? '#ff614558' : '#67fbd669'
-      g.beginPath()
-      for (const [dx, dy] of [
-        [-39, -39],
-        [39, -39],
-        [39, 39],
-        [-39, 39],
-      ]) {
-        const pt = project(x + dx, y + dy)
-        g.lineTo(pt.x, pt.y)
-      }
-      g.closePath()
-      g.fill()
-      g.strokeStyle = '#ecdd94'
-      g.lineWidth = 1.5
-      g.stroke()
+    if (!gpu && !b && hover >= 0) {
+      if (this.preview?.cell !== hover || this.preview.range !== range)
+        this.preview = flatPreview(cam, hover, range)
+      const { area, target } = this.preview
+      g.lineWidth = 1
+      g.fillStyle = '#16e9dc42'
+      g.strokeStyle = '#74fff7ac'
+      g.fill(area)
+      g.stroke(area)
+      g.fillStyle = range ? '#ffc24e77' : '#ff523777'
+      g.strokeStyle = range ? '#ffe6a7' : '#ffa085'
+      g.lineWidth = 2
+      g.fill(target)
+      g.stroke(target)
     }
     g.textAlign = 'center'
     const text = (label, x, y, color, size) => {
@@ -438,7 +454,9 @@ class Board {
       }
     }
     this.params[10] = anim
-    this.params[13] = selection ? 1 : 0
+    this.params[13] = selection && hover < 0 ? 1 : 0
+    this.params[14] = b ? -1 : hover
+    this.params[15] = range
     gpu?.flush(this.params)
   }
 }
