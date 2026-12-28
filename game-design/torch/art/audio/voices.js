@@ -334,5 +334,95 @@ const unitVoices={
     "what": 5,
     "cast": 4,
     "warcry": true
+  },
+  "ngnb": {
+    "name": "GnollWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "ngna": {
+    "name": "GnollArcherWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "nfrg": {
+    "name": "FurbolgWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "nban": {
+    "name": "BanditWhat",
+    "what": 3,
+    "cast": 4,
+    "warcry": true
+  },
+  "nowb": {
+    "name": "OwlbearWhat",
+    "what": 1,
+    "cast": 2,
+    "warcry": false
+  },
+  "ncfs": {
+    "name": "MurlocWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "nnsw": {
+    "name": "NagaSirenWhat",
+    "what": 4,
+    "cast": 4,
+    "warcry": true
+  },
+  "nmsc": {
+    "name": "MurlocWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "nsgb": {
+    "name": "SeaGiantWhat",
+    "what": 3,
+    "cast": 4,
+    "warcry": true
+  },
+  "ntrg": {
+    "name": "GiantSeaTurtleWhat",
+    "what": 2,
+    "cast": 2,
+    "warcry": false
+  },
+  "nfel": {
+    "name": "FelhoundWhat",
+    "what": 1,
+    "cast": 2,
+    "warcry": false
+  },
+  "ndqn": {
+    "name": "DemonessWhat",
+    "what": 4,
+    "cast": 3,
+    "warcry": true
+  },
+  "nba2": {
+    "name": "DoomGuardWhat",
+    "what": 1,
+    "cast": 1,
+    "warcry": false
+  },
+  "ninf": {
+    "name": "InfernalWhat",
+    "what": 3,
+    "cast": 3,
+    "warcry": false
+  },
+  "nsth": {
+    "name": "SatyrWhat",
+    "what": 3,
+    "cast": 4,
+    "warcry": true
   }
 }

@@ -35,7 +35,7 @@ function sym(k) {
   return `<svg class="symbol ${k}" viewBox="0 0 24 24" aria-hidden="true"><path d="${shapes[k]}" fill="${fill ? 'currentColor' : 'none'}" fill-rule="evenodd" stroke="currentColor" stroke-width="${fill ? (k === 'atk' ? 2 : 0.8) : 1.8}" stroke-linejoin="round" stroke-linecap="round"/></svg>`
 }
 function icon(i, equipment = false) {
-  return `<i class="icon${equipment ? ' equipment' : ''}" style="background-position:${((i % 8) / 7) * 100}% ${Math.floor(i / 8) * 20}%"></i>`
+  return `<i class="icon${equipment ? ' equipment' : ''}" style="background-position:${((i % 8) / 7) * 100}% ${(Math.floor(i / 8) * 100) / 7}%"></i>`
 }
 let iconPreference = 'classic'
 try {
@@ -70,7 +70,7 @@ function unitArt(key, suffix = '') {
   return `art/${classicModels() ? 'classic/' : ''}${key}${suffix}.webp`
 }
 function model(key) {
-  return `<img alt="" data-model="${key}" class="model ${key}" draggable="false" src="${unitArt(key)}">`
+  return `<img alt="" loading="lazy" decoding="async" data-model="${key}" class="model ${key}" draggable="false" src="${unitArt(key)}">`
 }
 function modelOptions() {
   const labels = [mobileDefault ? '自动 · 低模' : '自动 · 高清', '经典低模', '高清']
@@ -108,6 +108,49 @@ function setModels(value) {
 }
 function btn(action, label, cls = '', attrs = '') {
   return `<button type="button" data-do="${action}" class="${cls}" ${attrs}>${label}</button>`
+}
+function bondNote(f, compact = false) {
+  const b = f.bond
+  return `<div class="bond-note ${f.id}">${icon(b.image)}<span><b>${b.name} · 2 / 4 人</b>${compact ? b.tag : b.text(b.values.join(' / '))}</span></div>`
+}
+function bondBar(hint) {
+  const groups = formationBonds(deployed()).filter((b) => b.tier)
+  if (!groups.length) return (hint ? hint + '　' : '') + btn('bonds', '阵营羁绊 ' + sym('next'), 'team-bonds')
+  const up = party.find(ready)
+  return (
+    (hint && groups.length < 3
+      ? up && hint.includes('升星')
+        ? btn('upgrade:' + up.id, hint, 'upgrade-link')
+        : '<span>' + hint + '</span>'
+      : '') +
+    groups
+      .map((b) =>
+        btn(
+          'bonds',
+          icon(b.image) +
+            (groups.length > 1 ? b.race : b.name) +
+            `<small>${mode === 'battle' && b.id === 'orc' ? '0/5' : b.members.length + '人'}</small>`,
+          'team-bonds ' + b.id,
+          `data-bond="${b.id}"`
+        )
+      )
+      .join('')
+  )
+}
+function bondsTip() {
+  const groups = formationBonds(deployed()).sort((a, b) => b.members.length - a.members.length)
+  return (
+    '<p class="note">开战时锁定人数 · 同族 2 人激活，4 人强化</p>' +
+    groups
+      .map(
+        (b) => `<div class="tactic ${b.id} ${b.tier ? 'lit' : ''}">
+  <header>${icon(b.image)}<strong>${b.race} · ${b.name}</strong><b>${b.members.length} 人 · ${['未激活', '已激活', '已强化'][b.tier]}</b></header>
+  <p>${b.text(b.values.join(' / '))}</p>
+  ${b.members.length ? '<div>' + b.members.map((o) => model(o.key)).join('') + '</div>' : ''}</div>`
+      )
+      .join('') +
+    btn('back', '返回战场', 'action green')
+  )
 }
 function stars(u) {
   return `<span class="stars">${sym('star').repeat(roster[u.key].stars)}</span>`
@@ -160,6 +203,7 @@ function guide() {
  <div class="review-foot">${btn('intro', '从新手关开始') + btn('reset', sym('replay') + '重置样稿')}</div>`
 }
 function renderGuide() {
+  if (Adventure.enabled) return Adventure.side()
   $('guide').innerHTML = `<div class="eyebrow">${sym('flame')} 玩法提案　/　可交互样稿</div>
  <h1>携炬远征</h1>
  <p>一支小队，一把火炬。交给盾卫，全队获得护盾；交给火枪手，首轮齐射。每场战斗前，你都可以重新决定谁来持炬。</p>
@@ -246,9 +290,9 @@ function render() {
  <div class="numbers"><span>${sym('hp')}${hp}</span><span>${sym('coin')}${coins}</span><span>${sym('party')}${deployed().length}/${limit}</span></div></div>
  ${btn('book', sym('book') + '<small>图鉴</small>', 'hud-book', 'aria-label="图鉴"')}
  ${soundButton()}
- ${btn('menu', sym('menu'), 'circle', 'aria-label="设置与预览"')}</div>
+ ${btn('menu', sym('menu'), 'circle', 'aria-label="远征设置"')}</div>
  <div class="ribbon">${btn('item:0', icon(4, true) + `<strong>${who ? title(who) + '持炬' : '远征火炬'}</strong><span>${effect}</span>`, 'torch')}
- ${btn('map', sym('map') + (intro ? '新兵试炼' : c.modifier), 'event')}</div>`
+ ${btn('map', sym('map') + (Adventure.enabled ? Adventure.label() : intro ? '新兵试炼' : c.modifier), 'event')}</div>`
   $('motes').innerHTML = Array.from(
     { length: 13 },
     (_, i) =>
@@ -272,6 +316,7 @@ function render() {
  ${btn('fight', mode === 'battle' ? '战斗中' : advance ? '前进 ' + sym('arrow') : sym('sword') + '开战', 'action red go', mode === 'battle' ? 'disabled' : '')}</div>`
   selection()
   renderGuide()
+  Adventure.save()
   Torch3D.sync([...foes, ...deployed()])
 }
 // 静帧中可见身体高度、中心和脚底位置（按原图归一化）。先消除留白差异，再按星级放大。
@@ -347,11 +392,11 @@ function pawn(u) {
    'unit:' + id,
    `<i class="shadow"></i><i class="sprite ${key}" style="${Torch3D.supported ? '' : 'background-image:url(' + unitArt(key, '-moves') + ')'}"></i>
  <span class="bar"><i></i><em></em></span>
- ${enemy ? `<span class="foe-lv">Lv.${u.level}</span>` : ''}${enemy && mode === 'prep' ? intentLabel(u) : !enemy ? `<span class="name">${stars(u)}${title(u)}</span>` : ''}${ready(u) && mode === 'prep' ? '<span class="upmark">' + sym('up') + '</span>' : ''}`,
+ ${enemy ? `<span class="foe-lv">Lv.${u.level}</span>` : ''}${enemy && mode === 'prep' ? intentLabel(u) : !enemy ? `<span class="name${deployed().some((v) => v !== u && Math.abs(v.pos - u.pos) === 1 && Math.floor(v.pos / 6) === Math.floor(u.pos / 6)) ? ' packed' : ''}">${stars(u)}${title(u)}</span>` : ''}${ready(u) && mode === 'prep' ? '<span class="upmark">' + sym('up') + '</span>' : ''}`,
    'person',
    `aria-label="${ownerText(u)}"`
  )}
- ${worn(u)}</div>`
+ <i class="stand-in"><span>${sym(roster[key].range === 1 ? 'armor' : 'atk')}</span><img alt="" data-fallback="${unitArt(key)}"></i>${worn(u)}</div>`
 }
 function reserve(u) {
   return `<div class="reserve-body" data-unit="${u.id}" style="${proportions(u)}">${btn('unit:' + u.id, model(u.key) + (roster[u.key].stars > 1 ? stars(u) : '') + (ready(u) ? '<span class="upmark">' + sym('up') + '</span>' : ''), 'person', `aria-label="${ownerText(u)}"`)}${worn(u)}</div>`
@@ -431,7 +476,13 @@ function drawPanel() {
   let body = '',
     heading = '',
     cls = k
-  if (k === 'book' || k === 'folio' || k === 'relic' || k === 'reform') {
+  const campaign = Adventure.enabled && Adventure.page(k, a)
+  if (campaign) {
+    ;[heading, body] = campaign
+  } else if (k === 'bonds') {
+    heading = '阵营羁绊'
+    body = bondsTip()
+  } else if (k === 'book' || k === 'folio' || k === 'relic' || k === 'reform') {
     ;({ heading, body } = Handbook.page(k, a, b))
   } else if (k === 'unit' || k === 'inspect') {
     const u = k === 'unit' ? byId(a) : unit(0, a, null)
@@ -496,12 +547,13 @@ function drawPanel() {
       btn('back', '继续战斗', 'action green') +
       btn('cancelFight', '返回布阵', 'action')
   }
-  const fixed = ['reward', 'end', 'fail'].includes(k)
+  const fixed = campaign?.[2] || ['reward', 'end', 'fail'].includes(k)
   overlay.hidden = false
   overlay.innerHTML = `<article class="panel ${cls}-panel" role="dialog" aria-label="${heading}">
  <div class="head">${historyStack.length > 1 ? btn('back', sym('back'), 'navback', 'aria-label="返回"') : ''}<h2>${heading}</h2>${fixed ? '' : btn('dismiss', sym('x'), 'exit', 'aria-label="关闭"')}</div>
  <div class="content">${body}</div></article>`
-  if (k === 'folio') Torch3D.portrait(a, $('portrait'), Handbook.enemyKeys.has(a))
+  if (campaign && k === 'map') Adventure.locate()
+  if (k === 'folio') Torch3D.portrait(a, $('portrait'), Handbook.asEnemy(a, b))
   showActive()
 }
 function ordered() {
@@ -535,10 +587,16 @@ function skill(t) {
   return `<div class="skill">${icon(t.icon)}<div><b>${t.skill}</b><p>${t.text}</p></div></div>`
 }
 function unitTip(u, inspect) {
-  const t = stats(u),
+  const promotion =
+    inspect && roster[u.key].stars === 3 ? deployed().find((o) => roster[o.key].hero === u.key) : null
+  const t = stats(promotion ? { ...promotion, key: u.key } : inspect ? { ...u, id: -1 } : u),
     owned = !u.enemy && !inspect,
     active = owned && mode === 'prep'
   const status = inspect ? (t.stars === 3 ? '英雄晋升' : '可招募') : where(u)
+  if (u.fight) {
+    t.atk = u.fight.atk
+    t.armor = u.fight.armor
+  }
   const hp = u.fight ? `<br>生命 ${Math.max(0, u.fight.hp)} / ${t.hp}　护盾 ${u.fight.shield}` : ''
   return `<div class="showcase">
  ${!inspect ? '<div class="slot-stack"><small>装备</small>' + slots(u) + '</div>' : ''}
@@ -546,10 +604,29 @@ function unitTip(u, inspect) {
  <div class="hero-title">${u.enemy ? '' : stars(u)}${title(u)}</div>
  </div>
  ${role(t)}<small class="purpose">${roleInfo[t.role]}${hp}</small>
- ${attrGrid(t, baseStats(u))}
- ${!inspect && u.items.some((i) => i !== null) ? '<small class="key">绿色为装备加成，已计入总值</small>' : ''}
+ ${attrGrid(t, promotion ? stats(promotion) : inspect ? null : baseStats(u))}
+ ${promotion ? '<small class="key">相较 ' + ownerText(promotion) + '，保留原有装备</small>' : u.fight ? '<small class="key">当前战斗属性，已计入装备与临时效果</small>' : !inspect && u.items.some((i) => i !== null) ? '<small class="key">绿色为装备加成，已计入总值</small>' : ''}
  ${skill(t)}
- ${t.hero ? `<div class="purpose">上阵获胜后可晋升 · ${roster[t.hero].name}</div>` : ''}
+ ${
+   !u.enemy && t.faction
+     ? bondNote(
+         factions.find((f) => f.id === t.faction),
+         true
+       )
+     : ''
+ }
+ ${
+   inspect && t.stars === 3
+     ? '<p class="note">晋升对象 · ' +
+       deployed()
+         .filter((o) => roster[o.key].hero === u.key)
+         .map(ownerText)
+         .join('、') +
+       '</p>'
+     : ''
+ }
+ ${!inspect && !u.enemy && Adventure.enabled ? '<div class="purpose">' + Adventure.buffs() + '</div>' : ''}
+ ${t.hero && !u.enemy ? `<div class="purpose">上阵获胜后可晋升 · ${roster[t.hero].name}</div>` : ''}
  ${u.enemy && mode === 'prep' ? intentText(u) : ''}
  ${u.items.includes(0) ? '<div class="passive">' + sym('flame') + '持炬 · ' + torch[t.role] + (u.pos < 0 ? '（待上阵）' : '') + '</div>' : ''}
  ${
@@ -765,6 +842,7 @@ function newRoute() {
   })
 }
 function boon() {
+  if (Adventure.enabled) return Adventure.shield()
   const j = chapter - 1
   return paths[j]?.[stops[j]]?.shield || 0
 }
@@ -835,7 +913,7 @@ function rewardTip() {
         count = copies(u).length,
         source = deployed().find((o) => roster[o.key].hero === k)
       return `<section>${btn('inspect:' + k, model(k) + stars(u) + `<b>${title(u)}</b><small>${jobs[k]} · ${t.role}</small>`, 'offer')}
- <div class="offer-skill">${icon(t.icon)}${t.skill}</div><p>${source ? title(source) + '晋升' : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
+ <div class="offer-skill">${icon(t.icon)}${t.skill}</div><p>${source ? (deployed().filter((o) => roster[o.key].hero === k).length > 1 ? '选择晋升对象' : title(source) + '晋升') : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
     })
     .join('')}</div><div class="actions">${btn('take:skip', '跳过', 'action')}</div>`
 }
@@ -845,23 +923,29 @@ function rewards() {
   dismiss()
   openPanel('reward')
 }
-function recruit(k) {
+function recruit(k, sourceId) {
   if (!claim) return
+  let change = null
   if (k !== 'skip') {
     if (!choices.includes(k)) return
     if (roster[k].stars === 3) {
-      const source = deployed().find((o) => roster[o.key].hero === k)
+      const eligible = deployed().filter((o) => roster[o.key].hero === k)
+      if (sourceId === undefined && eligible.length > 1 && Adventure.enabled) return openPanel('promote', k)
+      const source = sourceId === undefined ? eligible[0] : eligible.find((o) => o.id === sourceId)
       if (!source) return
+      change = { ...source }
       source.key = k
       Sfx.play('levelup', 0.68)
       Sfx.speak(k)
     } else {
+      if (!freeBench() && Adventure.enabled) return openPanel('replace', k)
       if (!freeBench()) return notify('候补已满，可跳过本次招募')
       party.push(unit(serial++, k, freeBench()))
       Sfx.play('receivegold')
     }
   }
   claim = false
+  if (Adventure.enabled) return Adventure.afterRecruit(k, change)
   limit++
   coins += 100
   dismiss()
@@ -992,9 +1076,10 @@ function selection() {
           : '拖动新单位到战场'
     else if (advance) hint = '前进 · 选择下一段路线'
     else if (!deployed().length) hint = '拖动候补到战场'
+    else if (Adventure.enabled && Adventure.hint()) hint = Adventure.hint()
     else if (limit > deployed().length) hint = '还可上阵 ' + (limit - deployed().length) + ' 名单位'
   }
-  $('hint').innerHTML = hint
+  $('hint').innerHTML = !active && deployed().length && Adventure.enabled ? bondBar(hint) : hint
   if (active) {
     carryUnit(pick)
     Sfx.speak(pick.key)
@@ -1016,13 +1101,13 @@ function moveTo(u, p) {
   dismiss()
   render()
 }
-function cancelBattle() {
+function cancelBattle(redraw = true) {
   Sfx.stop()
   runToken++
   mode = 'prep'
   for (const u of [...foes, ...party]) delete u.fight
   dismiss()
-  render()
+  if (redraw) render()
 }
 function demo(k) {
   if (mode === 'battle') cancelBattle()
@@ -1046,6 +1131,9 @@ function act(action) {
   const [k, raw, v, w] = action.split(':'),
     a = Number(raw)
   const u = byId(a)
+  if (k === 'retryAssets') return Torch3D.retry()
+  if (k === 'lightMode') return Torch3D.light()
+  if (k === 'bonds') return openPanel('bonds')
   if (k === 'sound') return openPanel('audio')
   if (k === 'toggleSound') {
     if (raw === 'master') Sfx.toggle()
@@ -1060,6 +1148,7 @@ function act(action) {
     return
   }
   if (!['cell', 'rest', 'give', 'remove', 'take', 'path'].includes(k)) Sfx.play('click', 0.34, 1, 55)
+  if (Adventure.enabled && Adventure.handle(k, raw)) return
   if (k === 'retry' && hp > 0) return dismiss()
   if (k === 'reset') return reset()
   if (k === 'demo') return demo(raw)

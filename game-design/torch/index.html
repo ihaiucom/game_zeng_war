@@ -4,11 +4,54 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#0e191c" />
-    <title>携炬远征 · 交互样稿</title>
+    <title>携炬远征 · 单人战役</title>
     <link rel="icon" href="art/leader.webp" />
+    <style>
+      #bootStatus {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        background: #13251f;
+        color: #f7e3b6;
+        z-index: 999;
+      }
+      #bootStatus strong {
+        font: bold 2.4rem serif;
+        letter-spacing: 0.18em;
+      }
+      #bootStatus span {
+        font: 0.95rem sans-serif;
+      }
+      #bootStatus button {
+        color: inherit;
+        border: 0;
+        background: #316e56;
+        padding: 0.7rem 1.4rem;
+        border-radius: 8px;
+        animation: revealRetry 0.2s 5s both;
+      }
+      @keyframes revealRetry {
+        from {
+          visibility: hidden;
+          opacity: 0;
+        }
+        to {
+          visibility: visible;
+          opacity: 1;
+        }
+      }
+    </style>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="bootStatus" role="status">
+      <strong>携炬远征</strong>
+      <span>正在整备队伍…</span>
+      <button type="button" onclick="location.reload()">重新加载</button>
+    </div>
     <main>
       <section id="phone" aria-label="携炬远征">
         <div id="game">
@@ -21,6 +64,7 @@
             <div id="grid"></div>
             <div id="fx" aria-hidden="true"></div>
             <div id="hint"></div>
+            <div id="stream" role="status" hidden></div>
           </div>
           <div id="dock"></div>
         </div>
@@ -30,18 +74,30 @@
       </section>
       <aside id="guide"></aside>
     </main>
-    <script src="roster.js"></script>
-    <script src="factions.js"></script>
-    <script src="camera.js"></script>
-    <script src="art/audio/voices.js"></script>
-    <script src="audio.js"></script>
-    <script src="warfx.js"></script>
-    <script src="preview.js"></script>
-    <script src="terrain.js"></script>
-    <script src="art/mesh/effects.js"></script>
-    <script src="battlefx.js"></script>
-    <script src="render3d.js"></script>
-    <script src="handbook.js"></script>
-    <script src="skirmish.js"></script>
+    <script>
+      addEventListener(
+        'error',
+        function (e) {
+          const boot = document.querySelector('#bootStatus span')
+          if (boot && (e.error || e.target.tagName === 'SCRIPT'))
+            boot.textContent = '有资源未能载入，请检查网络后重试'
+        },
+        true
+      )
+    </script>
+    <script defer src="roster.js"></script>
+    <script defer src="factions.js"></script>
+    <script defer src="camera.js"></script>
+    <script defer src="art/audio/voices.js"></script>
+    <script defer src="audio.js"></script>
+    <script defer src="warfx.js"></script>
+    <script defer src="preview.js"></script>
+    <script defer src="terrain.js"></script>
+    <script defer src="battlefx.js"></script>
+    <script defer src="render3d.js"></script>
+    <script defer src="road.js"></script>
+    <script defer src="handbook.js"></script>
+    <script defer src="campaign.js"></script>
+    <script defer src="skirmish.js"></script>
   </body>
 </html>

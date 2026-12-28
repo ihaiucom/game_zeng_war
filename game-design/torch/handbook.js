@@ -1,26 +1,22 @@
 'use strict'
 // 图鉴只读游戏正在使用的兵种、升星分支和关卡配置。预览未获得的装备不会加入背包。
 const Handbook = (() => {
-  const enemyKeys = new Set(chapters.flatMap((ch) => ch.units.map((row) => row[0])))
-  const army = Object.values(roster).filter((t) => !enemyKeys.has(t.key))
-
-  const foesByChapter = chapters.map((_, j) => garrison(j, false))
-  const allKeys = [...factions.flatMap((f) => f.members), ...enemyKeys]
+  const army = factions.flatMap((f) => f.members.map((key) => roster[key]))
+  const foesByChapter = chapters.map((_, j) => Road.catalog(j))
+  const rivals = [...new Set(foesByChapter.flat().map((u) => u.key))]
+  const enemyKeys = new Set(rivals.filter((k) => !army.includes(roster[k])))
+  const asEnemy = (key, choice) => enemyKeys.has(key) || String(choice).startsWith('@')
+  const allKeys = [...army.map((t) => t.key), ...enemyKeys]
   let selected = faction.id
   const armory = [
-    ['atk', '武器', [4, 9, 10, 12]],
-    ['res', '法器', [3, 7, 8]],
-    ['armor', '防具与饰品', [1, 2, 5, 6, 11, 13, 14]],
-    ['flame', '远征信物', [0]],
+    ['atk', '武器', [4, 15, 16, 17, 18, 36]],
+    ['res', '法器与宝珠', [3, 7, 8, 19, 20, 21, 22, 23, 24, 25]],
+    ['armor', '防具与饰品', [1, 2, 5, 6, 26, 27, 28, 31, 32, 33, 34, 35]],
+    ['flame', '远征信物', [0, 29, 30]],
+    ['sword', '敌军专属', gear.map((_, i) => i).filter(enemyItem)],
   ]
   const quality = { legend: '传说', epic: '史诗', rare: '稀有' }
   const itemOrder = armory.flatMap((g) => g[2])
-  const enemyGear = new Set(
-    foesByChapter
-      .flat()
-      .flatMap((u) => u.items)
-      .filter((i) => i !== null)
-  )
   const heading = (iconName, label, meta = '') =>
     `<h3 class="group-title">${sym(iconName)}${label}<small>${meta}</small></h3>`
   function entry(key, from = '') {
@@ -37,12 +33,29 @@ const Handbook = (() => {
     if (!f)
       return (
         races +
-        heading('sword', '敌军', '查看等级和随身装备') +
-        `<div class="enemy-shelf">${[...enemyKeys].map((k) => entry(k)).join('')}</div>`
+        `<p class="note">敌军共 ${rivals.length} 种 · 点兵种查看标准难度配装</p>` +
+        foesByChapter
+          .map(
+            (line, j) =>
+              heading('citadel', chapters[j].title, '第' + chapters[j].num + '章') +
+              '<div class="enemy-shelf adversaries">' +
+              line
+                .map((u) => {
+                  const idx = variations(u.key).findIndex((x) => x.u === u)
+                  return btn(
+                    'folio:' + u.key + ':@' + idx,
+                    `<span class="specimen">${model(u.key)}</span><b>${title(u)}</b><small>${Road.types[u.kind][0]} · Lv.${u.level}</small>`,
+                    'folio-entry ' + u.kind
+                  )
+                })
+                .join('') +
+              '</div>'
+          )
+          .join('')
       )
     return (
       races +
-      `<div class="lineage">${heading(f.crest, f.name + ' · 13 种', f.tag)}
+      `<div class="lineage">${heading(f.crest, f.name + ' · 13 种', f.tag)}${bondNote(f)}
     <div class="tree-head"><span>${sym('star')} 初始兵种</span><span>${sym('star').repeat(2)} 三合一 · 任选其一</span></div>` +
       f.lines
         .map(
@@ -52,7 +65,7 @@ const Handbook = (() => {
         .join('') +
       heading('star', '三星英雄', '二星上阵获胜 · 战后可选晋升') +
       `<div class="enemy-shelf">${f.heroes.map((k) => entry(k)).join('')}</div></div>` +
-      (mode === 'prep' && !claim
+      (mode === 'prep' && !claim && (Adventure.mayEdit() || historyStack.some(([k]) => k === 'launch'))
         ? btn('reform:' + f.id, '以' + f.name + '开新局', 'action green reform')
         : '')
     )
@@ -60,7 +73,7 @@ const Handbook = (() => {
   function owner(i) {
     const w = wearer(i)
     if (w) return w.enemy ? '敌 · ' + title(w) : title(w) + ' · ' + where(w)
-    return kit.includes(i) ? '在背包' : enemyGear.has(i) ? '敌军专属' : '未获得'
+    return kit.includes(i) ? '在背包' : enemyItem(i) ? '敌军专属' : '未获得'
   }
   function inventory() {
     return (
@@ -95,11 +108,14 @@ const Handbook = (() => {
   }
   function soldier(key, choice) {
     const t = roster[key],
-      enemy = enemyKeys.has(key)
+      enemy = asEnemy(key, choice)
     const from = army.filter((s) => s.next?.includes(key) || s.hero === key)
     const source = from.find((s) => s.key === choice) || from[0]
     const list = variations(key)
-    const sample = (choice !== '' && list[Number(choice)]) || list.find((x) => x.j === chapter) || list[0]
+    const sample =
+      (choice !== '' && list[Number(String(choice).replace('@', ''))]) ||
+      list.find((x) => x.j === chapter) ||
+      list[0]
     const unitData = enemy ? stats(sample.u) : t
     const motion = [
       ['stand', '待机'],
@@ -110,7 +126,7 @@ const Handbook = (() => {
     ]
     let variant = ''
     if (enemy) {
-      variant = `<div class="source-tabs">${list.map(({ u, j }, i) => btn('sample:' + i, `${chapters[j].num}章${list.filter((x) => x.j === j).length > 1 ? ' ' + ((u.pos % board.columns) + 1) + '列' : ''} · Lv.${u.level}`, '', `aria-pressed="${sample === list[i]}"`)).join('')}</div>
+      variant = `<div class="source-tabs">${list.map(({ u, j }, i) => btn('sample:@' + i, `${chapters[j].num}章${list.filter((x) => x.j === j).length > 1 ? ' ' + Road.types[u.kind][0] : ''} · Lv.${u.level}`, '', `aria-pressed="${sample === list[i]}"`)).join('')}</div>
       <div class="foe-kit">${chapters[sample.j].title} · ${
         sample.u.items
           .filter((i) => i !== null)
@@ -126,14 +142,21 @@ const Handbook = (() => {
       : heading('star', t.next ? '三合一 · 升星方向' : t.hero ? '获胜后 · 英雄晋升' : '可由以下兵种晋升') +
         `<div class="branch-links">${links.map((k) => btn('folio:' + k + ':' + key, model(k) + `<span>${roster[k].name}<small>${roster[k].skill}</small></span>` + sym('next'))).join('')}</div>`
     return (
-      nav(key, allKeys, t.name + (enemy ? '' : stars(t))) +
+      nav(key, enemy ? rivals : allKeys, t.name + (enemy ? '' : stars(t))) +
       `<div id="portrait" aria-label="${t.name}模型">${model(key)}<small>${classicModels() ? '经典低模' : classicOnly.has(key) ? '本兵种仅有经典模型' : '高清'} · 左右拖动旋转</small></div>
     <div class="motion-buttons">${motion.map(([id, label]) => btn('motion:' + id, label, '', `aria-pressed="${id === 'stand'}"`)).join('')}</div>
     <div class="audition">${btn('listen:what:' + key, sym('sound') + '选中回应')}${btn('listen:cast:' + key, sym('sound') + '技能喊话')}</div>
     ${role(t)}<div class="purpose">${roleInfo[t.role]}</div>${variant}
     ${attrGrid(unitData, enemy ? baseStats(sample.u) : source)}
     <small>${enemy ? '已计入穿戴装备，绿色为装备加成' : source ? '与' + (t.stars === 3 ? '二星' : '一星') + source.name + '的裸装属性对比' : '一星基础属性 · 可佩戴 3 件装备'}</small>
-    ${skill(t)}${enemy ? '' : `<p class="torch-line">${icon(4, true)}持炬 · ${torch[t.role]}</p>`}${switches}`
+    ${skill(t)}${
+      !enemy && t.faction
+        ? bondNote(
+            factions.find((f) => f.id === t.faction),
+            true
+          )
+        : ''
+    }${enemy ? '' : `<p class="torch-line">${icon(4, true)}持炬 · ${torch[t.role]}</p>`}${switches}`
     )
   }
   function relic(i) {
@@ -145,14 +168,18 @@ const Handbook = (() => {
         .filter((u) => u.items.includes(i))
         .map((u) =>
           btn(
-            'folio:' + u.key + ':' + variations(u.key).findIndex((v) => v.j === j && v.u === u),
+            'folio:' + u.key + ':@' + variations(u.key).findIndex((v) => v.j === j && v.u === u),
             model(u.key) +
               `<span>${title(u)}<small>${chapters[j].title} · Lv.${u.level}</small></span>` +
               sym('next')
           )
         )
     )
-    const origins = i === 0 ? '远征开始时获得' : i <= 6 ? '常规远征初始装备' : '岔路的古代宝箱'
+    const origins = enemyItem(i)
+      ? '敌军专属 · 精锐与首领随机携带'
+      : i <= 3
+        ? '远征开始时获得'
+        : '可在商队或封存宝箱中获得'
     const bonusesFor = w ? change(w, null, w.items.indexOf(i)) : ''
     return (
       nav(i, itemOrder, g.name) +
@@ -170,7 +197,7 @@ const Handbook = (() => {
      ${heading('bag', '当前归属')}<p>${who}</p>
      ${w ? `<div class="unequip-delta">卸下后${bonusesFor}</div>` : ''}
      ${route.length ? heading('sword', '敌军携带') + '<div class="branch-links">' + route.join('') + '</div>' : '<p class="obtain">' + origins + '</p>'}
-     ${kit.includes(i) && mode === 'prep' && !claim ? btn('item:' + i, '管理穿戴', 'action green') : ''}`
+     ${kit.includes(i) && mode === 'prep' && !claim && Adventure.mayEdit() && !historyStack.some(([k]) => k === 'launch') ? btn('item:' + i, '管理穿戴', 'action green') : ''}`
     )
   }
   function page(k, a, b) {
@@ -220,11 +247,12 @@ const Handbook = (() => {
       }
     } else if (k === 'leaf' || k === 'sample') {
       if (k === 'leaf') {
-        const order = current[0] === 'folio' ? allKeys : itemOrder
+        const enemy = current[0] === 'folio' && asEnemy(current[1], current[2])
+        const order = current[0] === 'folio' ? (enemy ? rivals : allKeys) : itemOrder
         current[1] = order[(order.indexOf(current[1]) + Number(v) + order.length) % order.length]
-        current[2] = undefined
+        current[2] = enemy ? '@0' : undefined
         if (current[0] === 'folio') {
-          selected = factions.find((f) => f.members.includes(current[1]))?.id || 'enemy'
+          selected = enemy ? 'enemy' : factions.find((f) => f.members.includes(current[1]))?.id || 'enemy'
           Sfx.speak(current[1])
         }
       } else current[2] = v
@@ -235,5 +263,5 @@ const Handbook = (() => {
     }
     return true
   }
-  return { page, handle, enemyKeys }
+  return { page, handle, enemyKeys, asEnemy }
 })()

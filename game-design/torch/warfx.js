@@ -74,6 +74,7 @@ const WarFX = (() => {
     let backup
     return {
       add(...args) {
+        if (Torch3D.degraded) return
         if (Torch3D.supported) {
           BattleFX.add(...args)
           return

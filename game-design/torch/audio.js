@@ -85,9 +85,14 @@ const Sfx = (() => {
           buffers.delete(name)
           return null
         })
+      // 已播放的短音效可从浏览器缓存重新解码，限制常驻 AudioBuffer 数量。
+      if (buffers.size >= 36) buffers.delete(buffers.keys().next().value)
       buffers.set(name, audio)
     }
-    return buffers.get(name)
+    const cached = buffers.get(name)
+    buffers.delete(name)
+    buffers.set(name, cached)
+    return cached
   }
   function warm(names) {
     if (context && !muted) for (const name of names) if (name) load(name)

@@ -10,7 +10,15 @@ function nearest(p, list) {
 const harm = (raw, r) => Math.round((raw * 100) / (100 + r))
 function intent(u) {
   const v = nearest(point(u), deployed())
-  return v ? { v, hit: harm(stats(u).atk * (u.key === 'nwld' ? 1.5 : 1), stats(v).armor) } : null
+  return v
+    ? {
+        v,
+        hit:
+          harm(stats(u).atk * (u.key === 'nwld' ? 1.5 : 1), stats(v).armor) +
+          harm(stats(u).opening || 0, stats(v).armor) +
+          harm(stats(u).arcane || 0, stats(v).res),
+      }
+    : null
 }
 function intentLabel(u) {
   const a = intent(u)
@@ -18,9 +26,10 @@ function intentLabel(u) {
 }
 function intentText(u) {
   const a = intent(u)
-  return `<div class="forecast">${a ? `首击目标　<b>${ownerText(a.v)}</b><p>预计物理伤害 ${a.hit} · 已扣护甲，护盾优先抵消</p>` : '上阵后可预览首击目标'}</div>`
+  return `<div class="forecast">${a ? `首击目标　<b>${ownerText(a.v)}</b><p>预计首击伤害 ${a.hit} · 已扣护甲，护盾优先抵消</p>` : '上阵后可预览首击目标'}</div>`
 }
 function startBattle() {
+  if (Torch3D.pending) return notify('等待资源就绪，或切换轻量显示')
   if (!deployed().length) return notify('请先让一名单位上阵')
   if (mode !== 'prep' || advance) return
   const token = ++runToken
@@ -41,6 +50,19 @@ function startBattle() {
     finished = 0,
     lastFall = 0,
     pulse = 3
+  const bonds = formationBonds(team).filter((b) => b.tier)
+  const activeBond = (id) => bonds.find((b) => b.id === id)
+  const procs = {}
+  let rage = 0
+  function proc(b, u) {
+    procs[b.name] = (procs[b.name] || 0) + 1
+    const f = u.fight
+    if (!f.castLabel) showCast(u, b.image, b.name)
+    else show(f, b.name, 'bond-' + b.id)
+    const badge = document.querySelector('[data-bond="' + b.id + '"]')
+    badge?.classList.add('fired')
+    later(0.7, () => badge?.classList.remove('fired'))
+  }
   const alive = (side) => all.filter((u) => u.enemy === side && u.fight.hp > 0)
   const later = (dt, f) => actions.push({ time: t + dt, f })
   WarFX.warm(all)
@@ -105,6 +127,7 @@ function startBattle() {
     const f = u.fight
     if (f.hp <= 0) return
     const value = Math.min(f.max - f.hp, n)
+    if (origin) origin.healed += value
     f.hp += value
     if (value) show(f, '+' + value, 'heal')
     health(f)
@@ -172,12 +195,40 @@ function startBattle() {
       }
     }
   }
-  function hurt(v, raw, kind = 'normal', special = false) {
+  function hurt(v, raw, kind = 'normal', special = false, source) {
     const g = v.fight
     if (g.hp <= 0) return
+    if (g.invincible > t) {
+      show(g, '圣盾', 'shield')
+      return
+    }
     const amount = harm(raw, kind === 'magic' ? g.res : kind === 'normal' ? g.armor : 0)
+    const protection = activeBond('human')
+    if (
+      protection &&
+      !v.enemy &&
+      g.faction === 'human' &&
+      !g.rescued &&
+      g.hp + g.shield - amount < g.max / 2
+    ) {
+      const knight = nearest(
+        g,
+        protection.members.filter((o) => o !== v && o.fight.hp > 0)
+      )
+      if (knight) {
+        g.rescued = true
+        g.shield += protection.power
+        proc(protection, v)
+        fx('HWPB', g, 0.65, 30, -36, knight.fight)
+        fx('shield', g, 1.35, 208, -52)
+        Sfx.play('divineshield', 0.5, 1, 200)
+      }
+    }
     const absorb = Math.min(amount, g.shield)
     g.shield -= absorb
+    const actual = Math.min(g.hp, amount - absorb)
+    if (source) source.damage += actual
+    g.taken += actual
     g.hp -= amount - absorb
     show(
       g,
@@ -188,7 +239,25 @@ function startBattle() {
     g.el.classList.add('flash')
     later(0.14, () => g.el.classList.remove('flash'))
     health(g)
-    if (g.hp <= 0) fall(v)
+    if (g.hp <= 0) {
+      fall(v)
+      const souls = activeBond('undead')
+      if (!souls) return
+      const host = souls.members
+        .filter((o) => o.fight.hp > 0)
+        .sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
+      if (host) {
+        const f = host.fight
+        proc(souls, host)
+        fx('soul', f, 0.46, 171, -38, g)
+        if ((f.souls || 0) < 4) {
+          f.souls = (f.souls || 0) + 1
+          f.atk += 9
+        }
+        heal(host, souls.power, f)
+        Sfx.play('deathcoil', 0.43, 0.95, 280)
+      }
+    }
   }
   function stun(g, freeze = false, duration = 1) {
     if (g.hp <= 0) return
@@ -201,7 +270,19 @@ function startBattle() {
   for (const u of all) {
     const st = stats(u),
       el = document.querySelector(`#army [data-unit="${u.id}"]`)
-    u.fight = { ...st, ...point(u), max: st.hp, el, num: 0, shield: 0, stun: 0, cd: 0.82 + (u.id % 4) * 0.1 }
+    u.fight = {
+      ...st,
+      ...point(u),
+      max: st.hp,
+      damage: 0,
+      taken: 0,
+      healed: 0,
+      el,
+      num: 0,
+      shield: 0,
+      stun: 0,
+      cd: 0.82 + (u.id % 4) * 0.1,
+    }
   }
   for (const u of all) u.fight.target = nearest(u.fight, u.enemy ? team : foes)
   if (boon()) Sfx.play('divineshield', 0.52)
@@ -211,6 +292,15 @@ function startBattle() {
       health(u.fight)
       fx('shield', u.fight, 1.1, 136, -68)
     }
+  for (const u of all) {
+    const f = u.fight
+    const shield = (f.barrier || 0) + alive(u.enemy).reduce((n, v) => n + (v.fight.aura || 0), 0)
+    if (shield) {
+      f.shield += shield
+      health(f)
+      fx('shield', f, 0.9, 132, -68)
+    }
+  }
   const bearer = wearer(0),
     buff = team.includes(bearer) ? bearer.fight.role : null
   if (buff) {
@@ -246,8 +336,107 @@ function startBattle() {
       u
     )
     const n = r.power
+    const hit = (v, amount, kind, heavy) => hurt(v, amount, kind, heavy, f)
     Sfx.play(r.sound, 0.52, 1, 160)
     const spell = (target, size = 156) => fx(r.effect, target, 0.91, size, -38)
+    // 兵种专属施法节奏与目标选择。延时动作和战斗共享暂停、死亡与计时。
+    if (u.key === 'Hpal') {
+      weak.fight.invincible = t + 1.6
+      fx('guard', weak.fight, 1.6, 225, -46)
+      show(weak.fight, '圣盾', 'shield')
+    }
+    if (u.key === 'Udea' && weak.fight.hp >= weak.fight.max * 0.7) {
+      fx('soul', g, 0.34, 165, -45, f)
+      later(0.34, () => {
+        fx('poison', g, 0.75, 175, -40)
+        hit(v, 165, 'magic', true)
+      })
+      return
+    }
+    if (u.key === 'Ulic') {
+      for (const o of enemies)
+        if (o !== v && cellDistance(o.fight, g) <= 1.4) {
+          fx('frost', o.fight, 0.7, 123, -32)
+          hit(o, n * 0.5, 'magic')
+        }
+    }
+    if (u.key === 'odoc') {
+      const post = { x: weak.fight.x, y: weak.fight.y }
+      fx('renew', post, 1.6, 235, -18)
+      for (const delay of [0, 0.85])
+        later(delay, () => {
+          for (const o of alive(u.enemy)) if (cellDistance(o.fight, post) <= 1.5) heal(o, n, f)
+        })
+      return
+    }
+    if (u.key === 'Hblm' || u.key === 'Obla') {
+      const blade = u.key === 'Obla',
+        center = blade ? f : { x: g.x, y: g.y }
+      for (const delay of [0, 0.36, 0.72])
+        later(delay, () => {
+          if (blade && f.hp <= 0) return
+          fx(blade ? 'cleave' : 'lava', center, 0.72, blade ? 265 : 237, -38)
+          for (const o of alive(!u.enemy))
+            if (cellDistance(o.fight, center) <= (blade ? 1.6 : 1.5))
+              hit(o, n, blade ? 'normal' : 'magic', true)
+        })
+      return
+    }
+    if (u.key === 'Ofar' || u.key === 'esen') {
+      const lightning = u.key === 'Ofar'
+      let prev = lightning ? f : g
+      const pool = enemies.filter((o) => o !== v)
+      for (let i = 0; i < (lightning ? 3 : 2); i++) {
+        const dest = lightning && !i ? v : nearest(prev, pool)
+        if (!dest) break
+        const origin = prev
+        prev = dest.fight
+        if (pool.includes(dest)) pool.splice(pool.indexOf(dest), 1)
+        later(i * 0.24, () => {
+          fx(lightning ? 'CLPB' : 'arrow', dest.fight, 0.29, lightning ? 42 : 142, -41, origin)
+          later(0.22, () => {
+            spell(dest.fight, 118)
+            hit(dest, lightning ? n * 0.75 ** i : n, lightning ? 'magic' : 'normal', true)
+          })
+        })
+      }
+      return
+    }
+    if (u.key === 'umtw') {
+      for (const o of enemies)
+        if (cellDistance(o.fight, g) <= 1.5)
+          for (const delay of [0, 0.7, 1.4])
+            later(delay, () => {
+              if (o.fight.hp > 0) {
+                fx('poison', o.fight, 0.85, 143, -34)
+                hit(o, n, 'magic')
+              }
+            })
+      return
+    }
+    if (u.key === 'Emoo') {
+      enemies.forEach((o, i) =>
+        later(i * 0.14, () => {
+          fx('moonfall', o.fight, 1.06, 238, -55)
+          later(0.4, () => {
+            fx('bolt', o.fight, 0.56, 134, -29)
+            hit(o, n, 'magic', true)
+          })
+        })
+      )
+      return
+    }
+    if (u.key === 'Ekee') {
+      for (const delay of [0, 0.65, 1.3])
+        later(delay, () => {
+          if (f.hp > 0)
+            alive(u.enemy).forEach((o) => {
+              fx('calm', o.fight, 1.2, 157, -44)
+              heal(o, n, f)
+            })
+        })
+      return
+    }
     switch (r.kind) {
       case 'guard':
       case 'oath':
@@ -265,7 +454,7 @@ function startBattle() {
         break
       case 'drain':
         spell(g)
-        hurt(v, n, 'magic', true)
+        hit(v, n, 'magic', true)
         heal(u, n, f)
         break
       case 'weaken':
@@ -277,7 +466,7 @@ function startBattle() {
       case 'smash':
       case 'frost':
         spell(g, r.kind === 'smash' ? 240 : 176)
-        hurt(v, n, r.kind === 'pierce' ? 'true' : r.kind === 'frost' ? 'magic' : 'normal', true)
+        hit(v, n, r.kind === 'pierce' ? 'true' : r.kind === 'frost' ? 'magic' : 'normal', true)
         if (r.kind !== 'pierce') stun(g, r.kind === 'frost', r.kind === 'frost' ? 1.2 : 0.8)
         break
       case 'bolt':
@@ -290,7 +479,7 @@ function startBattle() {
         ].filter(Boolean)) {
           fx('CLPB', o.fight, 0.52, 38, -42, f)
           spell(o.fight)
-          hurt(o, n, 'magic', true)
+          hit(o, n, 'magic', true)
         }
         break
       case 'tide':
@@ -299,7 +488,7 @@ function startBattle() {
           if (r.kind === 'volley') launch('nhea', f, o.fight, 0.32)
           later(0.32, () => {
             spell(o.fight)
-            hurt(o, n, r.kind === 'volley' ? 'normal' : 'magic')
+            hit(o, n, r.kind === 'volley' ? 'normal' : 'magic')
           })
         }
         if (r.kind === 'tide') heal(weak, 2 * n, f)
@@ -312,11 +501,87 @@ function startBattle() {
           spell(area, r.kind === 'crush' ? 320 : 232)
           for (const o of enemies)
             if (cellDistance(o.fight, area) <= (r.kind === 'crush' ? 1.6 : r.kind === 'blaze' ? 1.5 : 1.45)) {
-              hurt(o, n, r.kind === 'blaze' ? 'magic' : 'normal', true)
+              hit(o, n, r.kind === 'blaze' ? 'magic' : 'normal', true)
               if (r.kind === 'crush') stun(o.fight, false, 0.6)
             }
         }
         break
+    }
+  }
+  function bondHit(u, v) {
+    if (u.enemy) return
+    const f = u.fight,
+      g = v.fight,
+      b = activeBond(f.faction)
+    if (!b) return
+    if (b.id === 'orc') {
+      if (f.fury) {
+        f.fury = false
+        f.el.classList.remove('frenzy')
+        later(0.42, () => {
+          if (f.hp <= 0 || f.stun > t) return
+          const target =
+            g.hp > 0
+              ? v
+              : nearest(
+                  f,
+                  alive(true).filter((o) => inReach(f, o.fight, f.range))
+                )
+          if (!target) return
+          if (f.range > 1) launch(u.key, f, target.fight, 0.22)
+          fx('cleave', target.fight, 0.55, 143, -38)
+          later(0.22, () => hurt(target, (f.atk * b.power) / 100, 'normal', true, f))
+        })
+      }
+      if (++rage === 5) {
+        rage = 0
+        proc(b, u)
+        Sfx.play('bloodlust', 0.46, 1.1, 180)
+        for (const o of b.members)
+          if (o.fight.hp > 0) {
+            o.fight.fury = true
+            o.fight.el.classList.add('frenzy')
+            fx('bloodlust', o.fight, 1, 173, -38)
+          }
+      }
+      const bar = document.querySelector('[data-bond="orc"] small')
+      if (bar) bar.textContent = rage + '/5'
+    }
+    if (b.id === 'night' && g.hp > 0) {
+      g.mark = ((g.mark || 0) + 1) % 3
+      g.el.setAttribute('data-moon', String(g.mark))
+      if (!g.mark) {
+        proc(b, u)
+        fx('moonfall', g, 0.96, 230, -66)
+        Sfx.play('starfalltarget', 0.46, 1.15, 180)
+        later(0.28, () => {
+          fx('bolt', g, 0.5, 160, -29)
+          hurt(v, b.power, 'magic', true, f)
+          stun(g, true, 0.6)
+        })
+      }
+    }
+  }
+  function itemHit(u, v, n) {
+    const f = u.fight,
+      g = v.fight
+    if (n === 1 && f.opening) hurt(v, f.opening, 'normal', true, f)
+    if (f.arcane) hurt(v, f.arcane, 'magic', true, f)
+    if (f.leech && f.hp < f.max) heal(u, f.leech, f)
+    if (f.shred && g.hp > 0) g.armor = Math.max(0, g.armor - f.shred)
+    if (n % 3 !== 0) return
+    if (f.slow && g.hp > 0) {
+      stun(g, true, f.slow)
+      fx('frost', g, 0.85, 140, -42)
+    }
+    if (f.splash) {
+      fx('flak', g, 0.58, 162, -43)
+      for (const o of alive(!u.enemy))
+        if (cellDistance(o.fight, g) <= 1.5) hurt(o, f.splash, 'normal', true, f)
+    }
+    if (f.mend) {
+      const weak = alive(u.enemy).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
+      if (weak) heal(weak, f.mend, f)
     }
   }
   function strike(u, v) {
@@ -324,6 +589,7 @@ function startBattle() {
       g = v.fight,
       n = ++f.num,
       k = u.key
+    const hit = (v, amount, kind, heavy) => hurt(v, amount, kind, heavy, f)
     const rule = roster[k].rule
     const heavy = rule
       ? rule.every
@@ -355,7 +621,7 @@ function startBattle() {
     const windup = 0.16
     if (ice) {
       Sfx.play('blizzardwave', 0.54)
-      for (const o of alive(true)) fx('blizzard', o.fight, 1.08, 220, -65)
+      for (const o of alive(!u.enemy)) fx('blizzard', o.fight, 1.08, 220, -65)
     } else if (ranged) {
       later(windup, () => {
         if (f.hp > 0 && f.stun <= t && g.hp > 0) launch(k, f, g, flight, heavy)
@@ -364,22 +630,23 @@ function startBattle() {
     later(ice ? 0.58 : ranged ? windup + flight : 0.38, () => {
       if (f.hp <= 0 || f.stun > t) return
       const victims = alive(!u.enemy)
+      const connected = g.hp > 0
       if (ice) {
         Sfx.play('frostnova', 0.65)
         for (const o of victims) {
           fx('frost', o.fight, 1.05, 182, -45)
-          hurt(o, f.atk * 1.6, 'magic', true)
+          hit(o, f.atk * 1.6, 'magic', true)
           stun(o.fight, true)
         }
       } else if (k === 'nogr' && heavy) {
         fx('stomp', f, 0.94, 328, -12)
         Sfx.play('warstomp', 0.59)
-        for (const o of victims) if (dist(o.fight, f) < 26) hurt(o, f.atk * 1.5, 'normal', true)
+        for (const o of victims) if (dist(o.fight, f) < 26) hit(o, f.atk * 1.5, 'normal', true)
       } else {
         if (g.hp > 0) impact(k, g, heavy)
         const mult =
           n === 1 && k === 'hkni' ? 3 : k === 'hrif' && heavy ? 2 : k === 'nwld' && n === 1 ? 1.5 : 1
-        hurt(
+        hit(
           v,
           f.atk * mult,
           k === 'hrif' && heavy ? 'true' : ['hsor', 'nfsp', 'hmpr', 'nhrw'].includes(k) ? 'magic' : 'normal',
@@ -403,7 +670,7 @@ function startBattle() {
         if (k === 'ohun' && heavy) {
           Sfx.play('poisonarrowhit', 0.47)
           fx('poison', g, 0.84, 135)
-          hurt(v, 45, 'magic')
+          hit(v, 45, 'magic')
         }
         if (k === 'nhea') {
           const extra = nearest(
@@ -414,7 +681,7 @@ function startBattle() {
             launch(k, f, extra.fight, 0.28)
             later(0.28, () => {
               impact(k, extra.fight)
-              hurt(extra, f.atk * 0.65)
+              hit(extra, f.atk * 0.65)
             })
           }
         }
@@ -427,15 +694,19 @@ function startBattle() {
             else fx('CLPB', o.fight, 0.54, 40, -42, f)
             later(0.29, () => {
               if (!flame) fx('bolt', o.fight, 0.62, 138)
-              hurt(o, flame ? 65 : f.atk, 'magic', true)
+              hit(o, flame ? 65 : f.atk, 'magic', true)
             })
           }
         }
         if (heavy && k === 'hmpr') {
-          const weak = alive(false).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
+          const weak = alive(u.enemy).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
           if (weak) heal(weak, 125, f)
         }
-        if (heavy && k === 'nfsp') alive(false).forEach((o) => heal(o, 105, f))
+        if (heavy && k === 'nfsp') alive(u.enemy).forEach((o) => heal(o, 105, f))
+      }
+      if (connected) {
+        bondHit(u, v)
+        itemHit(u, v, n)
       }
       if (n === 1 && buff === '远攻' && !u.enemy) {
         const extra =
@@ -450,7 +721,7 @@ function startBattle() {
           launch(type, f, extra.fight, 0.29)
           later(0.29, () => {
             impact(type, extra.fight)
-            hurt(extra, f.atk)
+            hit(extra, f.atk)
           })
         }
       }
@@ -515,8 +786,17 @@ function startBattle() {
     if (!finished && (!alive(true).length || !alive(false).length || t > 65)) finished = t
     if (finished && t - finished > 1.3 && t >= lastFall) {
       const won = !alive(true).length && alive(false).length > 0
-      cancelBattle()
+      const report = {
+        procs,
+        duration: Math.round(t),
+        timedOut: finished >= 65,
+        units: team
+          .map(({ key, fight: { damage, taken, healed } }) => ({ key, damage, taken, healed }))
+          .sort((a, b) => b.damage - a.damage),
+      }
+      cancelBattle(!Adventure.enabled)
       Sfx.play(won ? 'win' : 'lose', 0.67)
+      if (Adventure.enabled) return Adventure.finish(won, report)
       if (won) {
         if (chapter === 2) openPanel('end')
         else rewards()
@@ -531,12 +811,13 @@ function startBattle() {
     if (token !== runToken) return
     const dt = Math.min((ms - last) / 1000, 0.041)
     last = ms
-    if (overlay.hidden && !document.hidden) tick(dt * (t < slow ? 0.56 : 1))
-    requestAnimationFrame(loop)
+    if (overlay.hidden && !document.hidden && !Torch3D.pending) tick(dt * (t < slow ? 0.56 : 1))
+    if (token === runToken) requestAnimationFrame(loop)
   }
   requestAnimationFrame(loop)
 }
-reset()
+Adventure.boot()
+$('bootStatus')?.remove()
 const shelf = new URLSearchParams(location.search).get('book')
 if (['units', 'gear'].includes(shelf)) openPanel('book', shelf)
 else if (Object.hasOwn(roster, shelf)) {

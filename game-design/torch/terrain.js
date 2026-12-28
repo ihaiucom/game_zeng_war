@@ -40,8 +40,16 @@ const Terrain = (() => {
   function readImage(id) {
     const img = new Image()
     return new Promise((resolve, reject) => {
-      img.onload = () => resolve(img)
-      img.onerror = () => reject(Error(id + ' 场景纹理加载失败'))
+      const timeout = setTimeout(() => img.onerror(), 25000)
+      img.onload = () => {
+        clearTimeout(timeout)
+        resolve(img)
+      }
+      img.onerror = () => {
+        clearTimeout(timeout)
+        skies.delete(id)
+        reject(Error(id + ' 场景纹理加载失败'))
+      }
       if (location.protocol !== 'file:') {
         img.src = 'art/' + id + '.webp'
         return
@@ -166,6 +174,10 @@ const Terrain = (() => {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
         gl.generateMipmap(gl.TEXTURE_2D)
         uploaded = index
+      })
+      task.promise = task.promise.catch((e) => {
+        if (request === task) request = null
+        throw e
       })
       request = task
       return task.promise

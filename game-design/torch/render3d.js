@@ -138,7 +138,8 @@ const Torch3D = (() => {
     gl.clearColor(0, 0, 0, 0)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
     terrain = Terrain.create(gl)
-    effects = BattleFX.create(gl)
+    effects = null
+    fxJob = null
     ready = true
   }
   function bytes(text) {
@@ -154,14 +155,12 @@ const Torch3D = (() => {
     const [buf, bitmaps] = await Promise.all([
       new Response(stream).arrayBuffer(),
       Promise.all(
-        textures
-          .flat()
-          .map((s) =>
-            createImageBitmap(new Blob([bytes(s)], { type: 'image/webp' }), {
-              premultiplyAlpha: 'none',
-              colorSpaceConversion: 'none',
-            })
-          )
+        textures.flat().map((s) =>
+          createImageBitmap(new Blob([bytes(s)], { type: 'image/webp' }), {
+            premultiplyAlpha: 'none',
+            colorSpaceConversion: 'none',
+          })
+        )
       ),
     ])
     const vao = gl.createVertexArray()
@@ -215,9 +214,97 @@ const Torch3D = (() => {
     gl.deleteBuffer(m.ibo)
     for (const texture of m.maps) gl.deleteTexture(texture)
   }
+  let fxJob = null,
+    pending = false,
+    degraded = false
+  const local = location.protocol === 'file:'
+  // 共享特效包直到第一次进入战场或打开动态展台才需要。
+  function ensureEffects() {
+    if (fxJob) return fxJob
+    fxJob = (async () => {
+      if (typeof effectAssets === 'undefined') {
+        const script = document.createElement('script')
+        script.src = 'art/mesh/effects.js'
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('特效加载超时')), 24000)
+          script.onload = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+          script.onerror = () => {
+            clearTimeout(timer)
+            reject(Error('特效包暂不可用'))
+          }
+          document.head.append(script)
+        }).finally(() => script.remove())
+      }
+      effects = BattleFX.create(gl)
+      await effects.loaded
+    })().catch((e) => {
+      fxJob = null
+      throw e
+    })
+    return fxJob
+  }
+  const queue = []
+  let inFlight = 0
+  function prune() {
+    for (const [id, item] of loading)
+      if (!demand.has(id)) {
+        loading.delete(id)
+        item.abort?.()
+        item.resolve()
+      }
+  }
+  function pump() {
+    while (queue.length && inFlight < 3) {
+      const [id, job] = queue.shift()
+      if (loading.get(id) !== job || !demand.has(id)) {
+        job.resolve()
+        continue
+      }
+      inFlight++
+      job.promise.then(finish, finish)
+      function finish() {
+        inFlight--
+        pump()
+      }
+      if (local) {
+        const script = document.createElement('script')
+        script.src = 'art/mesh/' + id + '.js'
+        script.onerror = () => job.reject(Error(id))
+        job.abort = () => script.remove()
+        script.onload = () => script.remove()
+        document.head.append(script)
+      } else fetchModel(id, job)
+    }
+  }
+  async function fetchModel(id, job) {
+    for (let i = 0; i < 2 && loading.get(id) === job; i++) {
+      const controller = new AbortController()
+      job.abort = () => controller.abort()
+      const timer = setTimeout(job.abort, 18000)
+      try {
+        const response = await fetch('art/mesh/' + id + '.js', { signal: controller.signal })
+        if (!response.ok) throw Error(id + ' ' + response.status)
+        const data = await response.text()
+        if (loading.get(id) !== job) return
+        // 直接解析包内的 JSON，避免大量动态脚本及其源码常驻 JS 虚拟机。
+        const value = JSON.parse(data.slice(data.indexOf('{'), data.lastIndexOf('}') + 1))
+        supply(id, value)
+        return
+      } catch (e) {
+        if (i || loading.get(id) !== job) return job.reject(e)
+        await new Promise((r) => setTimeout(r, 400))
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+  }
   function supply(id, object) {
     const request = loading.get(id)
     if (!request) return
+    if (!demand.has(id)) return request.resolve()
     upload(object)
       .then((model) => {
         if (loading.get(id) !== request || !demand.has(id)) release(model)
@@ -229,19 +316,16 @@ const Torch3D = (() => {
   function load(id) {
     if (assets.has(id)) return Promise.resolve()
     if (loading.has(id)) return loading.get(id).promise
-    const script = document.createElement('script')
     const item = {}
     item.promise = new Promise((resolve, reject) => {
       item.resolve = resolve
       item.reject = reject
     }).finally(() => {
-      script.remove()
       if (loading.get(id) === item) loading.delete(id)
     })
     loading.set(id, item)
-    script.src = 'art/mesh/' + id + '.js'
-    script.onerror = () => item.reject(Error('加载失败 ' + id))
-    document.head.append(script)
+    queue.push([id, item])
+    pump()
     return item.promise
   }
   let actors = [],
@@ -254,6 +338,33 @@ const Torch3D = (() => {
     compact = false
   let stageWidth = 0,
     stageHeight = 0
+  let resolution = 1,
+    elapsedMs = 0,
+    samples = 0,
+    lastTick = 0
+  // 只在手机持续作战且帧间隔偏长时降低渲染分辨率，UI 始终保持原分辨率。
+  function adaptResolution() {
+    if (!mobileDefault || !active || exhibit || !overlay.hidden) return
+    const now = performance.now(),
+      dt = now - lastTick
+    lastTick = now
+    if (dt > 180 || dt <= 0) return
+    elapsedMs += dt
+    samples++
+    if (elapsedMs < 2200) return
+    const average = elapsedMs / samples
+    const next =
+      average > 20.5
+        ? Math.max(0.66, resolution - 0.1)
+        : average < 17.4
+          ? Math.min(1, resolution + 0.04)
+          : resolution
+    samples = elapsedMs = 0
+    if (next !== resolution) {
+      resolution = next
+      resize()
+    }
+  }
   function resize() {
     if (!ready) return
     const { width, height } = canvas.getBoundingClientRect()
@@ -263,7 +374,7 @@ const Torch3D = (() => {
     if (carried) carried.rect = field.getBoundingClientRect()
     compact = phone.offsetWidth / phone.offsetHeight >= 0.54
     const cap = classicModels() ? 880 : 1440
-    const scale = Math.min(cap / width, Math.max(1.5, devicePixelRatio))
+    const scale = resolution * Math.min(cap / width, Math.max(1.5, devicePixelRatio))
     const w = Math.round(width * scale),
       h = Math.round(height * scale)
     if (canvas.width !== w || canvas.height !== h) {
@@ -382,11 +493,28 @@ const Torch3D = (() => {
   }
   let carried = null
   function carry(u) {
+    if (carried?.temporary && !deployed().includes(carried.u)) {
+      const id = carried.id
+      demand.delete(id)
+      prune()
+      const m = assets.get(id)
+      if (m) {
+        release(m)
+        assets.delete(id)
+      }
+    }
     carried = null
     ghost.hidden = false
-    if (!u || !ready) return
+    if (!u || !ready || degraded) return
     const id = (classicModels() ? 'classic/' : 'hd/') + u.key
-    const actor = (carried = { u, id, el: ghost, home: point(u), rect: field.getBoundingClientRect() })
+    const actor = (carried = {
+      u,
+      id,
+      temporary: !demand.has(id),
+      el: ghost,
+      home: point(u),
+      rect: field.getBoundingClientRect(),
+    })
     demand.add(id)
     load(id)
       .then(() => {
@@ -446,8 +574,18 @@ const Torch3D = (() => {
     const prev = exhibit
     exhibit = null
     cancelAnimationFrame(prev.request)
+    if (prev.borrowed) {
+      demand.delete(prev.borrowed)
+      prune()
+      const m = assets.get(prev.borrowed)
+      if (m) {
+        release(m)
+        assets.delete(prev.borrowed)
+      }
+    }
     if (prev.temporary) {
       demand.delete(prev.id)
+      prune()
       const asset = assets.get(prev.id)
       if (asset) {
         release(asset)
@@ -462,8 +600,31 @@ const Torch3D = (() => {
       }
     }
   }
-  function motion(name) {
-    if (!exhibit) return
+  async function motion(name) {
+    const p = exhibit
+    if (!p) return
+    const nonce = ++p.serial
+    if (name === 'skill') {
+      const foe = actors.find((a) => a.u.enemy !== p.enemy && assets.has(a.id))
+      const id = foe?.id || 'classic/' + (p.enemy ? 'hfoo' : 'ngnb')
+      if (!demand.has(id)) {
+        demand.add(id)
+        p.borrowed = id
+      }
+      p.node.classList.add('streaming')
+      try {
+        await Promise.all([load(id), load(p.id), ensureEffects()])
+      } catch (e) {
+        if (exhibit === p) {
+          p.node.classList.remove('streaming')
+          p.node.querySelector('small').textContent = '试放资源加载失败 · 点击技能重试'
+        }
+        return
+      }
+      if (exhibit !== p || nonce !== p.serial) return
+      p.targetId = id
+    }
+    if (assets.has(p.id)) p.node.classList.remove('streaming')
     exhibit.clip = name
     exhibit.start = performance.now()
     if (name === 'death') {
@@ -483,7 +644,8 @@ const Torch3D = (() => {
   async function portrait(key, node, enemy) {
     const id = (classicModels() ? 'classic/' : 'hd/') + key
     const fallback = () => {
-      node.querySelector('small').textContent = '静态预览'
+      node.classList.remove('streaming')
+      node.querySelector('small').textContent = '静态预览 · 重新打开可重试'
       document.querySelector('.motion-buttons')?.setAttribute('hidden', '')
     }
     if (!ready) {
@@ -494,6 +656,9 @@ const Torch3D = (() => {
       key,
       id,
       temporary: !demand.has(id),
+      node,
+      enemy,
+      serial: 0,
       angle: 1.19,
       clip: 'stand',
       start: performance.now(),
@@ -501,7 +666,9 @@ const Torch3D = (() => {
     })
     demand.add(id)
     try {
-      await load(id)
+      node.classList.add('streaming')
+      await Promise.all([load(id), ensureEffects()])
+      node.classList.remove('streaming')
     } catch (err) {
       if (exhibit === p) fallback()
       return
@@ -600,8 +767,7 @@ const Torch3D = (() => {
       )
       drawGeometry(m)
       if (trial) {
-        const other = actors.find((a) => a.u.enemy !== enemy)
-        const target = other && assets.get(other.id)
+        const target = assets.get(p.targetId)
         if (target) {
           const stand = target.clips.stand
           gl.uniform2i(uniforms.offsets, stand.offset, stand.offset)
@@ -619,8 +785,73 @@ const Torch3D = (() => {
     }
     frame(performance.now())
   }
+  function status(message, failed = false) {
+    pending = !!message && !failed
+    const badge = $('stream')
+    badge.hidden = !message
+    badge.innerHTML = message
+      ? btn(
+          failed ? 'retryAssets' : 'lightMode',
+          (failed ? sym('replay') : '<i></i>') + message,
+          failed ? 'retry-load' : ''
+        )
+      : ''
+    const go = $('dock').querySelector('.go')
+    if (go && mode === 'prep' && !advance) {
+      go.disabled = pending
+      go.innerHTML = pending ? '<i></i> 加载中' : sym('sword') + '开战'
+    }
+  }
+  function placeholders() {
+    for (const img of field.querySelectorAll('.stand-in img:not([src])')) {
+      img.onload = () => img.classList.add('loaded')
+      img.onerror = () => (img.hidden = true)
+      img.src = img.dataset.fallback
+    }
+  }
+  function fallback() {
+    ++version
+    active = false
+    degraded = true
+    cancelAnimationFrame(frameId)
+    demand.clear()
+    if (exhibit) {
+      demand.add(exhibit.id)
+      if (exhibit.targetId) demand.add(exhibit.targetId)
+    }
+    prune()
+    actors = []
+    for (const [id, m] of assets) {
+      if (id === exhibit?.targetId) {
+        exhibit.borrowed = id
+        continue
+      }
+      if (id === exhibit?.id) {
+        demand.add(id)
+        exhibit.temporary = true
+        continue
+      }
+      release(m)
+      assets.delete(id)
+    }
+    field.classList.remove('mesh-ready', 'waiting')
+    field.classList.add('still')
+    placeholders()
+    status(mode === 'prep' ? '轻量显示 · 重试 3D' : '', true)
+  }
+  function retry() {
+    if (mode !== 'prep') return
+    degraded = false
+    field.classList.remove('still')
+    render()
+  }
   function sync(units) {
     if (!ready) return
+    if (degraded) return fallback()
+    if (!units.length && !party.length) {
+      status('')
+      return
+    }
     version++
     const build = version
     active = false
@@ -638,6 +869,7 @@ const Torch3D = (() => {
     }))
 
     demand = new Set([...next.map((a) => a.id), ...Terrain.layout[chapter].map((row) => 'stage/' + row[0])])
+    prune()
     for (const [id, m] of assets) {
       if (demand.has(id)) continue
       release(m)
@@ -645,6 +877,8 @@ const Torch3D = (() => {
     }
     const start = () => {
       if (build !== version || !ready) return
+      status('')
+      field.classList.remove('waiting', 'still')
       actors = next
       for (const actor of actors) actor.m = assets.get(actor.id)
       if (!exhibit) resize()
@@ -654,15 +888,31 @@ const Torch3D = (() => {
       if (mode !== 'battle') frameId = requestAnimationFrame(prepLoop)
     }
     const missing = [...demand].filter((id) => !assets.has(id))
-    Promise.all([terrain.load(chapter), effects.loaded, ...missing.map(load)])
+    const tasks = [terrain.load(chapter), ensureEffects(), ...missing.map(load)]
+    let count = 0
+    function progress() {
+      if (build !== version) return
+      status(`资源 ${count}/${tasks.length} · 切换轻量`)
+    }
+    if (missing.length || !effects) {
+      field.classList.remove('mesh-ready')
+      field.classList.add('waiting')
+      placeholders()
+      progress()
+    }
+    Promise.all(
+      tasks.map((job) =>
+        job.then(() => {
+          count++
+          if (pending) progress()
+        })
+      )
+    )
       .then(start)
       .catch((err) => {
+        if (build !== version) return
         console.warn(err)
-        if (build === version) {
-          ready = false
-          useFallback(units)
-          notify('模型加载失败，暂用预渲染画面')
-        }
+        fallback()
       })
   }
   function useFallback(units) {
@@ -675,6 +925,7 @@ const Torch3D = (() => {
     }
   }
   function tick(seconds) {
+    adaptResolution()
     clock = seconds
     renderStage()
   }
@@ -687,6 +938,9 @@ const Torch3D = (() => {
     e.preventDefault()
     version++
     active = ready = false
+    status('')
+    demand.clear()
+    prune()
     closePortrait()
     useFallback([...foes, ...deployed()])
     assets.clear()
@@ -705,6 +959,14 @@ const Torch3D = (() => {
     sync,
     tick,
     supply,
+    retry,
+    light: fallback,
+    get pending() {
+      return pending
+    },
+    get degraded() {
+      return degraded
+    },
     carry,
     pointer,
     portrait,

@@ -481,6 +481,14 @@ const BattleFX = (() => {
     // 图鉴试放复用战斗的模型、纹理和发射器，不写入实战队列。
     function trial(key, time, from, to, matrix) {
       projection = matrix
+      try {
+        renderTrial(key, time, from, to)
+      } finally {
+        flush()
+        projection = null
+      }
+    }
+    function renderTrial(key, time, from, to) {
       const play = (name, begin, duration, size, target = to, origin = null) => {
         const p = (time - begin) / duration
         if (p < 0 || p >= 1) return
@@ -494,6 +502,33 @@ const BattleFX = (() => {
       }
       const r = roster[key].rule
       if (r) {
+        if (key === 'Obla' || key === 'Hblm') {
+          for (const delay of [0.28, 0.64, 1])
+            play(key === 'Obla' ? 'cleave' : 'lava', delay, 0.71, 238, key === 'Obla' ? from : to)
+          return
+        }
+        if (key === 'Emoo') {
+          play('moonfall', 0.28, 1.37, 270)
+          play('bolt', 0.74, 0.5, 119)
+          return
+        }
+        if (key === 'Ekee') {
+          play('calm', 0.08, 1.65, 243, from)
+          return
+        }
+        if (key === 'Udea') {
+          play('soul', 0.14, 0.61, 181, to, from)
+          play('poison', 0.75, 0.95, 165)
+          return
+        }
+        if (key === 'umtw') {
+          play('poison', 0.59, 1.1, 188)
+          return
+        }
+        if (key === 'odoc') {
+          play('renew', 0.14, 1.5, 218, from)
+          return
+        }
         const own = ['oath', 'cure', 'grove', 'crush', 'guard'].includes(r.kind)
         if (r.kind === 'bolt') play('CLPB', 0.48, 0.58, 46, to, from)
         if (r.kind === 'drain' || r.kind === 'tide') play('bloom', 0.67, 1.14, 161, from)
@@ -544,8 +579,6 @@ const BattleFX = (() => {
             play('lava', 0.37, 1.44, 243)
             break
         }
-      flush()
-      projection = null
     }
     function cells(nodes) {
       for (let i = 0; i < nodes.length; i++) {

@@ -50,6 +50,24 @@ const names = [
   'golemthunderclap',
   'starfall',
   'coldarrows',
+  'frostmourne',
+  'improvedbows',
+  'hammer',
+  'vorpalblades',
+  'orbofvenom',
+  'orboffire',
+  'orboffrost',
+  'orboflightning',
+  'orbofcorruption',
+  'staffofpreservation',
+  'scepterofmastery',
+  'cloakofflames',
+  'thornshield',
+  'spellshieldamulet',
+  'lionhorn',
+  'alleriaflute',
+  'guldanskull',
+  'sobimask',
 ]
 const aliases = {
   mindstaff: 'staffofnegation',
@@ -69,7 +87,7 @@ for (const [mode, prefix, side] of [
     parts.push({ input, left: (i % 8) * side, top: Math.floor(i / 8) * side })
   }
   const result = await sharp({
-    create: { width: side * 8, height: side * 6, channels: 3, background: '#141910' },
+    create: { width: side * 8, height: side * 8, channels: 3, background: '#141910' },
   })
     .composite(parts)
     .webp({ quality: 93 })

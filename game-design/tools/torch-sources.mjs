@@ -26,6 +26,10 @@ function model(stem) {
 
 // 名称、模型、序列、相机视野、采样起点和时长(ms)、取景中心高度、飞行速度
 const effects = [
+  ['bloodlust', model('bloodlusttarget'), 'stand', 185, 0, 667, 43],
+  ['soul', model('deathcoilmissile'), 'birth', 220, 125, 640, 35, 260],
+  ['moonfall', model('starfalltarget'), 'birth', 640, 0, 1750, 198],
+  ['calm', model('tranquilitytarget'), 'stand', 264, 0, 1500, 50],
   ['priest', weapon('hmpr'), 'stand', 180, 160, 630, 10, 280],
   ['sorceress', weapon('hsor'), 'stand', 180, 160, 630, 10, 280],
   ['spear', weapon('ohun'), 'stand', 170, 70, 720, 0, 170],
