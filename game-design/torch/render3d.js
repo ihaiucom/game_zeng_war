@@ -934,7 +934,24 @@ const Torch3D = (() => {
   } catch (e) {
     console.warn(e)
   }
+  // A page kept in the back-forward cache must not retain the battlefield in GPU memory.
+  let leaving = false
+  addEventListener('pagehide', () => {
+    leaving = true
+    version++
+    active = ready = false
+    closePortrait()
+    demand.clear()
+    prune()
+    for (const m of assets.values()) release(m)
+    assets.clear()
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  })
+  addEventListener('pageshow', (event) => {
+    if (event.persisted && leaving) location.reload()
+  })
   canvas.addEventListener('webglcontextlost', (e) => {
+    if (leaving) return
     e.preventDefault()
     version++
     active = ready = false

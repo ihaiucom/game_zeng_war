@@ -1,4 +1,5 @@
 import { games } from '../src/platform/catalog.js'
+import { publishTorch } from '../../game-design/tools/torch-files.mjs'
 import { build } from 'esbuild'
 import { bundleAssets, publishBundle } from './bundle.mjs'
 import {
@@ -38,7 +39,11 @@ export async function buildSite() {
     if (!lstatSync(file).isFile() || realpathSync(file) !== file)
       throw Error('Expected a local asset: ' + name)
   }
-  const pages = [{ page: 'index.html', entry: 'src/lobby.js', style: 'lobby.css' }, ...games]
+  // 携炬远征保留独立页面的脚本顺序和按需请求的相对路径。
+  const pages = [
+    { page: 'index.html', entry: 'src/lobby.js', style: 'lobby.css' },
+    ...games.filter((game) => !game.standalone),
+  ]
   const result = await build({
     absWorkingDir: root,
     entryPoints: pages.flatMap((p) => [p.entry, p.style]),
@@ -71,6 +76,7 @@ export async function buildSite() {
   }
   mkdirSync(join(dist, 'assets'), { recursive: true })
   writeFileSync(marker, '')
+  publishTorch(join(dist, 'torch'))
   for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
   copyFileSync(join(src, 'relics.webp'), join(dist, 'assets', 'relics.webp'))
   copyFileSync(join(src, 'chess.webp'), join(dist, 'assets', 'chess.webp'))

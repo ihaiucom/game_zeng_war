@@ -162,6 +162,10 @@ const Sfx = (() => {
   }
   document.addEventListener('pointerdown', unlock, { passive: true })
   document.addEventListener('keydown', unlock)
+  addEventListener('pagehide', () => {
+    stop()
+    context?.close().catch(() => {})
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       stop()

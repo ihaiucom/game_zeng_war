@@ -7,6 +7,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { WebSocketServer } from 'ws'
 import { games, gameById } from './src/platform/catalog.js'
+import { serveTorch } from '../game-design/tools/torch-files.mjs'
 const HZ = 20
 const staticFiles = new Set([
   'index.html',
@@ -25,6 +26,7 @@ const types = {
 async function serve(req, res) {
   try {
     const name = new URL(req.url, 'http://local').pathname
+    if (name.startsWith('/torch/')) return serveTorch(req, res, name.slice('/torch/'.length))
     if (/^\/assets\/[a-z0-9]+\.(bin|json|webp|flac)$/.test(name)) {
       const ext = name.split('.').at(-1)
       const src = new URL('.' + name, import.meta.url)
@@ -151,6 +153,7 @@ export function makeServer({ tls, ttl = 10 * 60 * 1000 } = {}) {
         if (creating) return
         const game = gameById(msg.game ?? 'frost')
         if (!game) return error('玩法不存在', true)
+        if (game.soloOnly) return error('该玩法仅限单人', true)
         if (msg.kind === 'create') {
           creating = true
           let rules

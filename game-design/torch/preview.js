@@ -57,7 +57,9 @@ function iconOptions() {
   return `<div class="camera-choice icon-options"><span>装备图标</span>${['classic', 'hd'].map((v, i) => btn('icons:' + v, i ? '高清' : '经典', '', `aria-pressed="${iconPreference === v}"`)).join('')}</div>`
 }
 const modelTypes = ['auto', 'classic', 'hd']
-const mobileDefault = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 900
+const mobileDefault =
+  new URLSearchParams(location.search).get('renderer') === 'webgl' ||
+  (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 900)
 let modelPreference = 'auto'
 try {
   const preference = localStorage.getItem('torch.models')
@@ -547,6 +549,7 @@ function drawPanel() {
       btn('back', '继续战斗', 'action green') +
       btn('cancelFight', '返回布阵', 'action')
   }
+  if (['menu', 'stop', 'result', 'reward', 'failure', 'visit'].includes(k)) body += Adventure.lobbyButton()
   const fixed = campaign?.[2] || ['reward', 'end', 'fail'].includes(k)
   overlay.hidden = false
   overlay.innerHTML = `<article class="panel ${cls}-panel" role="dialog" aria-label="${heading}">

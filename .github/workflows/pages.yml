@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "game/**"
+      - "game-design/torch/**"
+      - "game-design/tools/torch-files.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

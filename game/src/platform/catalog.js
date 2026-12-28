@@ -13,6 +13,20 @@ export const games = [
     key: 'frostwatch',
   },
   {
+    id: 'torch',
+    title: '携炬远征',
+    page: 'torch/index.html',
+    entry: 'campaign.js',
+    style: 'style.css',
+    cover: 'torch.webp',
+    genre: '单人自走棋',
+    detail: '四大阵营 · 三章三十层',
+    tagline: '选定持炬者，招募四族英雄。沿分岔路线进军，攻破烬铁要塞。',
+    key: 'torch',
+    soloOnly: true,
+    standalone: true,
+  },
+  {
     id: 'elements',
     title: '元素远征',
     page: 'elements.html',
@@ -44,8 +58,11 @@ export const gameById = (id) => games.find((game) => game.id === id)
 export function gameUrl(game, options = {}) {
   const params = new URLSearchParams()
   if (options.renderer === 'webgl') params.set('renderer', 'webgl')
-  if (/^\d{6}$/.test(options.room)) params.set('room', options.room)
-  if (options.recover) params.set('resume', '1')
-  if (options.team) params.set('team', '1')
+  if (game.standalone) params.set('lobby', '1')
+  if (!game.soloOnly) {
+    if (/^\d{6}$/.test(options.room)) params.set('room', options.room)
+    if (options.recover) params.set('resume', '1')
+    if (options.team) params.set('team', '1')
+  }
   return './' + game.page + (params.size ? '?' + params : '')
 }

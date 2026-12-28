@@ -30,10 +30,54 @@ test('lobby imports only its catalog and links to distinct documents', async (t)
     assert.ok(html.includes(g.entry) && html.includes(g.style))
     assert.equal((await fetch(base + 'covers/' + g.cover)).status, 200)
     assert.equal((await fetch(base + 'modes/' + g.id + '.mjs')).status, 404)
+    if (g.soloOnly) {
+      const launch = new URL(
+        gameUrl(g, { room: '123456', team: true, recover: true, renderer: 'webgl' }),
+        base
+      )
+      assert.equal(launch.searchParams.get('renderer'), 'webgl')
+      for (const key of ['room', 'team', 'resume']) assert.ok(!launch.searchParams.has(key))
+      if (g.standalone) assert.equal(launch.searchParams.get('lobby'), '1')
+      continue
+    }
     const adapter = await import('../modes/' + g.id + '.mjs')
     const w = adapter.create({})
     assert.ok(adapter.snapshot(w))
   }
+})
+test('torch serves its own scripts and cacheable assets without exposing design files', async (t) => {
+  const server = makeServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const torch = games.find((g) => g.id === 'torch')
+  assert.ok(torch.soloOnly && torch.standalone)
+  const base = new URL(gameUrl(torch), 'http://127.0.0.1:' + server.address().port)
+  const html = await (await fetch(base)).text()
+  const scripts = [...html.matchAll(/<script defer src="([^"]+)"/g)]
+  assert.ok(scripts.length)
+  for (const [, path] of scripts)
+    assert.equal((await fetch(new URL(path, base), { method: 'HEAD' })).status, 200, path)
+  for (const path of [
+    'art/mesh/hd/hfoo.js',
+    'art/mesh/classic/hfoo.js',
+    'art/audio/arrowhit.flac',
+    'art/court.webp',
+  ]) {
+    const url = new URL(path, base)
+    const asset = await fetch(url, { method: 'HEAD' })
+    assert.equal(asset.status, 200, path)
+    const etag = asset.headers.get('etag')
+    assert.ok(etag)
+    assert.equal((await fetch(url, { headers: { 'If-None-Match': etag } })).status, 304)
+  }
+  for (const path of [
+    'torch.md',
+    'server.mjs',
+    'tools/torch-lan.mjs',
+    'art/%2e%2e%2ftools%2ftorch-files.mjs',
+  ])
+    assert.equal((await fetch(new URL(path, base))).status, 404)
 })
 test('hide suspends the seat, foreground resumes once, pagehide unloads every owned resource', () => {
   const page = new EventTarget(),

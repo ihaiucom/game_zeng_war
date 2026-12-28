@@ -3258,6 +3258,21 @@ body[data-icons='classic'] .icon.equipment {
   color: #e7d7b4;
   min-height: 9cqw;
 }
+.charter nav:has([data-do='lobby']) {
+  justify-content: space-evenly;
+  gap: 1cqw;
+}
+.panel .to-lobby {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1.5cqw;
+  margin: 2cqw auto 0;
+  min-height: 10cqw;
+  padding: 1.5cqw 5cqw;
+  color: #345942;
+  font-size: 3.75cqw;
+}
 @container (max-aspect-ratio:46/100) {
   .brand {
     padding-top: 9cqh;

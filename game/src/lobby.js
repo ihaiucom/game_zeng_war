@@ -58,8 +58,8 @@ function render() {
       a.setAttribute('aria-label', text + ' · ' + g.title)
       links.append(a)
     }
-    link('进入战场', {}, 'go')
-    if (!solo)
+    link(g.standalone && last?.active ? '继续远征' : '进入战场', {}, 'go')
+    if (!solo && !g.soloOnly)
       link(
         reconnect ? '重连 ' + ticket.code : g.versus ? '对战' : '组队',
         reconnect ? { recover: true } : { team: true },

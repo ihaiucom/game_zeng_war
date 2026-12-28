@@ -2,6 +2,16 @@
 const Adventure = (() => {
   const params = new URLSearchParams(location.search)
   const enabled = params.get('preview') !== '1'
+  const inLobby = enabled && params.get('lobby') === '1'
+  function lobbyButton(compact = false) {
+    if (!inLobby) return ''
+    return btn(
+      'lobby',
+      sym('back') + (compact ? ' 大厅' : ' 返回游戏大厅'),
+      compact ? '' : 'to-lobby',
+      'aria-label="返回游戏大厅"'
+    )
+  }
   const SAVE = 'torch.run.v1',
     LOG = 'torch.results.v1'
   const over = () => run && ['win', 'lose'].includes(run.phase)
@@ -59,6 +69,10 @@ const Adventure = (() => {
       serial,
       choices,
     })
+    if (storageOK) {
+      const status = run.phase === 'win' ? '远征凯旋' : run.phase === 'lose' ? '远征结束' : format()
+      store('torch.progress', { text: faction.name + ' · ' + status, active: !over() })
+    }
   }
   function setPhase(phase) {
     run.phase = phase
@@ -345,7 +359,7 @@ const Adventure = (() => {
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
    <p>${Road.levels[difficulty].note}</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
-   <nav>${btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
+   <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
    </div></div>`
   }
   function visitPage() {
@@ -644,6 +658,13 @@ const Adventure = (() => {
       return false
     }
     switch (k) {
+      case 'lobby':
+        if (inLobby) {
+          save()
+          Sfx.stop()
+          location.replace('../index.html')
+        }
+        break
       case 'launch':
         draft = faction
         difficulty = run?.difficulty ?? 1
@@ -735,6 +756,7 @@ const Adventure = (() => {
   return {
     enabled,
     boot,
+    lobbyButton,
     handle,
     side,
     save,

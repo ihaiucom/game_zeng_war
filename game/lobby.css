@@ -338,10 +338,26 @@ dialog input {
   height: 19px;
   vertical-align: middle;
 }
-@media (min-width: 975px) {
+article[data-game='torch'] img {
+  object-position: 52% 19%;
+}
+@media (min-width: 1100px) {
   article {
+    flex-basis: 22%;
+    max-width: calc((100% - 84px) / 4);
+  }
+  #games:has(> :nth-child(5)) article {
     flex-basis: 29%;
     max-width: calc((100% - 56px) / 3);
+  }
+  h2 {
+    font-size: clamp(32px, 3vw, 40px);
+  }
+  .links {
+    gap: 8px;
+  }
+  .links a {
+    padding-inline: 4px;
   }
   .info {
     padding-inline: clamp(16px, 1.6vw, 25px);
