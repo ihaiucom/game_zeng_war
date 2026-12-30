@@ -52,12 +52,14 @@ const Road = (() => {
       '熔铸大厅',
       '熔心之门',
     ],
+    ['雪线哨岗', '断索冰桥', '冻湖栈道', '埋骨冰窟', '寒鸦长阶', '白霜回廊', '冰缚祭坛', '凛风圣所', '龙眠冰壁', '霜冠之门'],
+    ['天际渡口', '浮岛长桥', '引雷尖塔', '群星廊桥', '落日祭场', '风眼高台', '云端舰港', '观星长阶', '日蚀之环', '天穹星盘'],
   ]
   const supplyNames = {
     camp: '篝火营地',
     cache: '封存宝箱',
     shop: '远行商队',
-    event: ['林中的契约', '许愿月井', '铸火熔炉'],
+    event: ['林中的契约', '许愿月井', '铸火熔炉', '霜火余烬', '避雷星石'],
   }
   const formations = [
     [
@@ -87,16 +89,38 @@ const Road = (() => {
       ['ninf', 'nsth', 'otau', 'ucry', 'ohun'],
       ['uabo', 'nfel', 'umtw', 'edot', 'oshm'],
     ],
+    [
+      ['uske', 'ntrg', 'hsor', 'nnsw', 'ucry'],
+      ['hkni', 'nfrg', 'ufro', 'nhea', 'hsor'],
+      ['emtg', 'uske', 'nnsw', 'nhrw', 'hmtm'],
+      ['nsgb', 'ogru', 'ucry', 'ufro', 'uban'],
+      ['ntrg', 'hspt', 'ngna', 'nnsw', 'hsor'],
+      ['hkni', 'uske', 'hsor', 'edry', 'ufro'],
+      ['nowb', 'ncfs', 'nnsw', 'ucry', 'nhea', 'hmpr'],
+    ],
+    [
+      ['hspt', 'esen', 'hgry', 'oshm', 'nhea'],
+      ['hkni', 'ogru', 'hdhw', 'ehpr', 'edot'],
+      ['otau', 'orai', 'hgry', 'owyv', 'oshm'],
+      ['emtg', 'nssn', 'nhrw', 'hmtm', 'hdhw'],
+      ['hspt', 'hkni', 'hgry', 'edry', 'ospw'],
+      ['nba2', 'nfel', 'owyv', 'ndqn', 'ehpr'],
+      ['orai', 'ntrg', 'hdhw', 'hgry', 'oshm', 'nhea'],
+    ],
   ]
   const bosses = [
     ['Otch', 'nfrg', 'oshm', 'ngna'],
     ['Ekee', 'nsgb', 'nssn', 'nhea', 'nnsw', 'ncfs'],
     ['nggr', 'Ulic', 'nba2', 'nfel', 'ndqn', 'nsth'],
+    ['ufro', 'Ulic', 'nsgb', 'nnsw', 'ucry', 'uske'],
+    ['Ofar', 'Hmkg', 'hgry', 'hspt', 'oshm', 'hdhw'],
   ]
   const leaders = [
     ['nowb', 'otau', 'otbk'],
     ['Ewar', 'Emoo', 'Edem'],
     ['Udre', 'Ucrl', 'Udea'],
+    ['Hamg', 'Ulic', 'Hmkg'],
+    ['Emoo', 'Obla', 'Hblm'],
   ]
   const coins = { fight: 45, elite: 90, boss: 115 }
   // 只按本章胜场解锁，前两章首领各提供下一章的起始编制。
@@ -105,6 +129,8 @@ const Road = (() => {
     { start: 3, wins: [1, 4] },
     { start: 6, wins: [4] },
     { start: 8, wins: [2, 4] },
+    { start: 10, wins: [] },
+    { start: 10, wins: [] },
   ]
   function deploymentLimit(c, wins, clearedBoss = false) {
     if (clearedBoss && deployment[c + 1]) return deployment[c + 1].start
@@ -184,6 +210,8 @@ const Road = (() => {
     '酋长半血咆哮，全军攻速提高 35%，持续 5 秒',
     '守护者半血为存活敌人施加 160 护盾',
     '巨像半血后，熔火脉冲改为每 2 秒灼烧 58 点',
+    '冰霜巨龙半血后，寒潮每次锁定 4 人。护盾可挡住寒潮',
+    '先知半血后，落雷最多连击 5 人。分散到 1.6 格外可截断闪电',
   ]
   function build(seed, c, old = false) {
     if (old) return legacy(seed, c)
@@ -193,6 +221,12 @@ const Road = (() => {
       { [rand() < 0.5 ? 2 : 3]: 'shop', 5: 'elite', 6: 'cache' },
       { [rand() < 0.5 ? 2 : 3]: 'elite', 4: rand() < 0.5 ? 'cache' : 'shop', 6: 'elite', 8: 'elite' },
     ]
+    // 冰原提前开放营地，天穹把避雷星石放在第一处换道口，三条路都能抵达。
+    if (c === 3) paths[0] = { 1: 'camp', 4: 'event', 8: 'camp' }
+    if (c === 4) {
+      paths[0] = { 2: 'camp', 8: 'camp' }
+      paths[1][4] = 'event'
+    }
     const nodes = [],
       order = shuffled([0, 1, 2, 3, 4, 5, 6], rand)
     let prev = []
@@ -239,11 +273,15 @@ const Road = (() => {
     ['ngnb', 'ngna', 'nwld', 'nban', 'ohun'],
     ['ncfs', 'nhea', 'esen', 'edry', 'ngna', 'ntrg', 'ohun'],
     ['uske', 'ugho', 'ugar', 'ohun', 'unec', 'edot', 'nfel', 'ogru'],
+    ['uske', 'nwld', 'ngna', 'ncfs', 'ohun', 'ugho', 'esen', 'nhea', 'ogru', 'edry'],
+    ['esen', 'ohun', 'nhea', 'edry', 'ogru', 'hfoo', 'ngna', 'edot', 'ugho', 'hrif', 'uske'],
   ]
   const bossGuards = [
     ['ngnb'],
     ['esen', 'edry'],
     ['uske', 'ugho', 'ugar', 'ohun', 'unec', 'uske'],
+    ['ntrg', 'ngna', 'ogru', 'nhea', 'ncfs', 'ohun'],
+    ['hkni', 'esen', 'nhea', 'ogru', 'edry', 'owyv'],
   ]
   // 各章第 1～10 层的驻军强度。生命按系数增长，攻击取平方根，避免多人集火瞬杀。
   // 第一战保留整队空间。第 10 层另有首领生命加成、专属装备和护卫。
@@ -251,6 +289,8 @@ const Road = (() => {
     [0.9, 1.14, 1.24, 1.31, 1.36, 1.42, 1.46, 1.53, 1.58, 1.45],
     [1.09, 1.15, 1.19, 1.22, 1.27, 1.31, 1.35, 1.4, 1.42, 1.31],
     [1.22, 1.28, 1.34, 1.41, 1.44, 1.47, 1.49, 1.52, 1.57, 1.42],
+    [1.29, 1.33, 1.37, 1.4, 1.44, 1.47, 1.5, 1.54, 1.58, 1.49],
+    [1.31, 1.35, 1.4, 1.44, 1.48, 1.51, 1.55, 1.59, 1.64, 1.56],
   ]
   // 每行是一章，列为第 1～9 层。第 10 层使用独立的首领编队。
   const waveSize = {
@@ -258,18 +298,22 @@ const Road = (() => {
       [3, 3, 3, 3, 4, 4, 4, 5, 5],
       [5, 5, 5, 6, 6, 6, 6, 7, 7],
       [7, 7, 7, 8, 8, 8, 9, 9, 9],
+      [8, 8, 8, 9, 9, 9, 9, 10, 10],
+      [9, 9, 9, 9, 10, 10, 10, 10, 11],
     ],
     elite: [
       [4, 4, 4, 4, 4, 4, 5, 5, 5],
       [6, 6, 6, 6, 6, 7, 7, 8, 8],
       [9, 9, 9, 9, 9, 9, 10, 10, 10],
+      [9, 9, 9, 9, 10, 10, 10, 10, 11],
+      [10, 10, 10, 10, 10, 10, 11, 11, 11],
     ],
   }
   function reinforce(keys, node, c, difficulty) {
     const { kind, row, formation } = node
     if (kind === 'boss') {
       const squad = bossGuards[c]
-      keys.push(...(c === 2 ? squad.slice(0, 4 + difficulty) : squad))
+      keys.push(...(c >= 2 ? squad.slice(0, 4 + difficulty) : squad))
       return
     }
     const count = waveSize[kind][c][Math.min(row, 8)]
@@ -307,11 +351,13 @@ const Road = (() => {
         [9, 10, 11, 12, 37],
         [9, 11, 12, 37, 38, 39],
         [9, 11, 12, 13, 38, 39, 40, 41],
+        [9, 11, 12, 37, 38, 39, 41],
+        [9, 10, 11, 12, 13, 37, 39, 40, 41],
       ][c],
       r
     )
     if (boss || elite) {
-      const relic = [37, 38, 40][c]
+      const relic = [37, 38, 40, 39, 41][c]
       inventory.splice(inventory.indexOf(relic), 1)
       inventory.unshift(relic)
     }
@@ -324,7 +370,7 @@ const Road = (() => {
       const p = cells.find((p) => !taken.has(p))
       taken.add(p)
       const pos = mirror ? p + 5 - 2 * (p % 6) : p
-      const level = 1 + c * 2 + Math.floor(row / 4) + (!i && (elite || boss) ? 1 : 0)
+      const level = Math.min(10, 1 + c * 2 + Math.floor(row / 4) + (!i && (elite || boss) ? 1 : 0))
       const items = i < 1 + c + Number(elite || boss) && inventory.length ? [inventory.shift()] : []
       if (!i && boss) items.push(14)
       const factor = pressure * (boss && i === 0 ? 1.4 : 1)

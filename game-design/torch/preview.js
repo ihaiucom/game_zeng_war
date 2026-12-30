@@ -939,7 +939,7 @@ function newRoute() {
   stops = []
   choices = null
   const gifts = Math.random() < 0.5 ? [7, 8] : [8, 7]
-  paths = gifts.map((g, j) => {
+  paths = [...gifts, 26, 28].map((g, j) => {
     const routes = [
       { name: '古代宝箱', label: gear[g].name, icon: 'chest', g },
       {
@@ -961,29 +961,32 @@ function boon() {
 function routeTip() {
   const c = chapters[chapter]
   const stage = chapter * 2 + (advance ? 1 : 0)
+  const start = Math.min(Math.max(0, chapter - 1), chapters.length - 3)
   const nodes = chapters
+    .slice(start, start + 3)
     .map(
       (ch, j) =>
-        `<div class="map-node fixed ${j * 2 === stage ? 'now' : ''}" style="top:${89 - j * 39}%">${sym(j === 2 ? 'citadel' : 'sword')}<span>${ch.title}</span></div>`
+        `<div class="map-node fixed ${(start + j) * 2 === stage ? 'now' : ''}" style="top:${89 - j * 39}%">${sym(start + j === chapters.length - 1 ? 'citadel' : 'sword')}<span>${ch.title}</span></div>`
     )
     .join('')
   const forks = paths
+    .slice(start, start + 2)
     .map((row, j) =>
       row
         .map((r, i) => {
-          const active = stage === j * 2 + 1
+          const active = stage === (start + j) * 2 + 1
           return btn(
-            'path:' + j + ':' + i,
+            'path:' + (start + j) + ':' + i,
             sym(r.icon) + `<span>${r.name}<small>${r.label}</small></span>`,
             'map-node ' +
-              (active ? 'available' : stops[j] === i ? 'done' : stops[j] !== undefined ? 'bypassed' : ''),
+              (active ? 'available' : stops[start + j] === i ? 'done' : stops[start + j] !== undefined ? 'bypassed' : ''),
             `style="top:${69.5 - j * 39}%;left:${i ? 77 : 23}%" ${!active ? 'disabled' : ''}`
           )
         })
         .join('')
     )
     .join('')
-  return `<div class="route"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${[0, 1].map((j) => [0, 1].map((i) => `<path d="M${i ? 55 : 45} ${88 - j * 39} Q${i ? 78 : 22} ${82 - j * 39} ${i ? 77 : 23} ${69.5 - j * 39} Q${i ? 78 : 22} ${55 - j * 39} 50 ${50 - j * 39}" class="${stops[j] === i ? 'used' : advance && chapter === j ? 'available' : ''}"/>`).join('')).join('')}</svg>${nodes + forks}</div>
+  return `<div class="route"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${[0, 1].map((j) => [0, 1].map((i) => `<path d="M${i ? 55 : 45} ${88 - j * 39} Q${i ? 78 : 22} ${82 - j * 39} ${i ? 77 : 23} ${69.5 - j * 39} Q${i ? 78 : 22} ${55 - j * 39} 50 ${50 - j * 39}" class="${stops[start + j] === i ? 'used' : advance && chapter === start + j ? 'available' : ''}"/>`).join('')).join('')}</svg>${nodes + forks}</div>
  <div class="itinerary"><b>${advance ? '选择一条路前往' + chapters[chapter + 1].title : intro ? '新手关 · 初次集结' : c.place + ' · ' + c.modifier}</b>
  <p>${advance ? '点亮起的节点领取对应奖励，另一条路将关闭。' : intro ? '先将三名盾卫合为一名二星单位。' : c.desc + (boon() ? ' 本战护盾 +' + boon() + '。' : '')}</p></div>
  ${advance ? '' : btn('dismiss', '返回战场', 'action green')}`
@@ -1079,8 +1082,8 @@ function recruit(k, sourceId) {
   openPanel('map')
 }
 function resultTip(win) {
-  return `<div class="victory">${sym(win ? 'flame' : 'armor')}<h4>${win ? '穿越三章 · 烽火长明' : '远征生命 −20　剩余 ' + hp}</h4>
- <p>${win ? '火炬已经抵达熔心之门。本次样稿到此结束。' : hp ? '试试给前排佩戴圆盾，或让远攻单位持炬。' : '远征生命耗尽，可以重新集结。'}</p></div>
+  return `<div class="victory">${sym(win ? 'flame' : 'armor')}<h4>${win ? '穿越五章 · 烽火长明' : '远征生命 −20　剩余 ' + hp}</h4>
+ <p>${win ? '火炬已经抵达天穹星盘。本次样稿到此结束。' : hp ? '试试给前排佩戴圆盾，或让远攻单位持炬。' : '远征生命耗尽，可以重新集结。'}</p></div>
  ${btn(win || !hp ? 'reset' : 'retry', win || !hp ? '再来一局' : '重新布阵', 'action green')}`
 }
 const grid = $('grid')

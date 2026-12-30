@@ -101,8 +101,11 @@ for (const variant of expanded
     console.log(variant, key, length / 3, layers.length, Math.ceil(output.length / 1024) + ' KB')
   }
   if (scene)
-    for (const name of ['court', 'moon', 'lava']) {
+    for (const name of ['court', 'moon', 'lava', 'frost', 'storm']) {
       const webp = await readFile(new URL('../../' + name + '.webp', folder))
+      // 章节列表只显示上半幅地标，进入对应战场后再加载大图。
+      const thumb = await sharp(webp).resize(360, 320, { position: 'top' }).webp({ quality: 79 }).toBuffer()
+      await writeFile(new URL(name + '-thumb.webp', folder), thumb)
       await writeFile(
         new URL(name + '.js', folder),
         `Terrain.texture("${name}","data:image/webp;base64,${webp.toString('base64')}")\n`

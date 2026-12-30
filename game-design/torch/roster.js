@@ -102,6 +102,26 @@ const chapters = [
       ['nogr', 4, 2],
     ],
   },
+  {
+    id: 'frost',
+    title: '霜脊圣堂',
+    place: '霜冠之门',
+    num: '四',
+    modifier: '极寒侵袭',
+    counter: '给高攻单位配护盾',
+    desc: '每 5 秒寒潮袭击攻击最高的 2 人，造成 65 点法术伤害，攻速降低 35% 持续 2.5 秒。护盾可完全抵挡。',
+    units: [['ufro', 2, 0], ['hsor', 4, 1], ['nnsw', 1, 1], ['uske', 1, 2], ['ntrg', 4, 2]],
+  },
+  {
+    id: 'storm',
+    title: '雷暴天穹',
+    place: '天穹星盘',
+    num: '五',
+    modifier: '连锁落雷',
+    counter: '高魔法单位分散站位',
+    desc: '每 5 秒落雷锁定当前魔法最高者，向 1.6 格内跳跃，最多击中 3 人，每人受到 100 点法术伤害。分散站位可截断闪电。',
+    units: [['Ofar', 2, 0], ['hgry', 4, 1], ['oshm', 1, 1], ['hspt', 1, 2], ['hkni', 4, 2]],
+  },
 ]
 const types = {
   // 名称、定位、生命、攻击、护甲、魔抗、射程、技能图标、技能名、技能效果、升星分支
@@ -399,6 +419,7 @@ function stats(u) {
     if (i !== null)
       for (const k of ['aura', 'barrier', 'leech', 'shred', 'opening', 'arcane', 'splash', 'slow', 'mend'])
         if (gear[i][k]) t[k] = (t[k] || 0) + gear[i][k]
+  if (t.mend && Adventure.modern?.()) t.mend = Math.max(...u.items.map((i) => Training.mend[i] || 0))
   if (!t.cost) t.regen = t.mana = 0
   else t.mana = Math.min(100, t.mana)
   if (!boostsSpell(t)) t.power = 0
@@ -427,6 +448,8 @@ function garrison(n, intro) {
         [[9], [10], []],
         [[12], [], [9, 11], [10], []],
         [[13, 14], [12], [], [9], [11]],
+        [[39, 14], [38], [], [11], [9]],
+        [[41, 14], [12], [], [39], [9]],
       ][n]
   return army.map(([key, col, row], i) => ({
     ...unit(50 + i, key, row * board.columns + col, loadout[i], true),

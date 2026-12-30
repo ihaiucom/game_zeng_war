@@ -5,10 +5,10 @@ import assert from 'node:assert/strict'
 import { base, table } from './torch-sources.mjs'
 const root = new URL('../torch/', import.meta.url)
 const src = (name) => readFileSync(new URL(name + '.js', root), 'utf8')
-const { roster, nativeSkills, castKeys, auras, trialStatus, knockups } = vm.runInNewContext(
-  ['roster', 'factions'].map(src).join('\n') +
-    '\n;({roster,nativeSkills,castKeys,auras,trialStatus,knockups})',
-  { location: { search: '' }, URLSearchParams }
+const { roster, nativeSkills, castKeys, auras, trialStatus, knockups, Training } = vm.runInNewContext(
+  ['roster', 'factions', 'training'].map(src).join('\n') +
+    '\n;({roster,nativeSkills,castKeys,auras,trialStatus,knockups,Training})',
+  { location: { search: '' }, URLSearchParams, Adventure: { modern: () => true } }
 )
 const [units, skills] = await Promise.all(['units', 'skills'].map(table))
 const assets = JSON.parse(src('art/mesh/effects').split('const effectAssets=')[1])
@@ -50,12 +50,15 @@ const els = {
 const targetArt = {
   Edem: '目标头部灼烧',
   ninf: '目标头部灼烧',
-  Ekee: '全队三波治疗星光',
+  Ekee: '范围三波治疗星光',
   Udea: '亡魂弹道和命中特效',
   ugar: '收翼与石像形态',
 }
 const rows = []
-for (const [k, t] of Object.entries(roster)) {
+for (const [k, original] of Object.entries(roster)) {
+  const t = { ...original }
+  const unit = { key: k, level: 10, rank: 3 }
+  Training.adjust(t, unit)
   const u = units.find((o) => o.id === k)
   const ids = [nativeSkills[k]?.[0], auras[k]?.[0]].filter(Boolean)
   if (!ids.length) {
@@ -78,7 +81,12 @@ for (const [k, t] of Object.entries(roster)) {
     targetArt[k],
     t.passive?.name,
   ].filter(Boolean)
-  const text = t.text + (t.passive ? ' ' + t.passive.name + ' · ' + t.passive.note + '。' : '')
+  let text = t.text + (t.passive ? ' ' + t.passive.name + ' · ' + t.passive.note + '。' : '')
+  if (t.healBase) {
+    const enemy = { ...original }
+    Training.adjust(enemy, { ...unit, enemy: true })
+    text += ' 敌军基础治疗量为 ' + enemy.healBase + ' 点。'
+  }
   const book = '[' + t.name + '](http://127.0.0.1:4180/torch/index.html?book=' + k + ')'
   rows.push(
     '| ' +
@@ -128,7 +136,7 @@ for (const id of [
 const head = [
   '# 携炬远征 · 兵种技能核对表',
   '',
-  '点击兵种名进入本机图鉴，点「技能」试放。原技能链接打开本机资源库。表中记录远征实际采用的技能，包含玩家和敌方的同名兵种。',
+  '点击兵种名进入本机图鉴，点「技能」试放。原技能链接打开本机资源库。表中列出成长战役的基础技能，等级与星级带来的额外效果可在图鉴查看。治疗技能另列敌军的单次或每跳基础治疗量。',
   '',
   '共 ' +
     rows.length +

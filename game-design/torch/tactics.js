@@ -262,6 +262,7 @@ const Tactics = (() => {
       'armor',
       'faerie',
       'clapSlow',
+      'coldFront',
       'chill',
       'taunted',
     ].find((id) => effect(o, id) && !o.fight?.airborne)

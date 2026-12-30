@@ -203,7 +203,7 @@ const Training = (() => {
     const local = bases(army)
     pick(local)
     pick(roots.filter((k) => !local.includes(k)))
-    if (c === 2 && n.kind === 'elite' && !used)
+    if (c >= 2 && n.kind === 'elite' && !used)
       pick([...heroes].filter((k) => team.some((o) => canLead(o, k))))
     if (cards.length < 3) pick(roots)
     return Road.shuffled(cards, r)
@@ -219,32 +219,37 @@ const Training = (() => {
           ? n.row >= 7 || u.leader || (n.row >= 3 && u === list[0])
             ? 2
             : 1
-          : c === 2 && u === list[0]
+          : c >= 2 && u === list[0]
             ? 3
             : 2
-      u.level = Math.max(u.level, 1 + c * 3 + Math.floor(n.row / 4) + (u.leader ? 1 : 0))
+      const baseLevel = [1, 4, 7, 8, 9][c]
+      u.level = Math.min(10, Math.max(u.level, baseLevel + Math.floor(n.row / 4) + (u.leader ? 1 : 0)))
       // 敌军已从关卡曲线获得数值成长。等级只额外决定技能，不重复乘玩家星级。
       // 调整无治疗开局和首领随从的压力；第一章先给基础兵攒经验。
       const earlyBoss = c === 0 && n.kind === 'boss'
       if (u.guard) u.rank = 1
-      u.lifeScale *= (earlyBoss ? 0.78 : [0.96, 0.85, 0.83][c]) * (u.guard ? 0.68 : 1)
-      u.attackScale *= (earlyBoss ? 0.77 : [0.91, 0.83, 0.81][c]) * (u.guard ? 0.65 : 1)
+      u.lifeScale *= (earlyBoss ? 0.78 : [0.96, 0.85, 0.83, 0.85, 0.87][c]) * (u.guard ? 0.68 : 1)
+      u.attackScale *= (earlyBoss ? 0.77 : [0.91, 0.83, 0.81, 0.81, 0.82][c]) * (u.guard ? 0.65 : 1)
     }
     return list
   }
-  const limitGear = (i, c) => (!gear[i].mend && !gear[i].leech) || c === 2 || (c === 1 && i === 34)
+  const limitGear = (i, c) => (!gear[i].mend && !gear[i].leech) || c >= 2 || (c === 1 && i === 34)
   const torchText = (role) =>
     modern() && role === '支援' ? '第 3 秒保护两名伤势最重的队友，各 +55 护盾' : torch[role]
+  // 同一兵种的远征军与驻军分别平衡。面板和战斗都读取每次（每跳）的治疗量。
+  const cures = {
+    hmpr: [120, 90, (n) => `为 3 格内生命低于 65% 的友军治疗 ${n} 点。`],
+    nfsp: [105, 80, (n) => `优先净化 3 格内一名队友，否则治疗生命低于 55% 的友军 ${n} 点。`],
+    odoc: [45, 35, (n) => `两名低于七成生命的友军靠近时放置治疗结界，1.5 格内回复两次，每次 ${n} 点。`],
+    edoc: [45, 35, (n) => `使 2.5 格内低于六成生命的友军在 4 秒内每秒恢复 ${n} 点，不与已有回春叠加。`],
+    Ekee: [36, 28, (n) => `至少两名友军生命低于 65% 时引导三波，3 格内友军每波恢复 ${n} 点。沉默或硬控可打断。`],
+    Hpal: [175, 130, (n) => `治疗 3 格内生命低于 45% 的友军 ${n} 点，并使其免伤 0.85 秒。`],
+    Oshd: [145, 110, (n) => `治疗生命低于六成的友军 ${n} 点，弹至其 2 格内另外两名伤员，每跳衰减 30%。`],
+    Udea: [160, 120, (n) => `优先治疗生命低于半数的友军 ${n} 点，否则造成 165 点法术伤害。`],
+  }
+  const mend = { 24: 60, 25: 110, 34: 55, 38: 60 }
   const text = {
     hspt: '每次命中燃烧最多 15 点魔法，造成等量法术伤害并获得等量护盾。',
-    hmpr: '为 3 格内生命低于 65% 的友军治疗 90 点。',
-    nfsp: '优先净化 3 格内一名队友，否则治疗生命低于 55% 的友军 80 点。',
-    odoc: '两名低于七成生命的友军靠近时放置治疗结界，1.5 格内回复两次，每次 35 点。',
-    edoc: '使 2.5 格内低于六成生命的友军在 4 秒内每秒恢复 35 点，不与已有回春叠加。',
-    Ekee: '至少两名友军生命低于 65% 时引导三波，3 格内友军每波恢复 28 点。沉默或硬控可打断。',
-    Hpal: '治疗 3 格内生命低于 45% 的友军 130 点，并使其免伤 0.85 秒。',
-    Oshd: '治疗生命低于六成的友军 110 点，弹至其 2 格内另外两名伤员，每跳衰减 30%。',
-    Udea: '优先治疗生命低于半数的友军 120 点，否则造成 165 点法术伤害。',
     owyv: '每第三击令目标中毒并重伤 3 秒，每秒受到 52 点伤害，受疗降低 40%。',
     uabo: '每两击使 1.6 格内的敌人感染瘟疫，每秒 44 点伤害，重伤 3 秒。',
     umtw: '每三击使目标周围 1.5 格内敌人受到 3 次瘟疫伤害，每次 46 点，附带重伤。',
@@ -265,6 +270,11 @@ const Training = (() => {
       r = rank(u)
     t.level = lv
     t.stars = r
+    if (cures[k]) {
+      const [ally, enemy, describe] = cures[k]
+      t.healBase = u.enemy ? enemy : ally
+      t.text = describe(t.healBase)
+    }
     if (text[k]) t.text = text[k]
     if (k === 'ndqn') {
       t.skill = '寂静咒 · 灼魂锁链'
@@ -373,7 +383,7 @@ const Training = (() => {
       return (
         (i === 24 || i === 34 ? '第二' : '第三') +
         '章开放 · 每第三击为生命低于 55% 的队友治疗 ' +
-        (i === 25 ? 85 : i === 38 ? 60 : 45) +
+        mend[i] +
         '，同目标冷却 5 秒。'
       )
     return gear[i].text
@@ -383,6 +393,7 @@ const Training = (() => {
     fuseTip,
     retrainTip,
     gearText,
+    mend,
     lines,
     roots,
     heroes,

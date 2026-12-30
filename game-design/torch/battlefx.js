@@ -888,11 +888,11 @@ const BattleFX = (() => {
         for (let i = 0; i < 16; i++) {
           const age = (t * 0.09 + i * 0.723) % 1
           const pos = camera.ground(0.02 + ((i * 0.377) % 1), 0.21 + ((i * 0.517) % 0.84))
-          const c = chapter === 0 ? gold : chapter === 1 ? ice : heat
+          const c = chapter === 1 || chapter === 3 ? ice : chapter === 2 ? heat : gold
           glow(
             pos[0] + 0.035 * Math.sin(i * 9 + age * 5),
             pos[1],
-            0.34 * age,
+            0.34 * (chapter === 3 ? 1 - age : age),
             0.012,
             c,
             0.48 * Math.sin(age * Math.PI)

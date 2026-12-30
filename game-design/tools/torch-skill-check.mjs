@@ -374,8 +374,61 @@ try {
     const { run } = JSON.parse(localStorage['torch.run.v1'])
     return [run.phase, run.report.units.length, frames]
   })
-  assert(['win', 'lose', 'fail'].includes(finale[0]) && finale[1] === 10 && finale[2] < 2200)
+  assert(['reward', 'lose', 'fail'].includes(finale[0]) && finale[1] === 10 && finale[2] < 2200)
   console.log('七次人口解锁、8 格候补、满编换人、10 对 12 首领战通过', finale)
+  // 原三章结算可以直接续征，普通第三章首领胜利仍走一次招募。
+  const oldWin = await atNode(2, 0, true)
+  oldWin.run.phase = 'win'
+  oldWin.run.log = Array(30).fill('已通过')
+  oldWin.party[0].life = 0.63
+  oldWin.choices = null
+  await resume(oldWin)
+  await click('extendRun')
+  await ready()
+  assert.deepEqual(await page.evaluate(() => [chapter, limit, party[0].life, document.body.dataset.chapter]), [3, 10, 0.63, 'frost'])
+  await resume(await atNode(2, 0, true))
+  await click('take:skip')
+  await click('travel:next')
+  await ready()
+  assert.equal(await page.evaluate(() => chapter), 3)
+  for (const c of [3, 4]) {
+    const visit = await atNode(c, 0, true)
+    visit.choices = null
+    visit.run.phase = 'visit'
+    visit.run.trail = c === 3 ? [0, 1, 4, 7, 10] : [0, 2, 5, 8, 11]
+    await resume(visit)
+    await click('visitChoice:0')
+    await page.reload()
+    await ready()
+    const sigil = await page.evaluate(() => Adventure.sigil())
+    assert.equal(sigil, c === 3 ? 'ember' : 'rod')
+    const saved = await atNode(c, 0, true)
+    // 放大队伍属性保证进入胜利结算，难度曲线由 torch-check 单独模拟。
+    Object.assign(saved.run, {
+      log: Array(c * 10 + 9).fill('已通过'), phase: 'prep', difficulty: 0,
+      attack: 125, health: 1600, xp: full.run.xp, sigil,
+    })
+    Object.assign(saved, { choices: null, limit: 10, party: full.party, serial: full.serial })
+    await resume(saved)
+    const result = await page.evaluate(() => {
+      act('fight')
+      let frames = 0, raged = false
+      while (mode === 'battle' && frames < 2200) {
+        window.fightFrame(1000 + frames++ * 40)
+        if (foes[0]?.fight?.raged) raged = true
+      }
+      const { run } = JSON.parse(localStorage['torch.run.v1'])
+      return [run.phase, run.log.length, raged, document.body.dataset.chapter]
+    })
+    assert.deepEqual(result, c === 3 ? ['reward', 39, true, 'frost'] : ['win', 50, true, 'storm'])
+    if (c === 3) {
+      await click('take:skip')
+      await click('travel:next')
+      await ready()
+      assert.deepEqual(await page.evaluate(() => [chapter, !!Adventure.sigil()]), [4, false])
+    }
+  }
+  console.log('旧通关续征、两章奇遇存档、首领半血变招、五十层结算通过')
   await resume(initial)
   const fixture = await page.evaluate(() => {
     const s = JSON.parse(localStorage['torch.run.v1'])

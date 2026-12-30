@@ -67,6 +67,8 @@ const { factions, Road, roster, gear, unit, lootPool, campaignParty } = vm.runIn
   '({factions,Road,roster,gear,unit,lootPool,campaignParty})',
   sim
 )
+const chapterCount = vm.runInContext('chapters.length', sim)
+assert.equal(chapterCount, 5)
 const voices = vm.runInContext(source('art/audio/voices') + '\nunitVoices', sim)
 const audioNames = new Set()
 const checkSound = (name) => {
@@ -101,19 +103,21 @@ for (const [c, limits] of [
   [3, 4, 4, 4, 5, 5],
   [6, 6, 6, 6, 7, 7],
   [8, 8, 9, 9, 10, 10],
+  [10, 10, 10, 10, 10, 10],
+  [10, 10, 10, 10, 10, 10],
 ].entries()) {
   limits.forEach((value, wins) => assert.equal(Road.deploymentLimit(c, wins), value))
-  assert.equal(Road.deploymentLimit(c, 10, true), [6, 8, 10][c])
+  assert.equal(Road.deploymentLimit(c, 10, true), [6, 8, 10, 10, 10][c])
   for (let d = 0; d < 3; d++) {
     const boss = Road.enemies({ row: 9, kind: 'boss', formation: 0, seed: 18 }, c, d)
-    assert.equal(boss.length, [5, 8, 10 + d][c])
+    assert.equal(boss.length, [5, 8, 10 + d, 10 + d, 10 + d][c])
     assert.equal(boss.filter((u) => u.boss).length, 1)
     assert.equal(new Set(boss.map((u) => u.pos)).size, boss.length)
   }
 }
 const coverage = new Set(),
   players = new Set()
-for (let c = 0; c < 3; c++) {
+for (let c = 0; c < chapterCount; c++) {
   const enemies = Road.catalog(c)
   for (const u of enemies) coverage.add(u.key)
   for (let seed = 1; seed <= 128; seed++) {
@@ -134,7 +138,7 @@ for (let c = 0; c < 3; c++) {
         assert(Number.isInteger(u.pos) && u.pos >= 0 && u.pos < 18)
       }
       if (n.kind === 'fight' || n.kind === 'elite') {
-        const [min, max] = (n.kind === 'fight' ? [[3, 5], [5, 7], [7, 9]] : [[4, 5], [6, 8], [9, 10]])[c]
+        const [min, max] = (n.kind === 'fight' ? [[3, 5], [5, 7], [7, 9], [8, 10], [9, 11]] : [[4, 5], [6, 8], [9, 10], [9, 11], [10, 11]])[c]
         assert(enemy.length >= min && enemy.length <= max, [n.kind, c, n.row, enemy.length].join('/'))
       }
       const items = enemy.flatMap((u) => u.items).filter((i) => i !== null)
@@ -276,7 +280,7 @@ assert.equal(fxAPI.swell(0.36, 0.3), 1.3)
   a.pos = -2
   assert(!Road.canPromote(a))
   const rates = []
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < chapterCount; c++) {
     let matches = 0
     for (let i = 0; i < 1000; i++) {
       const route = Road.build(i, c)
@@ -537,7 +541,7 @@ console.log(
 sim.Adventure.modern = () => true
 const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
 // 固定阵容、装备和路线，对比各层主力的实战属性。首领有独立编队，只比较难度档。
-for (let c = 0; c < 3; c++) {
+for (let c = 0; c < chapterCount; c++) {
   const previous = []
   for (let row = 0; row < Road.floors; row++) {
     const kind = row === Road.floors - 1 ? 'boss' : 'fight'
@@ -670,6 +674,65 @@ for (let c = 0; c < 3; c++) {
 function trained(id, k, pos, lv = 8, rank = 3) {
   return { ...unit(id, k, pos), level: lv, rank }
 }
+// 基础回复量、战斗实际施放与面板保持一致。区域技能一次能照顾两名伤兵。
+for (const [key, base, enemyBase] of [
+  ['hmpr', 120, 90], ['nfsp', 105, 80], ['odoc', 45, 35], ['edoc', 45, 35],
+  ['Ekee', 36, 28], ['Hpal', 175, 130], ['Oshd', 145, 110], ['Udea', 160, 120],
+]) {
+  const caster = trained(1, key, 14)
+  const ally = stats(caster)
+  assert.equal(ally.healBase, base)
+  assert(ally.text.includes(base + ' 点'))
+  assert.equal(stats({ ...caster, enemy: true }).healBase, enemyBase)
+  const hurt = [8, 9].map((pos, i) => ({ ...trained(i + 2, 'ogru', pos), life: 0.26 }))
+  probe([caster, ...hurt], [dummy(101, 15)], () => {
+    caster.fight.mp = 100
+    return caster.fight.healed > 0
+  }, 3)
+  assert.equal(caster.fight.healed, base * (['odoc', 'Ekee'].includes(key) ? 2 : 1), key)
+}
+for (const [id, value] of [[24, 60], [25, 110], [34, 55], [38, 60]]) {
+  const bearer = { ...trained(1, 'hrif', 3), items: [id, null, null] }
+  assert.equal(stats(bearer).mend, value)
+  assert(Training.gearText(id).includes(value + '，'))
+  const ally = { ...trained(2, 'ogru', 13), life: 0.52 }
+  const target = dummy(101, 15)
+  probe([bearer, ally], [target], () => {
+    target.fight.stun = 30
+    return bearer.fight.healed > 0
+  }, 1)
+  assert.equal(bearer.fight.healed, value)
+}
+assert.equal(stats(unit(1, 'hrif', 3, [24, 25, 34])).mend, 110)
+// 固定站位，隔离章机制。前两名攻击最高，首名带盾；最后一位远离前三人。
+for (const [c, sigil, hit] of [[3, null, 1], [3, 'ember', 0], [4, null, 3], [4, 'rod', 1]]) {
+  sim.Adventure.sigil = () => sigil
+  const team = [12, 13, 14, 17].map((pos, i) => trained(i + 1, 'hrif', pos))
+  const target = dummy(101, 15)
+  probe(team, [target], () => {
+    target.fight.stun = 30
+    for (const o of team) o.fight.stun = 30
+    if (c === 3) team[0].fight.shield = 50
+    return team[0].fight.now >= 5.9
+  }, c)
+  assert.equal(team.filter((o) => o.fight.hp < o.fight.max).length, hit)
+  if (c === 3) assert.equal(team.filter((o) => o.fight.effects.has('coldFront')).length, hit)
+  assert.equal(team.at(-1).fight.hp, team.at(-1).fight.max)
+}
+delete sim.Adventure.sigil
+// 首领半血后，寒潮选四人，落雷沿相邻格命中五名不同的单位。
+for (const c of [3, 4]) {
+  const team = [12, 13, 14, 15, 16, 17].map((pos, i) => trained(i + 1, 'hrif', pos))
+  const boss = { ...dummy(101, 15), boss: true }
+  probe(team, [boss], () => {
+    boss.fight.raged = true
+    boss.fight.stun = 30
+    for (const o of team) o.fight.stun = 30
+    return team[0].fight.now >= 6.2
+  }, c)
+  assert.equal(team.filter((o) => o.fight.hp < o.fight.max).length, c === 3 ? 4 : 5)
+}
+console.log('8 种治疗技能、4 件治疗装备、寒潮护盾与落雷跳跃验证通过')
 {
   const shield = trained(1, 'hfoo', 10),
     rifle = trained(2, 'hrif', 16)
@@ -749,7 +812,9 @@ function journey(f, seed, d, lane, trace = false) {
   const rank = Training.rank
   const ranged = (o) => roster[o.key].range > 1
   const count = (k) => army.filter((o) => o.key === k && o.rank === 1).length
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < chapterCount; c++) {
+    let sigil
+    sim.Adventure.sigil = () => sigil
     const route = Road.build(seed, c)
     let chapterWins = 0
     let n = route[0]
@@ -827,7 +892,7 @@ function journey(f, seed, d, lane, trace = false) {
         gold += Road.bounty(n)
         shield = 0
         chapterWins++
-        if (c === 2 && n.kind === 'boss') break
+        if (c === chapterCount - 1 && n.kind === 'boss') break
         const choices = Training.draw(n, army, f, c, heroes)
         const value = (k) =>
           (Training.heroes.has(k) ? 100 : 0) +
@@ -847,7 +912,7 @@ function journey(f, seed, d, lane, trace = false) {
         }
       } else if (n.kind === 'camp') {
         if (army.some((o) => o.life < 0.65)) army.forEach((o) => restoreLife(o, 1))
-        else if (n.row === 2)
+        else if (n.lane === 0 && n.row <= 2)
           inventory.push(
             Road.shuffled(
               lootPool.filter((k) => !inventory.includes(k) && Training.limitGear(k, c)),
@@ -863,6 +928,8 @@ function journey(f, seed, d, lane, trace = false) {
             gold -= 115
           } else shield += 220
         }
+        if (c === 3) sigil = 'ember'
+        if (c === 4) sigil = 'rod'
         if (c === 2) {
           if (gold >= 165) {
             attack += 15
@@ -883,7 +950,7 @@ function journey(f, seed, d, lane, trace = false) {
       n = route[n.next.find((i) => route[i].col === lane) ?? n.next[0]]
     }
   }
-  return { steps: 30, fallen, heroes }
+  return { steps: chapterCount * Road.floors, fallen, heroes }
 }
 const samples = Number(process.env.SAMPLES || 6)
 const progress = new Map()
@@ -908,6 +975,8 @@ if (samples > 0)
     }
   }
 for (const [level, results] of progress) {
-  const reached = [10, 20, 30].map((n) => results.filter((o) => o.steps >= n).length)
+  const reached = Array.from({ length: chapterCount }, (_, c) =>
+    results.filter((o) => o.steps >= (c + 1) * Road.floors).length
+  )
   console.log(Road.levels[level].name, results.length, '局，按章通过', reached.join(' / '))
 }

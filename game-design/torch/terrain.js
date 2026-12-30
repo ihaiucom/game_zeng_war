@@ -1,7 +1,7 @@
 'use strict'
 // 场景与角色共用 WebGL 上下文。地表、台阶、立面使用章节原画作投影纹理，边景用独立立体模型。
 const Terrain = (() => {
-  const themes = ['court', 'moon', 'lava']
+  const themes = ['court', 'moon', 'lava', 'frost', 'storm']
   const layout = [
     // 模型、左右距边缘位置、脚底、尺寸（占屏幕宽的百分比）、朝向、随风摆幅
     [
@@ -31,6 +31,19 @@ const Terrain = (() => {
       ['rock', 0.6, 82, 3.5, 0.2],
       ['brazier', 1.9, 88, 5.4, 0.5],
       ['rock', 3, 99.8, 4.7, 1.5],
+    ],
+    [
+      ['crystal', 2.8, 25, 9, 0.7],
+      ['rock', 2, 36, 3.4, 1.3],
+      ['crystal', 0.8, 56, 5, 0.9],
+      ['rock', 1.2, 82, 4, 0.6],
+      ['crystal', 4.8, 98, 9.8, 1.6],
+    ],
+    [
+      ['banner', 7.5, 18.7, 18, 1.7, 0.6],
+      ['column', 2.2, 25, 11, 1.55],
+      ['column', 0.6, 91, 9, 1.55],
+      ['crystal', 4.5, 100, 4.8, 0.8],
     ],
   ]
   const skies = new Map()
@@ -117,9 +130,15 @@ const Terrain = (() => {
      float wave=sin(uv.y*230.+uv.x*23.+1.7*sin(uv.x*45.+time*.68)-time*1.5);
      float rim=smoothstep(.08,.18,uv.y)*outer;
      c+=vec3(.028,.079,.093)*rim*pow(max(0.,wave),4.);
-   }else{
+   }else if(chapter==2){
      float heat=.5+.26*sin(time*2.05+uv.y*30.)+.2*sin(time*3.8+uv.x*29.);
      c+=vec3(.105,.026,.005)*outer*heat*max(0.,c.r-c.b);
+   }else if(chapter==3){
+     float ice=smoothstep(.81,1.,sin(uv.x*56.+uv.y*28.-time*.88));
+     c+=vec3(.025,.067,.082)*ice*outer*max(0.,c.b-c.r);
+   }else{
+     float sun=.5+.5*sin(time*1.3+uv.x*7.);
+     c+=vec3(.085,.044,.01)*sun*outer*max(0.,c.r-c.b);
    }
    color=vec4(c*light,1.);
  }`
@@ -189,7 +208,7 @@ const Terrain = (() => {
 
       const vertices = []
       const quad = (a, b, c, d) => vertices.push(...a, ...b, ...c, ...a, ...c, ...d)
-      const wall = [0.19, 0.185, 0.192][index]
+      const wall = [0.19, 0.185, 0.192, 0.215, 0.19][index]
 
       // 反投影取得地面坐标。中部保持平整，外侧岩脊与远处立面在深度方向有起伏。
       function point(u, v) {

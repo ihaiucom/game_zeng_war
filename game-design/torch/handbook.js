@@ -72,7 +72,7 @@ const Handbook = (() => {
       heading(
         'star',
         '三星英雄',
-        Training.modern() ? '第三章精锐 · 同族三星晋升' : '二星胜 4 场 · 精锐或首领战晋升'
+        Training.modern() ? '第三章起 · 精锐战晋升同族三星' : '二星胜 4 场 · 精锐或首领战晋升'
       ) +
       `<div class="enemy-shelf">${f.heroes.map((k) => entry(k)).join('')}</div></div>` +
       (mode === 'prep' && !claim && (Adventure.mayEdit() || historyStack.some(([k]) => k === 'launch'))
@@ -173,7 +173,7 @@ const Handbook = (() => {
               ? '三星可选转职'
               : origin
                 ? '转职来源'
-                : '第三章精锐 · 同族三星晋升'
+                : '第三章起 · 精锐战晋升同族三星'
             : t.next
               ? '三合一 · 升星方向'
               : t.hero

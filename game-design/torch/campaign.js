@@ -43,6 +43,7 @@ const Adventure = (() => {
     }
   }
   const current = () => route[run?.trail.at(-1)]
+  const totalFloors = chapters.length * Road.floors
   const progress = () => chapter * Road.floors + run.trail.length
   // 路径包含当前节点。奖励领完才将这一战计入已解锁人口，旧存档也能据此补齐。
   function chapterWins(includeCurrent) {
@@ -96,6 +97,8 @@ const Adventure = (() => {
       run?.attack ? '全队攻击 +' + run.attack : '',
       run?.health ? '全队生命 +' + run.health : '',
       run?.shield ? '开场护盾 +' + run.shield : '',
+      run?.sigil === 'ember' ? '霜火余烬 · 首次寒潮无效' : '',
+      run?.sigil === 'rod' ? '避雷星石 · 落雷不再跳跃' : '',
     ]
       .filter(Boolean)
       .join('　')
@@ -310,7 +313,8 @@ const Adventure = (() => {
     foes = enemies(n, chapter, run.difficulty)
     setPhase(foes.length ? 'prep' : 'visit')
     display()
-    if (foes.length && progress() > 1)
+    if (n.row === 0 && chapter >= 3) notify(chapters[chapter].modifier + ' · ' + chapters[chapter].counter)
+    else if (foes.length && progress() > 1)
       notify(n.name + ' · ' + Road.types[n.kind][0] + (run.shield ? '　护盾 +' + run.shield : ''))
   }
   function chooseNext(message) {
@@ -416,7 +420,7 @@ const Adventure = (() => {
     }
     if (n.kind === 'camp') {
       if (hp < 100 || wounded) heal()
-      if (n.lane === 0 && n.row === 2 && loot.length) item(loot[0])
+      if (n.lane === 0 && n.row <= 2 && loot.length) item(loot[0])
       guard()
       add('操练阵型', '本局全队生命上限 +45', { health: 45 })
     }
@@ -437,9 +441,15 @@ const Adventure = (() => {
         if (hp < 100 || wounded) heal()
         add('月井祝祷', '本局全队生命上限 +95', { health: 95 }, 115)
         add('收集月露', '下场全队护盾 +220', { shield: 220 })
-      } else {
+      } else if (chapter === 2) {
         add('重铸武器', '本局全队攻击 +15', { attack: 15 }, 165)
         add('淬火披甲', '本局全队生命上限 +60', { health: 60 })
+      } else if (chapter === 3) {
+        add('点燃余烬', '本章余下每战抵消第一次寒潮', { sigil: 'ember' })
+        add('分发热汤', '全队立即恢复 45% 生命，生命上限永久 +60', { restore: 0.45, health: 60 }, 140)
+      } else {
+        add('架设避雷针', '本章余下每战落雷仅击中首个目标，无法跳跃', { sigil: 'rod' })
+        add('引雷淬刃', '本局全队攻击 +18，仍需分散站位', { attack: 18 }, 175)
       }
     }
     return offers
@@ -451,6 +461,7 @@ const Adventure = (() => {
     if (o.effect.restore) party.forEach((u) => restoreLife(u, o.effect.restore))
     const e = o.effect
     if (e.item != null) kit.push(e.item)
+    if (e.sigil) run.sigil = e.sigil
     coins += e.coins || 0
     hp = Math.min(100, hp + (e.hp || 0))
     for (const k of ['health', 'attack', 'shield']) run[k] += e[k] || 0
@@ -461,7 +472,7 @@ const Adventure = (() => {
   function launch() {
     const selected = (yes) => `aria-pressed="${yes}"`
     return `<div class="oath">
-   <div class="brand">${sym('flame')}<h1>携炬远征</h1><span>穿过三座遗迹，点燃熔心之火</span></div>
+   <div class="brand">${sym('flame')}<h1>携炬远征</h1><span>穿过五座遗迹，在风暴之上点燃天火</span></div>
    <div class="vanguard">${[1, 0, 2]
      .map((i) => {
        const k = enabled ? Training.bases(draft)[i] : draft.lines[i][0]
@@ -488,6 +499,8 @@ const Adventure = (() => {
         '古树低语，愿意用一点生命换取力量吗？',
         '月光落入井中，泉水回应了队伍的愿望。',
         '炉火未熄，铁匠愿为全队再挥一次锤。',
+        '冰壁下还藏着一簇火种。留下余烬抵御寒潮，还是为伤员熬一锅热汤？',
+        '星石能将雷电引入地下，也能将它注入兵刃。',
       ][chapter],
     }
     return `<div class="visit-sign">${sym(Road.types[n.kind][1])}</div><p>${line[n.kind]}</p>
@@ -554,11 +567,13 @@ const Adventure = (() => {
   function inspect(n) {
     if (!n || !$('destination')) return
     focus = n
-    const nextChapter = advance && current().kind === 'boss'
+    const nextChapter = advance && current().kind === 'boss' && chapter < chapters.length - 1
     const canGo = status(n) === 'available'
     const units = enemies(n, chapter, run.difficulty)
     const lane = run.oldRoad ? null : Road.lanes[n.col]
-    const detail = units.length
+    const detail = nextChapter && chapters[chapter + 1].counter
+      ? chapters[chapter + 1].desc
+      : units.length
       ? units.length + ' 名 · ' + units.map(title).join('、') +
         (modern()
           ? ' · ' + [...new Set(units.map((o) => Tactics.profile(o).tag))].slice(0, 2).join(' / ')
@@ -568,10 +583,10 @@ const Adventure = (() => {
         ' 金'
       : {
           camp:
-            n.lane === 0 && n.row === 2
+            n.lane === 0 && n.row <= 2
               ? '恢复满血、领取装备、训练或获得护盾'
               : '伤兵恢复满血、训练或获得开战护盾',
-          event: ['古树契约或护送旅人', '向月井许愿，获得生命或护盾', '重铸武器或淬火披甲'][chapter],
+          event: ['古树契约或护送旅人', '向月井许愿，获得生命或护盾', '重铸武器或淬火披甲', '抵挡首轮寒潮或为全队疗伤', '截断连锁落雷或强化全队攻击'][chapter],
           cache: '挑选一件装备或带走金币',
           shop: '用金币购买装备、强化或补给',
         }[n.kind]
@@ -589,18 +604,23 @@ const Adventure = (() => {
     for (const b of $('atlas').querySelectorAll('button'))
       b.setAttribute('aria-pressed', b.dataset.do === 'focusNode:' + n.id)
     $('destination').innerHTML =
-      `<b>${n.row + 1} · ${n.name} <small>${hint}</small></b><p>${lane ? '<strong>' + lane.name + ' · ' + lane.note + '</strong><br>' : n.kind === 'boss' ? Road.bossTips[chapter] + '<br>' : ''}${detail}</p><div class="actions">
+      `<b>${n.row + 1} · ${n.name} <small>${hint}</small></b><p>${nextChapter && chapters[chapter + 1].counter ? '' : lane ? '<strong>' + lane.name + ' · ' + lane.note + '</strong><br>' : n.kind === 'boss' ? Road.bossTips[chapter] + '<br>' : ''}${detail}</p><div class="actions">
    ${btn('dismiss', advance ? '整备队伍' : mode === 'battle' ? '继续战斗' : '返回战场', 'action' + (advance ? '' : ' green'))}
    ${nextChapter ? btn('travel:next', '进入第' + chapters[chapter + 1].num + '章', 'action green') : advance ? (canGo ? btn('travel:' + n.id, units.length ? '前往布阵' : '前往' + Road.types[n.kind][0], 'action green') : btn('locate', '查看可选路线', 'action green')) : ''}
    </div>`
   }
+  function nextStage() {
+    run.oldRoad = false
+    delete run.sigil
+    route = Road.build(run.seed, ++chapter)
+    run.trail = []
+    limit = Math.max(limit, Road.deploymentLimit(chapter, 0))
+    enter(0)
+  }
   function travel(id) {
     if (!advance || nowPanel() !== 'map') return
     if (id === 'next' && current().kind === 'boss' && chapter < chapters.length - 1) {
-      run.oldRoad = false
-      route = Road.build(run.seed, ++chapter)
-      run.trail = []
-      enter(0)
+      nextStage()
     } else if (current().next.includes(+id)) enter(+id)
   }
   function guideBody() {
@@ -618,7 +638,7 @@ const Adventure = (() => {
    <small>${modern() ? '成长战役' : '旧版存档 · 新远征启用成长规则'} · ${storageOK ? '本机自动保存 · 撤退保留伤亡' : '存档不可用'}　#${run.seed}</small></div>`
   }
   function side() {
-    const state = run ? format() : '单人战役　/　三章三十层'
+    const state = run ? format() : '单人战役　/　五章五十层'
     $('guide').innerHTML = `<div class="eyebrow">${sym('flame')} ${state}</div><h1>携炬远征</h1>
   <p>${run ? faction.name + ' · ' + Road.levels[run.difficulty].name + '　' + current().name + '　' + run.wins + ' 胜 ' + run.losses + ' 败' : '选一个阵营出发。每次岔路都能查看敌情，再决定是迎战精锐，还是寻找补给。'}</p>
    <h3>远征之路</h3>
@@ -638,7 +658,7 @@ const Adventure = (() => {
                  `<p><b>${b.race} · ${b.name}　</b>${modern() && b.id === 'undead' ? '阵亡触发护盾与攻击成长' : b.text(b.power)}</p>`
              )
              .join('') || '<p>上阵两名同族单位激活羁绊</p>'
-         }<h3>远征记录</h3><p>已通过 ${run.log.length} / 30 层　精锐 ${run.elite}　英雄晋升 ${run.heroes}</p>`
+         }<h3>远征记录</h3><p>已通过 ${run.log.length} / ${totalFloors} 层　精锐 ${run.elite}　英雄晋升 ${run.heroes}</p>`
        : ''
    }`
   }
@@ -660,13 +680,14 @@ const Adventure = (() => {
   }
   function result() {
     const won = run.phase === 'win'
+    const extend = won && chapter < chapters.length - 1
     return `<div class="finale">${deployed()
       .map((u) => model(u.key))
       .join('')}</div>
-  <h4>${won ? '三座遗迹再次燃起炬火' : !party.length ? '全军覆没 · ' + current().name : '炬火熄灭于' + current().name}</h4>
-  <p class="note">${faction.name} · ${Road.levels[run.difficulty].name}　${run.log.length}/30 层　${run.wins} 胜 ${run.losses} 败</p>
+  <h4>${extend ? '烬铁要塞已攻克 · 前方还有两章' : won ? '天穹星盘再次燃起炬火' : !party.length ? '全军覆没 · ' + current().name : '炬火熄灭于' + current().name}</h4>
+  <p class="note">${faction.name} · ${Road.levels[run.difficulty].name}　${run.log.length}/${extend ? progress() : totalFloors} 层　${run.wins} 胜 ${run.losses} 败</p>
   <p>精锐 ${run.elite}　英雄晋升 ${run.heroes}　阵亡 ${run.casualties || 0}　装备 ${kit.length}</p>
-  ${report()}<div class="actions">${btn('replayRoute', '重走此路', 'action') + btn('launch', '新的远征', 'action green')}</div>${btn('records', '远征战绩', 'history-link')}`
+  ${report()}${extend ? btn('extendRun', '继续远征 · ' + chapters[chapter + 1].title, 'action green') : ''}<div class="actions">${btn('replayRoute', '重走此路', 'action') + btn('launch', '新的远征', 'action green')}</div>${btn('records', '远征战绩', 'history-link')}`
   }
   function page(k, a) {
     switch (k) {
@@ -683,11 +704,13 @@ const Adventure = (() => {
         return [
           '远征手册',
           `<div class="rules">
-   <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
+   <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败第五章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补替换场上单位时，候补会接手对方的装备，自带装备放入空槽，多出的退回背包。场上换位时装备跟人走。</p>
    <p>绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>${modern() ? Training.growthRule + Training.fusionRule + '第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。转职兵和英雄仍与原兵种共享等级。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一。</p>
-   <p>开局 3 人，每章单独计算胜场。第一章第 1、4 胜各加一人，击败首领升至 6 人。第二章第 4 胜升至 7 人，击败首领升至 8 人。第三章第 2、4 胜分别升至 9、10 人。候补共 8 格，点两侧箭头或横滑空位、标题翻页。</p>
+   <p>${modern() ? Training.growthRule + Training.fusionRule + '第二章起三星可花 90 金转职，第三章起，精锐战可晋升一位英雄，每局限一次。转职兵和英雄仍与原兵种共享等级。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一。</p>
+   <p>开局 3 人，每章单独计算胜场。第一章第 1、4 胜各加一人，击败首领升至 6 人。第二章第 4 胜升至 7 人，击败首领升至 8 人。第三章第 2、4 胜分别升至 9、10 人。第四、五章保持 10 人。候补共 8 格，点两侧箭头或横滑空位、标题翻页。</p>
+   <p>第四章 · 极寒侵袭　${chapters[3].desc}</p>
+   <p>第五章 · 连锁落雷　${chapters[4].desc}</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
    <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬${Training.torchText('支援')}。</p>
    <p>${modern() ? '第一章无战斗回血。第二章开放治疗转职，相同目标在两秒内连续受疗，后续效果降至 60%、35%。' : '主动治疗在友军生命低于 75% 时施放。'}伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
@@ -878,6 +901,12 @@ const Adventure = (() => {
           display()
         }
         break
+      case 'extendRun':
+        // 旧版第三章已结算，保留战绩与伤势，直接进入新章，不重复发奖。
+        if (panel === 'result' && run.phase === 'win' && current().kind === 'boss' && chapter < chapters.length - 1) {
+          nextStage()
+        }
+        break
       case 'replayRoute':
         if (over()) {
           draft = faction
@@ -913,13 +942,18 @@ const Adventure = (() => {
         )
     }
     if (foes[0]?.boss && !foes[0].fight)
-      return ['半血战吼 · 全军加速', '半血月盾 · 全军护盾', '半血暴走 · 熔火加速'][chapter]
+      return ['半血战吼 · 全军加速', '半血月盾 · 全军护盾', '半血暴走 · 熔火加速', '巨龙半血 · 寒潮锁定四人', '先知半血 · 落雷连击五人'][chapter]
+    if (chapter === 3) return '寒潮锁定高攻单位 · 护盾可挡'
+    if (chapter === 4) return run.sigil === 'rod' ? '避雷星石 · 落雷不再跳跃' : '落雷锁定高魔法单位 · 分散站位'
     if (party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三名合成一名'
     if (limit <= deployed().length && Adventure.shield()) return '开战护盾 +' + Adventure.shield()
     return ''
   }
   function label() {
-    return run ? `${current().row + 1}/${Road.floors} ${Road.types[current().kind][0]}` : '远征路线'
+    if (!run) return '远征路线'
+    const n = current()
+    const name = n.kind === 'fight' && chapter >= 3 ? chapters[chapter].modifier : Road.types[n.kind][0]
+    return `${n.row + 1}/${Road.floors} ${name}`
   }
   function addStats(t, u) {
     if (!run || !enabled || u.enemy || !u.id) return
@@ -945,6 +979,7 @@ const Adventure = (() => {
     afterRecruit,
     addStats,
     buffs,
+    sigil: () => run?.sigil,
     shield: () => (run ? run.shield + (Road.lanes[current().lane]?.shield || 0) : 0),
   }
 })()

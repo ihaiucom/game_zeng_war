@@ -38,6 +38,14 @@ body[data-chapter='lava'] {
   --scene: url(art/lava.webp);
   --glint: #ff8d3c;
 }
+body[data-chapter='frost'] {
+  --scene: url(art/frost.webp);
+  --glint: #c4efff;
+}
+body[data-chapter='storm'] {
+  --scene: url(art/storm.webp);
+  --glint: #efc38c;
+}
 body:before,
 body:after {
   content: '';
@@ -177,12 +185,13 @@ main {
 }
 .chapter-links {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 0.6em;
   margin-bottom: 1em;
 }
 .chapter-links > div,
 .chapter-links button {
+  grid-column: span 2;
   display: flex;
   position: relative;
   height: clamp(80px, 11.8vh, 140px);
@@ -202,13 +211,23 @@ main {
   transition: filter 0.25s;
 }
 .forest {
-  --pic: url(art/court.webp);
+  --pic: url(art/mesh/stage/court-thumb.webp);
 }
 .moon {
-  --pic: url(art/moon.webp);
+  --pic: url(art/mesh/stage/moon-thumb.webp);
 }
 .lava {
-  --pic: url(art/lava.webp);
+  --pic: url(art/mesh/stage/lava-thumb.webp);
+}
+.chapter-links > :nth-child(n + 4) {
+  grid-column: span 3;
+  background-size: auto, cover;
+}
+.chapter-links .frost {
+  --pic: url(art/mesh/stage/frost-thumb.webp);
+}
+.chapter-links .storm {
+  --pic: url(art/mesh/stage/storm-thumb.webp);
 }
 .chapter-links > div span,
 .chapter-links button span {

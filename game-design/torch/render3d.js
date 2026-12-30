@@ -103,7 +103,9 @@ const Torch3D = (() => {
      float luminance=dot(rgb,vec3(.25,.58,.17));
      vec3 tone=ambient.x<1.5?vec3(.74,.8,.62):ambient.x<2.5?vec3(.75,.87,1.06):vec3(1.,.67,.51);
      rgb=mix(rgb,vec3(luminance),.3)*tone+(ambient.x<1.5?vec3(.055,.071,.047):ambient.x<2.5?vec3(.10,.17,.24):vec3(.07,.035,.023));
-     if(ambient.x>2.5)rgb+=vec3(.085,.018,.002)*(.8+.16*sin(ambient.z*5.));
+     if(ambient.x>4.5)rgb=rgb*vec3(.95,.87,1.28)+vec3(.09,.04,.12);
+     else if(ambient.x>3.5)rgb=vec3(luminance)*vec3(.62,.84,1.)+vec3(.10,.18,.23);
+     else if(ambient.x>2.5)rgb+=vec3(.085,.018,.002)*(.8+.16*sin(ambient.z*5.));
    }
    color=vec4(rgb*state.z,state.z);
  }`

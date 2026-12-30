@@ -73,7 +73,9 @@ function startBattle() {
     slow = 0,
     finished = 0,
     lastFall = 0,
-    pulse = 3
+    pulse = 3,
+    forecastAt = chapter === 3 || chapter === 4 ? 4 : Infinity
+  const sigil = Adventure.sigil?.()
   const largeWave = !!Adventure.modern?.() && foes.length >= 7
   const bonds = formationBonds(team).filter((b) => b.tier)
   const activeBond = (id) => bonds.find((b) => b.id === id)
@@ -255,7 +257,7 @@ function startBattle() {
         return
       }
       if (k === 'hmpr' || k === 'nfsp') {
-        heal(o, spellValue(f, k === 'hmpr' ? 90 : 80), f)
+        heal(o, spellValue(f, f.healBase), f)
         return
       }
       if (k === 'nhrw') {
@@ -652,11 +654,15 @@ function startBattle() {
     const f = v.fight
     if (!v.boss || f.raged || f.hp <= 0 || f.hp > f.max * 0.5) return
     f.raged = true
-    const name = ['战吼', '月井护壁', '熔火暴走'][chapter]
-    showCast(v, [10, 22, 42][chapter], name)
+    const name = ['战吼', '月井护壁', '熔火暴走', '极地冰暴', '雷霆风暴'][chapter]
+    showCast(v, [10, 22, 42, roster.ufro.icon, roster.Ofar.icon][chapter], name)
     slow = Math.max(slow, t + 0.55)
-    Sfx.play(['bloodlust', 'divineshield', 'flamestrike'][chapter], 0.8)
-    if (chapter === 2) {
+    Sfx.play(['bloodlust', 'divineshield', 'flamestrike', 'blizzardwave', 'lightningbolt'][chapter], 0.8)
+    if (chapter >= 3) {
+      mark(f, 'tempest', f.icon, name, Road.bossTips[chapter])
+      fx(chapter === 3 ? 'blizzard' : 'bolt', f, 1.1, 220, -35)
+      note(Road.bossTips[chapter])
+    } else if (chapter === 2) {
       mark(f, 'eruption', 42, name, Road.bossTips[chapter])
       pulse = Math.min(pulse, t + 2)
       fx('lava', f, 1.3, 292, -45)
@@ -1114,7 +1120,7 @@ function startBattle() {
         ? v
         : side.reduce((best, o) => (o.fight.hp / o.fight.max < best.fight.hp / best.fight.max ? o : best), u)
     const scale = (value) => spellValue(f, value)
-    const n = scale(modern ? ({ Ekee: 28, odoc: 35, Udea: 120 }[u.key] ?? r.power) : r.power)
+    const n = scale(f.healBase ?? r.power)
     const hit = (v, amount, kind, heavy) => hurt(v, amount, kind, heavy, f)
     Sfx.play(r.sound, 0.52, 1, 160)
     const spell = (target, size = 156) => fx(r.effect, target, 0.91, size, -38)
@@ -1142,7 +1148,7 @@ function startBattle() {
         mark(weak.fight, 'immune', 'AHds', '圣盾术', '免疫全部伤害', healing.immunity)
         fx('shield', weak.fight, healing.immunity, 205, -35)
         fx('heal', weak.fight, 1.32, 220, -53)
-        heal(weak, scale(modern ? 130 : healing.Hpal), f)
+        heal(weak, scale(f.healBase ?? healing.Hpal), f)
         return
       case 'Hamg': {
         const at = { x: g.x, y: g.y }
@@ -1244,7 +1250,7 @@ function startBattle() {
         pool.forEach((o, i) =>
           later(0.32 * i, () => {
             fx('HWPB', o.fight, 0.52, 46, -35, i ? pool[i - 1].fight : f)
-            heal(o, scale(modern ? 110 * 0.7 ** i : healing.Oshd * 0.8 ** i), f, plan)
+            heal(o, scale(modern ? f.healBase * 0.7 ** i : healing.Oshd * 0.8 ** i), f, plan)
           })
         )
         return
@@ -1321,7 +1327,7 @@ function startBattle() {
         dot(v, u.key === 'edry' ? 32 : 52, u.key === 'owyv' ? venomSeconds : 3, f.skill)
         return
       case 'edoc': {
-        const amount = scale(modern ? 35 : healing.edoc)
+        const amount = scale(f.healBase ?? healing.edoc)
         mark(weak.fight, 'renew', f.icon, f.skill, '每秒恢复 ' + amount + ' 生命', 4, { art: 'renew' })
         const renewal = weak.fight.effects.get('renew')
         for (const delay of [0.5, 1.5, 2.5, 3.5])
@@ -1642,7 +1648,7 @@ function startBattle() {
     if (f.mend) {
       const weak = alive(u.enemy).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
       if (weak && (!modern || (weak.fight.hp < weak.fight.max * 0.55 && !(weak.fight.mendAt > t)))) {
-        heal(weak, modern ? (u.items.includes(25) ? 85 : u.items.includes(38) ? 60 : 45) : f.mend, f)
+        heal(weak, f.mend, f)
         weak.fight.mendAt = t + 5
       }
     }
@@ -1932,10 +1938,68 @@ function startBattle() {
       }
     })
   }
+  // 落雷每跳寻找当前最近的目标。受击、位移和死亡都可能改变后续路径。
+  function arc(u, remaining, seen, origin) {
+    const f = u.fight
+    if (finished || f.hp <= 0) return
+    seen.add(u)
+    if (origin) fx('CLPB', f, 0.3, 42, -41, origin)
+    fx('bolt', f, 0.57, 132, -29)
+    hurt(u, 100, 'magic', true)
+    if (remaining <= 1) return
+    later(0.22, () => {
+      const next = nearest(f, alive(false).filter((o) => !seen.has(o)))
+      if (next && cellDistance(next.fight, f) <= 1.6) arc(next, remaining - 1, seen, f)
+    })
+  }
+  function forecast() {
+    const frost = chapter === 3
+    if (frost && forecastAt === 4 && sigil === 'ember') {
+      note('霜火余烬抵消首次寒潮')
+      const bearer = alive(false)[0]
+      if (bearer) show(bearer.fight, '余烬御寒', 'shield')
+      return
+    }
+    const enraged = foes.some((u) => u.boss && u.fight.raged && u.fight.hp > 0)
+    const targets = alive(false)
+      .sort((a, b) => frost ? b.fight.atk - a.fight.atk : b.fight.mp - a.fight.mp || b.fight.atk - a.fight.atk)
+      .slice(0, frost ? (enraged ? 4 : 2) : 1)
+    if (!targets.length) return
+    const label = frost ? '寒潮' : '落雷'
+    const image = frost ? roster.ufro.icon : roster.Ofar.icon
+    note(label + '锁定' + targets.map(title).join('、'))
+    for (const u of targets) {
+      const f = u.fight
+      mark(f, 'forecast', image, label + '锁定', chapters[chapter].desc, 1, { harmful: true })
+      show(f, label + '锁定', 'heavy')
+    }
+    later(1, () => {
+      if (finished) return
+      Sfx.play(frost ? 'frostnova' : 'lightningbolt', 0.55)
+      if (!frost) return arc(targets[0], sigil === 'rod' ? 1 : enraged ? 5 : 3, new Set())
+      for (const u of targets) {
+        const f = u.fight
+        if (f.hp <= 0) continue
+        if (f.shield > 0) {
+          show(f, '抵挡寒潮', 'shield')
+          fx('shield', f, 0.7, 126, -38)
+          continue
+        }
+        fx('frost', f, 0.9, 142, -40)
+        if (!Tactics.magicSafe(u))
+          mark(f, 'coldFront', image, '寒潮', '攻速 −35%，可净化', 2.5, { speed: -0.35, harmful: true, art: 'slow' })
+        hurt(u, 65, 'magic', true)
+      }
+    })
+  }
   function tick(dt) {
     t += dt
     for (const u of all) if (u.fight.airborne) updateFlight(u.fight)
     for (let i = actions.length - 1; i >= 0; i--) if (actions[i].time <= t) actions.splice(i, 1)[0].f()
+    if (t >= forecastAt && !finished) {
+      forecast()
+      forecastAt += 5
+    }
     if (t >= pulse && !finished) {
       if (modern && chapter === 1 && pulse === 6) {
         for (const u of all) if (u.fight.hp < u.fight.max * 0.5) heal(u, Math.round(u.fight.max * 0.04))
@@ -2070,7 +2134,7 @@ function startBattle() {
       Sfx.play(won ? 'win' : 'lose', 0.67)
       if (Adventure.enabled) return Adventure.finish(won, report)
       if (won) {
-        if (chapter === 2) openPanel('end')
+        if (chapter === chapters.length - 1) openPanel('end')
         else rewards()
       } else {
         hp = Math.max(0, hp - 20)
