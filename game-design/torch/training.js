@@ -226,8 +226,9 @@ const Training = (() => {
       // 敌军已从关卡曲线获得数值成长。等级只额外决定技能，不重复乘玩家星级。
       // 调整无治疗开局和首领随从的压力；第一章先给基础兵攒经验。
       const earlyBoss = c === 0 && n.kind === 'boss'
-      u.lifeScale *= earlyBoss ? 0.83 : [0.98, 0.93, 0.93][c]
-      u.attackScale *= earlyBoss ? 0.82 : [0.92, 0.91, 0.92][c]
+      if (u.guard) u.rank = 1
+      u.lifeScale *= (earlyBoss ? 0.78 : [0.96, 0.85, 0.83][c]) * (u.guard ? 0.68 : 1)
+      u.attackScale *= (earlyBoss ? 0.77 : [0.91, 0.83, 0.81][c]) * (u.guard ? 0.65 : 1)
     }
     return list
   }

@@ -228,6 +228,68 @@ try {
   assert.deepEqual(await page.evaluate(() => [Training.modern(), party[0].key]), [false, 'hkni'])
   await resume(initial)
   console.log('共享等级、新兵继承、二合一与三合一、保留伤势和装备、转职、v2/v3/v4/v5 读档通过')
+  // 由已完成节点恢复人口。当前奖励未领时先预告，跳过招募也解锁，重载不重复。
+  const atNode = (c, victory, boss = false) => page.evaluate(([initial, chapter, count, boss]) => {
+    const s = structuredClone(initial)
+    s.chapter = chapter
+    s.run.seed = 41
+    const nodes = Road.build(s.run.seed, chapter)
+    s.run.trail = [0]
+    let n = nodes[0], wins = 1
+    while (boss ? n.kind !== 'boss' : wins < count) {
+      n = nodes[n.next.find((id) => nodes[id].col === 0) ?? n.next[0]]
+      s.run.trail.push(n.id)
+      if (Road.coins[n.kind]) wins++
+    }
+    s.run.phase = 'reward'
+    s.run.wins = chapter * 7 + wins
+    s.choices = ['hfoo', 'hrif', 'hsor']
+    return s
+  }, [initial, c, victory, boss])
+  for (const [c, win, size] of [[0, 1, 4], [0, 4, 5], [0, 0, 6], [1, 4, 7], [1, 0, 8], [2, 2, 9], [2, 4, 10]]) {
+    await resume(await atNode(c, win, !win))
+    assert.equal(await page.evaluate(() => limit), size - 1)
+    assert((await page.locator('.spoils').innerText()).includes('上阵上限 ' + (size - 1) + ' → ' + size))
+    await click('take:skip')
+    assert.equal(await page.evaluate(() => limit), size)
+  }
+  await page.reload()
+  await ready()
+  assert.equal(await page.evaluate(() => limit), 10)
+  const full = await atNode(2, 0, true)
+  full.run.phase = 'prep'
+  full.run.difficulty = 2
+  full.limit = 6
+  full.serial = 30
+  full.run.xp = { hfoo: 180, hrif: 180, hsor: 180 }
+  full.party = Array.from({ length: 18 }, (_, i) => ({
+    ...initial.party[i < 5 ? 0 : i % 3],
+    id: i + 1,
+    pos: i < 10 ? [0, 1, 3, 4, 5, 8, 12, 13, 15, 17][i] : 9 - i,
+    rank: i < 10 ? 2 : 1,
+    items: [i < 4 ? i : null, null, null],
+  }))
+  await resume(full)
+  assert.deepEqual(await page.evaluate(() => [limit, deployed().length, foes.length, freeBench() ?? 0]), [10, 10, 12, 0])
+  assert.equal(await page.locator('.reserve').count(), 8)
+  await click('bench:1')
+  await page.waitForFunction(() => $('bench').scrollLeft > 60)
+  await page.evaluate(() => moveTo(byId(18), 2))
+  assert.equal(await page.evaluate(() => byId(18).pos), -8)
+  await page.evaluate(() => moveTo(byId(18), 0))
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => [byId(1).pos, byId(18).pos, wearer(0).id, deployed().length]), [-8, 0, 18, 10])
+  const finale = await page.evaluate(() => {
+    act('fight')
+    let frames = 0
+    while (mode === 'battle' && frames < 2200) window.fightFrame(1000 + frames++ * 40)
+    const { run } = JSON.parse(localStorage['torch.run.v1'])
+    return [run.phase, run.report.units.length, frames]
+  })
+  assert(['win', 'lose', 'fail'].includes(finale[0]) && finale[1] === 10 && finale[2] < 2200)
+  console.log('七次人口解锁、8 格候补、满编换人、10 对 12 首领战通过', finale)
+  await resume(initial)
   const fixture = await page.evaluate(() => {
     const s = JSON.parse(localStorage['torch.run.v1'])
     s.chapter = 1

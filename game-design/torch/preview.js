@@ -191,7 +191,27 @@ const where = (u) =>
       ? '候补 ' + -u.pos
       : ['前', '中', '后'][Math.floor(u.pos / 6)] + '排 ' + ((u.pos % 6) + 1)
 const ownerText = (u) => title(u) + ' · ' + where(u)
-const freeBench = () => [-1, -2, -3, -4, -5, -6].find((p) => !party.some((u) => u.pos === p))
+const freeBench = () => {
+  for (let pos = -1; pos >= -Road.benchSize; pos--) if (!party.some((u) => u.pos === pos)) return pos
+}
+let revealSlot = null
+function syncBench(scroll) {
+  const bench = $('bench')
+  const update = () => {
+    bench.previousElementSibling.disabled = bench.scrollLeft < 1
+    bench.nextElementSibling.disabled = bench.scrollLeft >= bench.scrollWidth - bench.clientWidth - 1
+  }
+  bench.onscroll = update
+  bench.scrollLeft = scroll
+  const target = revealSlot && bench.querySelector(`[data-pos="${revealSlot}"]`)
+  if (target) {
+    const cell = target.getBoundingClientRect(), strip = bench.getBoundingClientRect()
+    if (cell.left < strip.left) bench.scrollLeft = 0
+    if (cell.right > strip.right) bench.scrollLeft = bench.scrollWidth
+  }
+  revealSlot = null
+  update()
+}
 const previewGuide = [
   ['map', '远征路线', '看清岔路奖励，再决定去向'],
   ['prep', '战前布阵', '拖动单位，调整前后排'],
@@ -309,14 +329,21 @@ function render() {
     (_, i) =>
       `<i style="left:${(i * 37 + 4) % 100}%;top:${(i * 61 + 7) % 100}%;animation-delay:-${i * 0.86}s"></i>`
   ).join('')
+  crowded = foes.length >= 7 || deployed().length >= 7
+  $('army').classList.toggle('crowded', crowded)
   $('army').innerHTML = [...foes, ...deployed()].map(pawn).join('')
   $('fx').innerHTML = ''
-  $('dock').innerHTML = `<div class="bench-title"><span>候补</span></div>
- <div class="bench">${Array.from({ length: 6 }, (_, j) => {
+  const scroll = $('bench')?.scrollLeft || 0
+  $('dock').innerHTML = `<div class="bench-title"><span>候补 ${party.length - deployed().length}/${Road.benchSize}</span></div>
+ <div class="bench-strip">
+ ${btn('bench:-1', sym('next'), 'bench-step', 'aria-label="向左查看候补"')}
+ <div id="bench" class="bench">${Array.from({ length: Road.benchSize }, (_, j) => {
    const p = -j - 1,
      u = party.find((v) => v.pos === p)
    return `<div class="reserve" data-pos="${p}">${u ? reserve(u) : '<i></i>'}</div>`
  }).join('')}</div>
+ ${btn('bench:1', sym('next'), 'bench-step', 'aria-label="向右查看候补"')}
+ </div>
  <div class="lower">${btn('all', sym('bag') + '<b>装备总览</b>', 'ledger')}
  <div class="loose">${
    bag()
@@ -325,6 +352,7 @@ function render() {
    Array.from({ length: Math.max(0, 3 - bag().length) }, () => '<i class="vacant"></i>').join('')
  }</div>
  ${btn('fight', mode === 'battle' ? '战斗中' : advance ? '前进 ' + sym('arrow') : sym('sword') + '开战', 'action red go', mode === 'battle' ? 'disabled' : '')}</div>`
+  syncBench(scroll)
   selection()
   renderGuide()
   Adventure.save()
@@ -384,8 +412,12 @@ function unitBodyHeight(u, compact) {
     14.6
   return height * (compact ? 0.835 : 1)
 }
+let crowded = false
 function growth(u) {
-  if (Training.modern()) return 1 + 0.09 * (Training.rank(u) - 1) + 0.009 * ((u.level || 1) - 1)
+  if (Training.modern()) {
+    const scale = crowded ? (u.enemy ? 0.8 : 0.88) : 1
+    return scale * (1 + 0.09 * (Training.rank(u) - 1) + 0.009 * ((u.level || 1) - 1))
+  }
   return u.enemy ? 1 + 0.025 * Math.min(4, u.level - 1) : 1 + 0.22 * (roster[u.key].stars - 1)
 }
 function proportions(u) {
@@ -1024,7 +1056,8 @@ function recruit(k, sourceId) {
     } else {
       if (!freeBench() && Adventure.enabled) return openPanel('replace', k)
       if (!freeBench()) return notify('候补已满，可跳过本次招募')
-      party.push(Adventure.recruitUnit(serial++, k, freeBench()))
+      revealSlot = freeBench()
+      party.push(Adventure.recruitUnit(serial++, k, revealSlot))
       Sfx.play('receivegold')
     }
   }
@@ -1199,7 +1232,7 @@ function selection() {
   }
 }
 function moveTo(u, p) {
-  if (!u || u.enemy || mode !== 'prep' || !Number.isInteger(p) || p < -6 || p >= halfSize) return
+  if (!u || u.enemy || mode !== 'prep' || !Number.isInteger(p) || p < -Road.benchSize || p >= halfSize) return
   const other = party.find((o) => o.pos === p)
   if (p >= 0 && u.pos < 0 && !other && deployed().length >= limit) {
     return notify('上阵已满，选一名友军互换')
@@ -1213,6 +1246,7 @@ function moveTo(u, p) {
   }
   if (other) other.pos = u.pos
   u.pos = p
+  if (p < 0) revealSlot = p
   pick = null
   dismiss()
   render()
@@ -1252,6 +1286,7 @@ function act(action) {
   const [k, raw, v, w] = action.split(':'),
     a = Number(raw)
   const u = byId(a)
+  if (k === 'bench') return $('bench').scrollTo({ left: a < 0 ? 0 : $('bench').scrollWidth, behavior: 'smooth' })
   if (k === 'retryAssets') return Torch3D.retry()
   if (k === 'lightMode') return Torch3D.light()
   if (k === 'bonds') return openPanel('bonds')
@@ -1430,7 +1465,7 @@ phone.addEventListener('pointerdown', (e) => {
   if (k === 'item' && wearer(id)?.enemy) return
   if (k === 'item' && !b.classList.contains('bag-item') && !b.classList.contains('tiny')) return
   if (k !== 'item' && (k !== 'unit' || byId(id).enemy)) return
-  drag = { k, id, x: e.clientX, y: e.clientY }
+  drag = { k, id, x: e.clientX, y: e.clientY, swipe: e.pointerType === 'touch' && !!b.closest('.bench') }
 })
 function getDrop(e) {
   const hits = document.elementsFromPoint(e.clientX, e.clientY)
@@ -1468,6 +1503,11 @@ document.addEventListener('pointermove', (e) => {
   const d = drag
   if (!d.started && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return
   if (!d.started) {
+    // 触屏横划保留给候补滚动，向战场拖动再接管指针。
+    if (d.swipe && Math.abs(e.clientX - d.x) > Math.abs(e.clientY - d.y)) {
+      drag = null
+      return
+    }
     d.started = true
     phone.setPointerCapture(e.pointerId)
     pick = d.k === 'unit' ? byId(d.id) : null
@@ -1476,6 +1516,8 @@ document.addEventListener('pointermove', (e) => {
     phone.classList.add('dragging')
   }
   followPointer(e.clientX, e.clientY)
+  const edge = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bench-step')
+  if (edge) $('bench').scrollLeft = edge === $('bench').previousElementSibling ? 0 : $('bench').scrollWidth
   const drop = getDrop(e)
   if (drop.node !== d.over) {
     d.over?.classList.remove('over')

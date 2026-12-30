@@ -96,6 +96,21 @@ function battle(c, team, army, health, attack, shield) {
   assert(sim.result)
   return sim.result
 }
+assert.equal(Road.benchSize, 8)
+for (const [c, limits] of [
+  [3, 4, 4, 4, 5, 5],
+  [6, 6, 6, 6, 7, 7],
+  [8, 8, 9, 9, 10, 10],
+].entries()) {
+  limits.forEach((value, wins) => assert.equal(Road.deploymentLimit(c, wins), value))
+  assert.equal(Road.deploymentLimit(c, 10, true), [6, 8, 10][c])
+  for (let d = 0; d < 3; d++) {
+    const boss = Road.enemies({ row: 9, kind: 'boss', formation: 0, seed: 18 }, c, d)
+    assert.equal(boss.length, [5, 8, 10 + d][c])
+    assert.equal(boss.filter((u) => u.boss).length, 1)
+    assert.equal(new Set(boss.map((u) => u.pos)).size, boss.length)
+  }
+}
 const coverage = new Set(),
   players = new Set()
 for (let c = 0; c < 3; c++) {
@@ -116,7 +131,11 @@ for (let c = 0; c < 3; c++) {
       for (const u of enemy) {
         assert(coverage.has(u.key), u.key)
         assert(roster[u.key])
-        assert(Number.isInteger(u.pos) && u.pos < 18)
+        assert(Number.isInteger(u.pos) && u.pos >= 0 && u.pos < 18)
+      }
+      if (n.kind === 'fight' || n.kind === 'elite') {
+        const [min, max] = (n.kind === 'fight' ? [[3, 5], [5, 7], [7, 9]] : [[4, 5], [6, 8], [9, 10]])[c]
+        assert(enemy.length >= min && enemy.length <= max, [n.kind, c, n.row, enemy.length].join('/'))
       }
       const items = enemy.flatMap((u) => u.items).filter((i) => i !== null)
       assert.equal(items.length, new Set(items).size)
@@ -705,8 +724,6 @@ function journey(f, seed, d, lane, trace = false) {
   let army = Training.start(f, seed)
   let serial = 10,
     gold = 60,
-    limit = 3,
-    wins = 0,
     attack = 0,
     health = 0,
     shield = 0,
@@ -718,6 +735,7 @@ function journey(f, seed, d, lane, trace = false) {
   const count = (k) => army.filter((o) => o.key === k && o.rank === 1).length
   for (let c = 0; c < 3; c++) {
     const route = Road.build(seed, c)
+    let chapterWins = 0
     let n = route[0]
     while (n) {
       const enemy = Training.enemies(n, c, d)
@@ -735,13 +753,15 @@ function journey(f, seed, d, lane, trace = false) {
         army.sort((a, b) => rank(b) - rank(a) || b.life - a.life)
         const tanks = army.filter((o) => !ranged(o)),
           others = army.filter((o) => ranged(o))
+        const limit = Road.deploymentLimit(c, chapterWins)
         const team = [...tanks.slice(0, 2), ...others, ...tanks.slice(2)].slice(0, limit)
         let i = 0,
-          j = 0
-        const frontline = [3, 1, 4, 0, 5, 2],
-          rear = [13, 16, 12, 15, 17, 14]
+          j = 0,
+          reserve = 0
+        const frontline = [3, 1, 4, 0, 5, 2, 9, 7, 10, 6],
+          rear = [13, 16, 12, 15, 17, 14, 8, 10, 7, 11]
         for (const u of army) {
-          u.pos = team.includes(u) ? (ranged(u) ? rear[j++] : frontline[i++]) : -1
+          u.pos = team.includes(u) ? (ranged(u) ? rear[j++] : frontline[i++]) : --reserve
           u.items = [null, null, null]
         }
         for (const o of team) {
@@ -790,7 +810,7 @@ function journey(f, seed, d, lane, trace = false) {
         if (!won) return { steps: c * 10 + n.row, fallen, heroes }
         gold += Road.bounty(n)
         shield = 0
-        if ([1, 4, 9].includes(++wins)) limit++
+        chapterWins++
         if (c === 2 && n.kind === 'boss') break
         const choices = Training.draw(n, army, f, c, heroes)
         const value = (k) =>
@@ -806,7 +826,7 @@ function journey(f, seed, d, lane, trace = false) {
           src.key = k
           heroes++
         } else {
-          if (army.length >= team.length + 6) army.pop()
+          if (army.length >= team.length + Road.benchSize) army.pop()
           army.push(Training.student(serial++, k, -1, pool))
         }
       } else if (n.kind === 'camp') {

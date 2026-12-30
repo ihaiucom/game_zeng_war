@@ -74,6 +74,7 @@ function startBattle() {
     finished = 0,
     lastFall = 0,
     pulse = 3
+  const largeWave = !!Adventure.modern?.() && foes.length >= 7
   const bonds = formationBonds(team).filter((b) => b.tier)
   const activeBond = (id) => bonds.find((b) => b.id === id)
   const procs = {}
@@ -93,7 +94,9 @@ function startBattle() {
       show(g, '抵抗', 'shield')
       return 0
     }
-    return duration * (times ? 0.5 : 1) * (g.boss ? 0.5 : 1)
+    // 大波次内同一名我军再次受控时缩短持续时间，保留首个控制的反制价值。
+    const repeat = largeWave && g.ally && id === 'control' ? 0.3 : 0.5
+    return duration * (times ? repeat : 1) * (g.boss ? 0.5 : 1)
   }
   function release(f) {
     const a = f.castingSpell?.o.fight
@@ -785,6 +788,8 @@ function startBattle() {
       show(g, '圣盾', 'shield')
       return
     }
+    // 大波次下调敌方法术爆发，不影响普攻、分摊或关卡环境伤害。
+    if (largeWave && !v.enemy && source && kind === 'magic' && !shared) raw *= 0.88
     let amount = harm(raw, kind === 'magic' ? g.res : kind === 'normal' ? g.armor : 0)
     if (!shared) {
       if (g.effects.has('rage'))
@@ -964,6 +969,7 @@ function startBattle() {
     u.fight = {
       ...st,
       boss: u.boss,
+      ally: !u.enemy,
       ward: u.items.includes(28),
       ...point(u),
       max: st.hp,

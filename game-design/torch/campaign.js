@@ -44,6 +44,17 @@ const Adventure = (() => {
   }
   const current = () => route[run?.trail.at(-1)]
   const progress = () => chapter * Road.floors + run.trail.length
+  // 路径包含当前节点。奖励领完才将这一战计入已解锁人口，旧存档也能据此补齐。
+  function chapterWins(includeCurrent) {
+    const path = includeCurrent ? run.trail : run.trail.slice(0, -1)
+    return path.reduce((n, id) => n + Number(!!Road.coins[route[id].kind]), 0)
+  }
+  function earnedLimit(includeCurrent) {
+    return Road.deploymentLimit(chapter, chapterWins(includeCurrent), includeCurrent && current().kind === 'boss')
+  }
+  function expansion(next) {
+    return next > limit ? '上阵上限 ' + limit + ' → ' + next : ''
+  }
   const format = () =>
     `第${chapters[chapter].num}章 · ${chapters[chapter].title}　${current().row + 1} / ${Road.floors}`
   // 撤退或刷新时保留伤亡，未结算的战斗不能用来反复治疗。
@@ -167,7 +178,7 @@ const Adventure = (() => {
           Object.hasOwn(roster, u.key) &&
           (u.trainingKey == null || Object.hasOwn(roster, u.trainingKey)) &&
           Number.isInteger(u.pos) &&
-          u.pos >= -6 &&
+          u.pos >= -Road.benchSize &&
           u.pos < 18 &&
           Array.isArray(u.items) &&
           u.items.length === 3 &&
@@ -221,7 +232,9 @@ const Adventure = (() => {
       restored.merit = u.merit ?? (a.phase === 'reward' && data.choices?.includes(roster[u.key].hero) ? 4 : 0)
       return restored
     })
-    ;({ kit, limit, hp, coins, serial, choices } = data)
+    ;({ kit, hp, coins, serial, choices } = data)
+    const earned = earnedLimit(a.phase === 'choose' || a.phase === 'win')
+    limit = Math.max(earned, Number.isInteger(data.limit) && data.limit <= 10 ? data.limit : 0)
     setPhase(a.phase)
     foes = ['prep', 'fail'].includes(a.phase) ? enemies(current(), chapter, run.difficulty) : []
     return true
@@ -236,7 +249,7 @@ const Adventure = (() => {
     chapter = 0
     hp = 100
     coins = 0
-    limit = 3
+    limit = Road.deploymentLimit(0, 0)
     party = []
     foes = []
     kit = []
@@ -281,7 +294,7 @@ const Adventure = (() => {
     intro = false
     serial = 10
     chapter = 0
-    limit = 3
+    limit = Road.deploymentLimit(0, 0)
     hp = 100
     coins = 60
     party = modern() ? Training.start(faction, run.seed) : campaignParty(faction, run.seed)
@@ -359,12 +372,13 @@ const Adventure = (() => {
     display()
   }
   function afterRecruit(k, change) {
-    const bonus = [1, 4, 9].includes(run.wins)
-    if (bonus) limit++
+    const next = earnedLimit(true)
+    const bonus = expansion(next)
+    limit = Math.max(limit, next)
     if (change) run.heroes++
     const message = [
       k === 'skip' ? '' : change ? '晋升 · ' + roster[k].name : roster[k].name + '加入候补',
-      bonus ? '上阵上限 +1' : '',
+      bonus,
     ]
       .filter(Boolean)
       .join('　')
@@ -545,7 +559,7 @@ const Adventure = (() => {
     const units = enemies(n, chapter, run.difficulty)
     const lane = run.oldRoad ? null : Road.lanes[n.col]
     const detail = units.length
-      ? units.map(title).join('、') +
+      ? units.length + ' 名 · ' + units.map(title).join('、') +
         (modern()
           ? ' · ' + [...new Set(units.map((o) => Tactics.profile(o).tag))].slice(0, 2).join(' / ')
           : '') +
@@ -596,6 +610,7 @@ const Adventure = (() => {
       btn('book', sym('book') + ' 图鉴', 'action') +
       btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效', 'action')
     return `<div class="exp-controls"><b>${faction.name} · ${Road.levels[run.difficulty].name}　${format()}</b><p>${n.name} · ${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p>
+   <p>本章 ${chapterWins(advance || run.phase === 'reward' || run.phase === 'win')} 胜　上阵 ${deployed().length}/${limit}　候补 ${party.length - deployed().length}/${Road.benchSize}</p>
    <p>${buffs()}</p><div class="actions">${actions}</div>
    ${modelOptions()}${iconOptions()}
    <div class="camera-choice"><span>战场视角</span>${btn('view:30', '斜俯视 30°', '', `aria-pressed="${camera.tilted}"`)}${btn('view:flat', '正俯视', '', `aria-pressed="${!camera.tilted}"`)}</div>
@@ -611,7 +626,7 @@ const Adventure = (() => {
    ${run ? `<p>${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p><p>${buffs()}</p>` : ''}
    <h3>行军要领</h3>
    <div class="orders"><p><b>升星</b>　${modern() ? '同兵种共享等级，新兵继承当前等级。' + Training.fusionRule : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
-   <p><b>布阵</b>　拖动候补上阵，金色格子是射程。点敌人查看技能、装备与首击目标。</p>
+   <p><b>布阵</b>　最多上阵 10 人。左右滑动查看 8 格候补，向上拖动上阵。点敌人查看技能、装备与首击目标。</p>
    <p><b>持炬</b>　交给先锋加护盾，远攻首轮连射，支援${modern() ? '在第 3 秒为两名伤兵加盾' : '在第 3 秒为全队恢复生命'}。</p></div>
    ${
      run
@@ -646,7 +661,6 @@ const Adventure = (() => {
   function result() {
     const won = run.phase === 'win'
     return `<div class="finale">${deployed()
-      .slice(0, 6)
       .map((u) => model(u.key))
       .join('')}</div>
   <h4>${won ? '三座遗迹再次燃起炬火' : !party.length ? '全军覆没 · ' + current().name : '炬火熄灭于' + current().name}</h4>
@@ -672,7 +686,8 @@ const Adventure = (() => {
    <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补替换场上单位时，候补会接手对方的装备，自带装备放入空槽，多出的退回背包。场上换位时装备跟人走。</p>
    <p>绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>${modern() ? Training.growthRule + Training.fusionRule + '第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。转职兵和英雄仍与原兵种共享等级。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
+   <p>${modern() ? Training.growthRule + Training.fusionRule + '第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。转职兵和英雄仍与原兵种共享等级。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一。</p>
+   <p>开局 3 人，每章单独计算胜场。第一章第 1、4 胜各加一人，击败首领升至 6 人。第二章第 4 胜升至 7 人，击败首领升至 8 人。第三章第 2、4 胜分别升至 9、10 人。候补共 8 格，左右滑动切换。</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
    <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬${Training.torchText('支援')}。</p>
    <p>${modern() ? '第一章无战斗回血。第二章开放治疗转职，相同目标在两秒内连续受疗，后续效果降至 60%、35%。' : '主动治疗在友军生命低于 75% 时施放。'}伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
@@ -681,10 +696,11 @@ const Adventure = (() => {
         return ['远征路线', routeView()]
       case 'visit':
         return [current().name, visitPage(), true]
-      case 'reward':
+      case 'reward': {
+        const bonus = expansion(earnedLimit(true))
         return [
           current().kind === 'boss' ? '首领已击败' : '战后招募',
-          `<div class="spoils">${current().name}　胜利 +${Road.bounty(current())} 金${[1, 4, 9].includes(run.wins) ? ' · 上阵上限 +1' : ''}</div>` +
+          `<div class="spoils">${current().name}　胜利 +${Road.bounty(current())} 金${bonus ? ' · ' + bonus : ''}</div>` +
             (run.report?.growth?.length
               ? '<div class="xp-news">兵种升级　' + run.report.growth.join(' · ') + '</div>'
               : '') +
@@ -692,6 +708,7 @@ const Adventure = (() => {
             report(),
           true,
         ]
+      }
       case 'ascended':
         return [
           '英雄晋升',

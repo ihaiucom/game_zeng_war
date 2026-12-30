@@ -99,6 +99,18 @@ const Road = (() => {
     ['Udre', 'Ucrl', 'Udea'],
   ]
   const coins = { fight: 45, elite: 90, boss: 115 }
+  // 只按本章胜场解锁，前两章首领各提供下一章的起始编制。
+  const benchSize = 8
+  const deployment = [
+    { start: 3, wins: [1, 4] },
+    { start: 6, wins: [4] },
+    { start: 8, wins: [2, 4] },
+  ]
+  function deploymentLimit(c, wins, clearedBoss = false) {
+    if (clearedBoss && deployment[c + 1]) return deployment[c + 1].start
+    const rule = deployment[c]
+    return rule.start + rule.wins.filter((n) => wins >= n).length
+  }
   const shape = [
     ['fight'],
     ['camp', 'fight'],
@@ -222,6 +234,44 @@ const Road = (() => {
   function bounty(n) {
     return coins[n.kind] ? coins[n.kind] + (n.lane === 1 ? 20 : n.lane === 2 ? 35 : 0) : 0
   }
+  // 护卫主要补足普通前排和远程输出，硬控、范围爆发、治疗仍由核心阵容承担。
+  const guards = [
+    ['ngnb', 'ngna', 'nwld', 'nban', 'ohun'],
+    ['ncfs', 'nhea', 'esen', 'edry', 'ngna', 'ntrg', 'ohun'],
+    ['uske', 'ugho', 'ugar', 'ohun', 'unec', 'edot', 'nfel', 'ogru'],
+  ]
+  const bossGuards = [
+    ['ngnb'],
+    ['esen', 'edry'],
+    ['uske', 'ugho', 'ugar', 'ohun', 'unec', 'uske'],
+  ]
+  // 每行是一章，列为第 1～9 层。第 10 层使用独立的首领编队。
+  const waveSize = {
+    fight: [
+      [3, 3, 3, 3, 4, 4, 4, 5, 5],
+      [5, 5, 5, 6, 6, 6, 6, 7, 7],
+      [7, 7, 7, 8, 8, 8, 9, 9, 9],
+    ],
+    elite: [
+      [4, 4, 4, 4, 4, 4, 5, 5, 5],
+      [6, 6, 6, 6, 6, 7, 7, 8, 8],
+      [9, 9, 9, 9, 9, 9, 10, 10, 10],
+    ],
+  }
+  function reinforce(keys, node, c, difficulty) {
+    const { kind, row, formation } = node
+    if (kind === 'boss') {
+      const squad = bossGuards[c]
+      keys.push(...(c === 2 ? squad.slice(0, 4 + difficulty) : squad))
+      return
+    }
+    const count = waveSize[kind][c][Math.min(row, 8)]
+    const pool = guards[c]
+    for (let i = 0; i < pool.length && keys.length < count; i++) {
+      const key = pool[(formation + row + i) % pool.length]
+      if (!keys.includes(key)) keys.push(key)
+    }
+  }
   function enemies(node, c, difficulty) {
     const r = random(node.seed),
       { kind, row, formation } = node
@@ -234,17 +284,16 @@ const Road = (() => {
       const leader = leaders[c][Math.floor(r() * 3)]
       if (c === 0 && keys.length < 4 && row > 3) keys.unshift(leader)
       else keys[0] = leader
-      if (c === 1 && keys.length === 4) keys.push(keys.includes('nmsc') ? 'nhea' : 'nmsc')
-      if (c === 2 && row >= 6) keys.push(keys.includes('nfel') ? 'unec' : 'nfel')
     }
-    if (c === 0 && !boss && !elite) {
-      if (row <= 3) keys.length = 3
-      if (row >= 5 && keys.length < 4) keys.push(keys.includes('ngna') ? 'oshm' : 'ngna')
-    }
-    if (c === 2 && !boss && row >= 5 && keys.length === 5) keys.push(keys.includes('ucry') ? 'nfel' : 'ucry')
+    if (c === 0 && !boss && !elite && row <= 3) keys.length = 3
+    const coreSize = keys.length
+    reinforce(keys, node, c, difficulty)
     const mirror = r() < 0.5
-    const front = [15, 13, 17, 9, 11, 7],
-      back = [7, 10, 5, 0, 3, 8]
+    // 两个优先队列都覆盖半场全部 18 格，远近战人数不均时可自然溢出到中排。
+    const front = [15, 13, 17, 12, 8, 10, 9, 6, 16, 14, 7, 11, 3, 1, 5, 0, 4, 2],
+      back = keys.length < 7
+        ? [7, 10, 5, 0, 3, 8, 1, 4, 2, 6, 9, 11, 13, 16, 15, 12, 17, 14]
+        : [6, 11, 1, 4, 3, 0, 7, 9, 2, 5, 8, 10, 13, 16, 15, 12, 17, 14]
     const taken = new Set()
     const inventory = shuffled(
       [
@@ -279,6 +328,7 @@ const Road = (() => {
       return {
         ...unit(100 + i, key, pos, items, true),
         level,
+        guard: i >= coreSize,
         lifeScale: factor * d.hp,
         attackScale:
           (0.87 + row * 0.016 + c * 0.021) * Math.sqrt(pressure) * d.atk * (node.lane === 2 ? 1.08 : 1),
@@ -330,6 +380,8 @@ const Road = (() => {
     return units
   }
   return {
+    benchSize,
+    deploymentLimit,
     catalog,
     build,
     enemies,

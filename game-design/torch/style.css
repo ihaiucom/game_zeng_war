@@ -832,13 +832,47 @@ main {
   border-radius: 3cqw;
   font: 600 2.6cqw/1.7 var(--font);
 }
+.bench-strip {
+  display: flex;
+  align-items: center;
+}
+.bench-step {
+  width: 5.8cqw;
+  height: 15cqw;
+  color: #f2d794;
+  font-size: 4.8cqw;
+}
+.bench-step:first-child {
+  rotate: 180deg;
+}
+.bench-step:disabled {
+  opacity: 0.22;
+}
 .bench {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  margin: 1.4cqw 2.5cqw 2.4cqw;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 7cqw) / 6);
+  gap: 1.4cqw;
+  min-width: 0;
+  padding-block: 2cqw 2.4cqw;
+  margin-top: -0.6cqw;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  touch-action: pan-x;
+}
+.bench::-webkit-scrollbar {
+  display: none;
+}
+.bench .person, .bench .tiny {
+  touch-action: pan-x;
 }
 .reserve {
-  aspect-ratio: 0.96;
+  overflow: clip visible;
+  scroll-snap-align: start;
+  aspect-ratio: 0.9;
   position: relative;
   min-width: 0;
 }
@@ -2156,11 +2190,11 @@ main {
     height: 8.2cqw;
   }
   .bench {
-    margin-top: 0.45cqw;
-    margin-bottom: 1.5cqw;
+    margin-top: -1.1cqw;
+    padding-bottom: 1.6cqw;
   }
   .reserve {
-    aspect-ratio: 1.1;
+    aspect-ratio: 1;
   }
   .lower {
     padding-block: 1.5cqw 2cqw;
@@ -2234,9 +2268,6 @@ main {
   line-height: 1.6;
   letter-spacing: 0.2em;
   padding: 0 9cqw;
-}
-.bench {
-  gap: 1.4cqw;
 }
 .reserve {
   border-radius: 1.35cqw;
@@ -3635,6 +3666,63 @@ body[data-icons='classic'] .icon.equipment {
 .stand-in:has(.loaded) span {
   display: none;
 }
+/* 满编时为第三排的头顶信息留出空间。 */
+.crowded ~ #hint:not(:empty) {
+  top: auto;
+  bottom: 0.6cqw;
+  transform: translateX(-50%);
+}
+.placing .crowded ~ #hint .prompt {
+  padding-block: 0.9cqw;
+}
+#field:not(.tilted) .crowded .enemy .foe-lv:has(+ .intel) {
+  top: -35%;
+}
+#field:not(.tilted) .crowded .enemy .intent.intel {
+  top: -34%;
+}
+#field:not(.tilted) .crowded .enemy .bar {
+  top: -10%;
+}
+#field:not(.tilted) .crowded .enemy .mana-line {
+  top: calc(-10% + 1.9cqw);
+}
+.crowded ~ #hint .team-bonds {
+  min-height: 5.5cqw;
+}
+.crowded .pawn {
+  width: 11cqw;
+}
+.crowded .pawn .worn {
+  right: 92%;
+  top: 0;
+}
+.crowded .pawn .worn .tiny {
+  width: 3.8cqw;
+}
+.crowded .pawn .name {
+  font-size: 2.36cqw;
+  padding-inline: 0.5cqw;
+  gap: 0.3cqw;
+}
+.crowded .pawn .stars {
+  font-size: 1.55cqw;
+}
+.crowded .pawn.enemy .foe-lv:has(+ .intel) {
+  font-size: 2.2cqw;
+  top: -41%;
+}
+.crowded .enemy .intent.intel {
+  top: -39%;
+  font-size: 2.2cqw;
+  padding: 0.2cqw 0.55cqw;
+}
+.crowded .enemy .bar {
+  top: -14%;
+}
+.crowded .enemy .mana-line {
+  top: calc(-14% + 1.9cqw);
+}
 .name.packed {
   font-size: 2.5cqw;
   padding: 0 0.85cqw;
@@ -3779,6 +3867,14 @@ body[data-icons='classic'] .icon.equipment {
 .enemy[data-moon='1'] .bar:before,
 .enemy[data-moon='2'] .bar:before {
   top: 70%;
+}
+.finale:has(:nth-child(7)) {
+  flex-wrap: wrap;
+  padding-block: 2cqw;
+}
+.finale:has(:nth-child(7)) .model {
+  width: 25cqw;
+  margin: -2cqw -4.45cqw;
 }
 .finale .model {
   width: 23cqw;
