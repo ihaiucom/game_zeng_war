@@ -89,13 +89,13 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => bag()), [3])
   console.log('面板与拖动换人、火炬继承、溢出入包、换位及存档通过')
-  // 同兵种可有不同等级。同级但经验进度不同的两人合成时保留发起者进度。
+  // 由 Lv.3 发起，优先消耗 Lv.1 而非 Lv.2，保留发起者的经验。
   const pair = structuredClone(initial)
   pair.party = [3, -1, -2].map((pos, i) => ({
     ...initial.party[0],
     pos,
     id: i + 1,
-    xp: [30, 10, 20][i],
+    xp: [30, 10, 0][i],
     level: 1,
     life: [0.6, 0.4, 1][i],
     items: [
@@ -108,14 +108,16 @@ try {
   assert.deepEqual(await page.evaluate(() => party.map((o) => [o.level, ready(o)])), [
     [3, true],
     [2, false],
-    [3, true],
+    [1, false],
   ])
   await click('unit:2')
   assert(await page.locator('[data-do="upgrade:2"]').isDisabled())
+  assert.equal(await page.locator('[data-do="upgrade:2"]').innerText(), 'Lv.3 可发起')
   await click('dismiss')
   await click('unit:1')
   await click('upgrade:1')
   assert.match(await page.locator('#overlay').innerText(), /×2/)
+  assert.match(await page.locator('#overlay').innerText(), /消耗 .*Lv\.1/)
   await click('evolve:1:hfoo')
   await page.waitForFunction(() => party.length === 2 && mode === 'prep')
   await page.reload()
@@ -153,24 +155,20 @@ try {
   assert.equal(migrated.version, 4)
   assert(!migrated.run.xp)
   migrated.party[0].xp = 30
-  migrated.party[1].xp = 20
+  migrated.party[1].xp = 60
   await resume(migrated)
   assert.deepEqual(await page.evaluate(() => party.map((o) => [fusionProgress(o), ready(o)])), [
-    ['2/3', false],
-    ['2/3', false],
-    ['1/3', false],
+    ['3/3', true],
+    ['3/3', true],
+    ['3/3', true],
     ['1/2', false],
   ])
-  assert.equal(await page.locator('.upmark').count(), 0)
-  await click('unit:1')
-  assert(await page.locator('[data-do="upgrade:1"]').isDisabled())
-  assert.match(await page.locator('#overlay').innerText(), /等级不同的同星盾卫.*Lv\.6/)
-  await click('dismiss')
-  migrated.party[2].xp = 20
-  await resume(migrated)
+  assert.equal(await page.locator('.upmark').count(), 3)
+  assert.equal(await page.evaluate(() => suggestedFusion().id), 3)
   await click('unit:1')
   await click('upgrade:1')
   assert.match(await page.locator('#overlay').innerText(), /保留 Lv\.3（30 经验）/)
+  assert.match(await page.locator('#overlay').innerText(), /将消耗 Lv\.6 的盾卫/)
   await click('evolve:1:hfoo')
   await page.waitForFunction(() => party.length === 2 && mode === 'prep')
   await page.reload()
@@ -205,7 +203,7 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => [Training.modern(), party[0].key]), [false, 'hkni'])
   await resume(initial)
-  console.log('独立等级、禁止跨级、同级二合一与三合一、保留伤势和装备、转职、v2/v3 读档通过')
+  console.log('独立等级、跨级二合一与三合一、保留伤势和装备、转职、v2/v3 读档通过')
   const fixture = await page.evaluate(() => {
     const s = JSON.parse(localStorage['torch.run.v1'])
     s.chapter = 1

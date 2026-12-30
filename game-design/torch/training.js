@@ -162,14 +162,16 @@ const Training = (() => {
     }
     return changes
   }
-  // 两次升星都要求同兵种、同星级、同等级，经验进度可以不同。
-  const matching = (a, b) =>
-    !b.enemy && a.key === b.key && rank(a) === rank(b) && a.level === b.level
+  const fusionRule =
+    '同兵种可跨级升星。两名一星合二星，仅主单位需达 Lv.3。三名二星合三星。保留主单位的等级和经验。'
+  // 等级门槛只检查发起升二星的主单位，场上和候补的材料都不限等级。
+  const matching = (a, b) => !b.enemy && a.key === b.key && rank(a) === rank(b)
+  const canInitiate = (u) => rank(u) === 2 || (rank(u) === 1 && u.level >= 3)
   function canFuse(u, list) {
     return (
       !!lines[u.key] &&
       !u.enemy &&
-      (rank(u) === 2 || (rank(u) === 1 && u.level >= 3)) &&
+      canInitiate(u) &&
       list.includes(u) &&
       new Set(list.filter((o) => matching(u, o))).size >= required(u)
     )
@@ -331,10 +333,7 @@ const Training = (() => {
       : `<header><b>Lv.${lv} · ${title(u)}</b><span>${u.enemy ? '敌军技能' : lv === 10 ? '满级' : xp + ' / ' + next + ' 经验'}</span></header>${!u.enemy && lv < 10 ? `<progress max="${next - thresholds[lv - 1]}" value="${Math.max(0, xp - thresholds[lv - 1])}"></progress>` : ''}`
     if (!data) return `<div class="training">${bar}<small>保留转职或晋升前的个人经验</small></div>`
     const bonus = book || u.enemy ? 0 : catchUp(u, party)
-    const others =
-      book || u.enemy || r === 3
-        ? []
-        : party.filter((o) => o.key === key && rank(o) === r && o.id !== u.id && o.level !== lv)
+    const others = book || u.enemy || r === 3 ? [] : party.filter((o) => o.id !== u.id && matching(u, o))
     const desc = [
       [2, data[1]],
       [3, data[2]],
@@ -342,21 +341,25 @@ const Training = (() => {
       [6, '坚韧 · 护甲与魔抗各 +4'],
       [10, data[4]],
     ]
-    return `<div class="training">${bar}${book ? '<b>上阵获胜并存活 +10 经验，追赶最多另加 30<br>同兵种、同等级才能升星<br>Lv.3 起两名一星合二星，三名二星合三星</b>' : bonus ? `<small>上阵存活获胜预计 +${10 + bonus} 经验，含追赶 +${bonus}</small>` : ''}
+    return `<div class="training">${bar}${book ? `<b>上阵获胜并存活 +10 经验，追赶最多另加 30<br>${fusionRule}</b>` : bonus ? `<small>上阵存活获胜预计 +${10 + bonus} 经验，含追赶 +${bonus}</small>` : ''}
     ${desc.map(([n, text]) => `<p class="${lv >= n || book ? 'known' : ''}"><b>Lv.${n}</b>${text}</p>`).join('')}
     ${[2, 3].map((n) => `<p class="${r >= n || book ? 'known' : ''}"><b>${'★'.repeat(n)}</b>${data[n + 3]}</p>`).join('')}
-    ${book || u.enemy ? '' : `<small>${r === 3 ? '第二章起可花 90 金转职，也可保留原兵种' : (r === 1 ? '升二星 · Lv.3 起，同兵种同级一星' : '升三星 · 同兵种同级二星') + ' · ' + fusionProgress(u)}</small>`}${others.length ? `<small>等级不同的同星${title(u)}　${others.map((o) => where(o) + ' Lv.' + o.level).join('、')}</small>` : ''}</div>`
+    ${book || u.enemy ? '' : `<small>${r === 3 ? '第二章起可花 90 金转职，也可保留原兵种' : (r === 1 ? '升二星 · 主单位 Lv.3，材料不限等级' : '升三星 · 同兵种二星，不限等级') + ' · ' + fusionProgress(u)}</small>`}${others.length ? `<small>其他同星${title(u)}　${others.map((o) => where(o) + ' Lv.' + o.level).join('、')}</small>` : ''}</div>`
   }
   function fuseTip(u) {
     const group = inputs(u),
       materials = group.slice(1),
+      highest = materials.at(-1),
+      warning = highest?.level > u.level
+        ? `<p class="note"><b>将消耗 Lv.${highest.level} 的${title(highest)}。要保留它的等级，请从${where(highest)}发起升星。</b></p>`
+        : '',
       { kept, extra } = inheritance(u),
       next = { ...u }
     merge(next, [next, ...materials])
     return `<div class="source">${group.map((o) => model(o.key)).join('')}<span>Lv.${u.level} ${title(u)}<small>${stars(u)} ×${group.length} → ${stars(next)}</small></span></div>
     <h4>${lines[u.key][next.rank + 3]}</h4>${attrGrid(stats(next), stats(u))}
     <p class="note">主单位 · ${where(u)} · 保留 Lv.${u.level}（${u.xp} 经验）<br>合成后生命 ${Math.round(next.life * 100)}%<br>${kept.length ? '继承 ' + kept.map((i) => gear[i].name).join('、') : '未穿戴装备'}${extra.length ? '，' + extra.map((i) => gear[i].name).join('、') + ' 退回背包' : ''}</p>
-    <p class="note">消耗 ${materials.map((o) => where(o) + ' · Lv.' + o.level).join('、')}<br>上阵人数 ${deployed().length} → ${deployed().length - materials.filter((o) => o.pos >= 0).length}</p>
+    <p class="note">消耗 ${materials.map((o) => where(o) + ' · Lv.' + o.level).join('、')}<br>上阵人数 ${deployed().length} → ${deployed().length - materials.filter((o) => o.pos >= 0).length}</p>${warning}
     <div class="actions">${btn('back', '返回', 'action')}${btn('evolve:' + u.id + ':' + u.key, '确认升至 ' + next.rank + ' 星', 'action green')}</div>`
   }
   function retrainTip(u) {
@@ -401,7 +404,9 @@ const Training = (() => {
     start,
     train,
     catchUp,
+    fusionRule,
     matching,
+    canInitiate,
     canFuse,
     merge,
     retrain,

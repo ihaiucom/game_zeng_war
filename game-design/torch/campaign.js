@@ -449,7 +449,7 @@ const Adventure = (() => {
    <h3>${draft.bond.name}</h3>
    <div class="genesis">${draft.bond.tag}</div>
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
-   <p>${Road.levels[difficulty].note}<br>同兵种同级 · 两名合二星，三名合三星</p>
+   <p>${Road.levels[difficulty].note}<br>同兵种可跨级 · 两名合二星，三名合三星</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
    <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
    </div></div>`
@@ -600,7 +600,7 @@ const Adventure = (() => {
    <div class="chapter-links">${chapters.map((ch, i) => `<div class="${ch.id} ${run && chapter === i ? 'active' : ''}"><span>第${ch.num}章</span><strong>${ch.title}</strong></div>`).join('')}</div>
    ${run ? `<p>${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p><p>${buffs()}</p>` : ''}
    <h3>行军要领</h3>
-   <div class="orders"><p><b>升星</b>　${modern() ? '新兵 Lv.1，独立升级。升星要求同兵种、同等级。Lv.3 起两名一星合二星，三名二星合三星。保留发起者的经验进度。' : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
+   <div class="orders"><p><b>升星</b>　${modern() ? '新兵 Lv.1，独立升级。' + Training.fusionRule : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
    <p><b>布阵</b>　拖动候补上阵，金色格子是射程。点敌人查看技能、装备与首击目标。</p>
    <p><b>持炬</b>　交给先锋加护盾，远攻首轮连射，支援${modern() ? '在第 3 秒为两名伤兵加盾' : '在第 3 秒为全队恢复生命'}。</p></div>
    ${
@@ -662,7 +662,7 @@ const Adventure = (() => {
    <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补替换场上单位时，候补会接手对方的装备，自带装备放入空槽，多出的退回背包。场上换位时装备跟人走。</p>
    <p>绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>${modern() ? '每名新兵从 Lv.1 开始。上阵存活获胜各得 10 经验，候补不获经验。若有更高等级的同兵种，每战额外获得最多 30 追赶经验，最多追至老兵战前进度。升星要求同兵种、同等级。Lv.3 起两名一星合二星，三名二星合三星。保留发起者的经验进度。第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
+   <p>${modern() ? '每名新兵从 Lv.1 开始。上阵存活获胜各得 10 经验，候补不获经验。若有更高等级的同兵种，每战额外获得最多 30 追赶经验，最多追至老兵战前进度。' + Training.fusionRule + '第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
    <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬${Training.torchText('支援')}。</p>
    <p>${modern() ? '第一章无战斗回血。第二章开放治疗转职，相同目标在两秒内连续受疗，后续效果降至 60%、35%。' : '主动治疗在友军生命低于 75% 时施放。'}伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,

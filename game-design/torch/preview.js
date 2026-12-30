@@ -687,7 +687,7 @@ function unitTip(u, inspect) {
  ${
    active
      ? `<div class="actions">${btn('move:' + u.id, u.pos < 0 ? (deployed().length >= limit ? '互换上阵' : '上阵') : '换位', 'action')}${u.pos >= 0 ? btn('rest:' + u.id, '下阵', 'action') : ''}
- ${Training.modern() && Training.lines[u.key] && u.rank === 3 ? btn('career:' + u.id, chapter === 0 ? '第二章可转职' : '转职', 'action green', chapter === 0 ? 'disabled' : '') : (Training.modern() ? Training.lines[u.key] && u.rank < 3 : t.next) ? btn('upgrade:' + u.id, '升星 ' + fusionProgress(u), 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
+ ${Training.modern() && Training.lines[u.key] && u.rank === 3 ? btn('career:' + u.id, chapter === 0 ? '第二章可转职' : '转职', 'action green', chapter === 0 ? 'disabled' : '') : (Training.modern() ? Training.lines[u.key] && u.rank < 3 : t.next) ? btn('upgrade:' + u.id, Training.modern() && !Training.canInitiate(u) ? 'Lv.3 可发起' : '升星 ' + fusionProgress(u), 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
      : ''
  }`
 }

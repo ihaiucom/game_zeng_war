@@ -560,6 +560,15 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
   Training.train(troops)
   assert.equal(Training.student(50, 'hfoo', -1).level, 1)
   assert.equal(troops[0].level, 3)
+  // 主单位 Lv.3 即可使用刚招募的 Lv.1 材料，反过来不能发起。
+  const veteran = { ...troops[0] }
+  const recruit = troops[2]
+  const pair = [veteran, recruit]
+  assert(Training.canFuse(veteran, pair))
+  assert(!Training.canFuse(recruit, pair))
+  assert(!Training.merge(recruit, pair))
+  assert(Training.merge(veteran, pair))
+  assert.deepEqual([veteran.rank, veteran.level, veteran.xp], [2, 3, 20])
   for (let i = 2; i < 6; i++) troops[i].pos = i
   Training.train(troops)
   Training.train(troops)
@@ -567,7 +576,7 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
     troops.map((o) => o.level),
     [4, 4, 3, 3, 3, 3]
   )
-  assert(!Training.merge(troops[0], [troops[0], troops[2]]))
+  assert(Training.canFuse(troops[0], [troops[0], troops[2]]))
   assert(!Training.merge(troops[0], [troops[0], troops[0]]))
   assert(!Training.merge(troops[0], [troops[0], { ...troops[1], key: 'hrif' }]))
   assert(!Training.merge(troops[0], [troops[0], { ...troops[1], rank: 2 }]))
@@ -585,24 +594,15 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
   assert.equal(leader.life, 0.8)
   assert.equal(leader.xp, 40)
   assert.deepEqual([...leader.items], [0, 1, null])
-  // 两名 Lv.3 和一名 Lv.4 的二星不能合成。老兵进候补，另两名追平后才能合。
-  for (const main of stars) {
-    assert(!Training.canFuse(main, stars))
-    assert(!Training.merge(main, stars))
-  }
   assert.deepEqual(stars.map((o) => o.rank), [2, 2, 2])
-  leader.pos = -1
-  Training.train(stars)
-  leader.pos = 0
-  Training.train([stars[1]])
-  assert.deepEqual(stars.map((o) => o.xp), [40, 50, 40])
-  assert.deepEqual(stars.map((o) => o.level), [4, 4, 4])
+  assert.deepEqual(stars.map((o) => o.level), [4, 3, 3])
   assert(!Training.merge(leader, stars.slice(0, 2)))
   assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], rank: 1 }]))
   assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], key: 'hrif' }]))
   assert(Training.canFuse(leader, stars))
-  // 同级但经验进度不同，保留发起者的进度。
+  // 二星跨级合成时任意一名都能发起，保留该单位的等级和经验。
   for (const main of stars) {
+    assert(Training.canFuse(main, stars))
     const copy = { ...main }
     assert(
       Training.merge(
