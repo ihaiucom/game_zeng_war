@@ -351,9 +351,9 @@ const Tactics = (() => {
     const plan = state(u).cost || u.key === 'nfel' ? spell(u, team, foes, chapter, true) : null
     return { target, defender, v: defender || target, plan, revealed }
   }
-  function drag(pick, pos, swap) {
+  function drag(pick, pos, swap, items = pick.items) {
     const team = party
-      .map((o) => (o === pick ? { ...o, pos } : o === swap ? { ...o, pos: pick.pos } : o))
+      .map((o) => (o === pick ? { ...o, pos, items } : o === swap ? { ...o, pos: pick.pos } : o))
       .filter((o) => o.pos >= 0)
     const traces = []
     for (const enemy of foes) {

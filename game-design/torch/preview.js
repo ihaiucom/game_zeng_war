@@ -1061,6 +1061,23 @@ function snapPreview(pos) {
   followPointer(rect.x + rect.width / 2, rect.y + rect.height * 0.28)
   previewRange(pos)
 }
+// 双向拖动都由候补接手场上装备。预览只计算结果，落位时才改归属。
+function replacementGear(a, b) {
+  if (!b) return null
+  const [incoming, outgoing] = a.pos < 0 ? [a, b] : [b, a]
+  if (incoming.pos >= 0 || outgoing.pos < 0) return null
+  const inherited = outgoing.items.filter((i) => i !== null)
+  if (!inherited.length) return null
+  const items = [...outgoing.items]
+  const extra = []
+  for (const i of incoming.items) {
+    if (i === null) continue
+    const slot = items.indexOf(null)
+    if (slot === -1) extra.push(i)
+    else items[slot] = i
+  }
+  return { incoming, outgoing, items, inherited, extra }
+}
 function previewRange(pos) {
   if (!pick || pos === previewPos) return
   previewPos = pos
@@ -1093,9 +1110,16 @@ function previewRange(pos) {
     $('army').querySelector(`[data-unit="${enemy.id}"]`).classList.toggle('reachable', target)
     if (target) hits++
   }
-  const threat = Training.modern() && origin && !full ? Tactics.drag(pick, pos, target) : ''
+  const transfer = replacementGear(pick, target)
+  const threat = Training.modern() && origin && !full ? Tactics.drag(pick, pos, target, transfer?.items) : ''
   const rangeText = hits ? '可打 ' + hits + ' 人' : '需移动'
-  const actionText = target ? '与' + title(target) + '互换' : mustSwap ? '已满，选友军互换' : ''
+  const actionText = transfer
+    ? '接手 ' + transfer.inherited.length + ' 件装备'
+    : target
+      ? '与' + title(target) + '互换'
+      : mustSwap
+        ? '已满，选友军互换'
+        : ''
   $('rangeResult').textContent = origin
     ? [rangeText, threat || actionText].filter(Boolean).join(' · ')
     : actionText || '选己方绿格'
@@ -1163,11 +1187,21 @@ function moveTo(u, p) {
   }
   $('toast').hidden = true
   Sfx.play('build', 0.44)
+  const transfer = replacementGear(u, other)
+  if (transfer) {
+    transfer.incoming.items = transfer.items
+    transfer.outgoing.items.fill(null)
+  }
   if (other) other.pos = u.pos
   u.pos = p
   pick = null
   dismiss()
   render()
+  if (transfer) {
+    const names = (items) => items.map((i) => gear[i].name).join('、')
+    const returned = transfer.extra.length ? '<br>' + names(transfer.extra) + '已退回背包' : ''
+    notify(title(transfer.incoming) + '接手了' + names(transfer.inherited) + returned)
+  }
 }
 function cancelBattle(redraw = true) {
   Sfx.stop()

@@ -37,6 +37,57 @@ try {
     await ready()
   }
   const click = (key) => page.locator(`[data-do="${key}"]:visible`).last().click({ timeout: 6000 })
+  // 满员时从面板替换，预览与取消不能改动装备。确认后检查火炬、槽位和存档。
+  const loadout = () => page.evaluate(() => party.map((o) => [o.pos, ...o.items]))
+  const before = await loadout()
+  await click('unit:4')
+  await click('move:4')
+  await page.evaluate(() => snapPreview(3))
+  assert.deepEqual(await loadout(), before)
+  await click('cancel')
+  assert.deepEqual(await loadout(), before)
+  await click('unit:4')
+  await click('move:4')
+  await click('unit:1')
+  const swapped = await loadout()
+  assert.deepEqual(swapped[0], [-1, null, null, null])
+  assert.deepEqual(swapped[3], [3, 0, 1, null])
+  assert.equal(await page.evaluate(() => wearer(0).id), 4)
+  await page.reload()
+  await ready()
+  assert.deepEqual(await loadout(), swapped)
+  // 真实拖动候补落在场上单位所在格，原位装备优先，溢出进背包。
+  const packed = structuredClone(initial)
+  packed.party[1].items.fill(null)
+  packed.party[2].items.fill(null)
+  packed.party[3].items = [2, null, 3]
+  await resume(packed)
+  const source = await page.locator('[data-do="unit:4"]').boundingBox()
+  const x = source.x + source.width / 2,
+    y = source.y + source.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 20, { steps: 3 })
+  const cell = await page.locator('.cell[data-pos="3"]').boundingBox()
+  await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2, { steps: 6 })
+  await page.mouse.up()
+  assert.deepEqual((await loadout())[3], [3, 0, 1, 2])
+  assert.deepEqual(await page.evaluate(() => bag()), [3])
+  assert.equal(await page.locator('[data-unit="4"] .worn [data-item]').count(), 3)
+  await page.evaluate(() => {
+    moveTo(byId(4), 13) // 场内换位
+    moveTo(byId(4), -3) // 下阵至空位
+    moveTo(byId(4), -2) // 候补重排
+    moveTo(byId(4), 13) // 上阵至空位
+  })
+  assert.deepEqual((await loadout())[3], [13, 0, 1, 2])
+  await page.evaluate(() => moveTo(byId(4), -1)) // 从场上拖向候补
+  assert.deepEqual((await loadout())[0], [13, 0, 1, 2])
+  assert.deepEqual((await loadout())[3], [-1, null, null, null])
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => bag()), [3])
+  console.log('面板与拖动换人、火炬继承、溢出入包、换位及存档通过')
   const merged = structuredClone(initial)
   merged.run.xp = { hfoo: 80 }
   merged.chapter = 1
