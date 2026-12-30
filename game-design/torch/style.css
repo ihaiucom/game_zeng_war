@@ -2545,11 +2545,24 @@ main {
   width: max-content;
   white-space: nowrap;
   font: 600 2.8cqw/1.1 var(--font);
-  padding: 0.55cqw 1cqw 0.55cqw 0.55cqw;
+  padding: 0.55cqw 1cqw 0.85cqw 0.55cqw;
   border-radius: 1.15cqw;
   color: #ffefbf;
   background: #191914e8;
   animation: cast-entry 0.14s ease-out;
+}
+/* 进度条在气泡内从左向右填充，气泡外的指向三角单独居中。 */
+.cast-label.casting-now::before {
+  content: '';
+  position: absolute;
+  left: 1cqw;
+  right: 1cqw;
+  bottom: 0.22cqw;
+  height: 0.42cqw;
+  border-radius: 1cqw;
+  background: #ffd776;
+  transform-origin: left;
+  transform: scaleX(var(--cast-progress, 0));
 }
 .cast-label::after {
   content: '';
@@ -4239,24 +4252,4 @@ body[data-icons='classic'] .icon.equipment {
   position: absolute;
   right: 0;
   bottom: 0;
-}
-.casting-now:after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0.5cqw;
-  border-radius: 1cqw;
-  background: #ffd776;
-  transform-origin: left;
-  animation: cast-read var(--read) linear;
-}
-@keyframes cast-read {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
 }

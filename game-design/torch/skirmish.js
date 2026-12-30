@@ -103,11 +103,13 @@ function startBattle() {
     if (a?.reservedControl === f) a.reservedControl = null
     if (a?.reservedHeal === f) a.reservedHeal = null
     f.castingSpell = null
+    f.castLabel?.classList.remove('casting-now')
     unmark(f, 'windup')
   }
   function interrupt(g) {
     if (!modern || (!g.castingSpell && !g.channel)) return
     g.castLabel?.remove()
+    g.castLabel = null
     if (g.channel?.o?.fight.boundTo === g) {
       const bound = g.channel.o.fight
       if (bound.effects.get('control')?.art === 'shackle') {
@@ -228,12 +230,10 @@ function startBattle() {
     f.el.classList.add('attack')
     skillCast(u, name)
     f.castLabel?.classList.add('casting-now')
-    f.castLabel?.style.setProperty('--read', delay + 's')
     mark(f, 'windup', f.icon, '施法 · ' + name, '目标 ' + g.name, delay, { cooling: true })
     const cd = k === 'nfel' || k === 'uban' || kind === '净化' ? 5 : k === 'ndqn' ? 6 : f.cooldown
     later(delay, () => {
       if (plan !== f.castingSpell) return
-      f.castLabel?.classList.remove('casting-now')
       release(f)
       if (f.hp <= 0 || finished) return
       if (g.hp <= 0 || (g.invincible > t && o.enemy !== u.enemy)) {
@@ -622,7 +622,11 @@ function startBattle() {
   function upkeep(u, dt) {
     const f = u.fight
     f.now = t
-    for (const [k, b] of f.effects) if (b.end <= t) unmark(f, k)
+    for (const [k, b] of f.effects) {
+      if (b.end <= t) unmark(f, k)
+      // 跟随战斗时钟，慢动作和暂停期间不会提前读满。
+      else if (k === 'windup') f.castLabel?.style.setProperty('--cast-progress', (t - b.start) / b.duration)
+    }
     if (f.cost) f.mp = Math.min(100, f.mp + dt * f.manaRegen)
     if (f.second <= t) {
       f.second++

@@ -146,6 +146,32 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => bag()), [3])
   console.log('面板与拖动换人、火炬继承、溢出入包、换位及存档通过')
+  // 把减速术停在施法途中，验证读条跟随战斗时钟且留在气泡内。
+  const slowRun = structuredClone(initial)
+  slowRun.run.xp = { hfoo: 20, hrif: 20, hsor: 20 }
+  await resume(slowRun)
+  const castBar = await page.evaluate(() => {
+    act('fight')
+    const f = party.find((o) => o.key === 'hsor').fight
+    f.mp = 100
+    for (let ms = 1000; mode === 'battle' && ms < 24000; ms += 40) {
+      window.fightFrame(ms)
+      const w = f.effects.get('windup')
+      if (!w || f.now < w.start + w.duration / 2) continue
+      const label = f.castLabel
+      const fill = getComputedStyle(label, '::before')
+      const left = parseFloat(fill.left)
+      const right = label.getBoundingClientRect().width - left - parseFloat(fill.width)
+      return {
+        inside: left > 0 && Math.abs(left - right) < 1 && parseFloat(fill.bottom) >= 0 && fill.translate === 'none',
+        arrow: parseFloat(getComputedStyle(label, '::after').borderTopWidth) > 0,
+        synced: Math.abs(new DOMMatrix(fill.transform).a - (f.now - w.start) / w.duration) < 0.001,
+      }
+    }
+  })
+  assert.deepEqual(castBar, { inside: true, arrow: true, synced: true })
+  // 当前用例停在战斗中，退出后再写入旧档，避免 pagehide 自动保存覆盖下个用例。
+  await page.evaluate(() => cancelBattle(false))
   // v4 按兵种取最高进度，候补经验高于主力也不丢失。跨星级共享，装备和伤势仍按单位保存。
   const pair = structuredClone(initial)
   pair.version = 4
