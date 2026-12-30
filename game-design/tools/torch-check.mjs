@@ -693,8 +693,8 @@ function trained(id, k, pos, lv = 8, rank = 3) {
 }
 // 基础回复量、战斗实际施放与面板保持一致。区域技能一次能照顾两名伤兵。
 for (const [key, base, enemyBase] of [
-  ['hmpr', 120, 90], ['nfsp', 105, 80], ['odoc', 45, 35], ['edoc', 45, 35],
-  ['Ekee', 36, 28], ['Hpal', 175, 130], ['Oshd', 145, 110], ['Udea', 160, 120],
+  ['hmpr', 180, 90], ['nfsp', 158, 80], ['odoc', 68, 35], ['edoc', 68, 35],
+  ['Ekee', 54, 28], ['Hpal', 263, 130], ['Oshd', 218, 110], ['Udea', 240, 120],
 ]) {
   const caster = trained(1, key, 14)
   const ally = stats(caster)
@@ -708,7 +708,7 @@ for (const [key, base, enemyBase] of [
   }, 3)
   assert.equal(caster.fight.healed, base * (['odoc', 'Ekee'].includes(key) ? 2 : 1), key)
 }
-for (const [id, value] of [[24, 60], [25, 110], [34, 55], [38, 60]]) {
+for (const [id, value] of [[24, 90], [25, 165], [34, 83], [38, 60]]) {
   const bearer = { ...trained(1, 'hrif', 3), items: [id, null, null] }
   assert.equal(stats(bearer).mend, value)
   assert(Training.gearText(id).includes(value + '，'))
@@ -720,7 +720,7 @@ for (const [id, value] of [[24, 60], [25, 110], [34, 55], [38, 60]]) {
   }, 1)
   assert.equal(bearer.fight.healed, value)
 }
-assert.equal(stats(unit(1, 'hrif', 3, [24, 25, 34])).mend, 110)
+assert.equal(stats(unit(1, 'hrif', 3, [24, 25, 34])).mend, 165)
 // 固定站位，隔离章机制。前两名攻击最高，首名带盾；最后一位远离前三人。
 for (const [c, sigil, hit] of [[3, null, 1], [3, 'ember', 0], [4, null, 3], [4, 'rod', 1]]) {
   sim.Adventure.sigil = () => sigil
