@@ -154,7 +154,8 @@ test('model events fire once at sequence start and across a wrap, never on held 
 
 test('Berserk damage does not drive the size effect', () => {
   const level = { data: { datac: 0.4 } }
-  assert.equal(growthFactor({ code: 'Absk' }, level), 1.15)
+  assert.equal(growthFactor({ code: 'Absk' }, level), 1.3)
+  assert.equal(growthFactor({ code: 'Absk' }, { data: { datac: 0.1 } }), 1.3)
   assert.equal(growthFactor({ code: 'Ablo' }, { data: { datac: 0.3 } }), 1.3)
 })
 

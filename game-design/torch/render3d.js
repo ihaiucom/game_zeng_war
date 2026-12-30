@@ -26,6 +26,7 @@ const Torch3D = (() => {
  uniform mat4 vp;
  uniform vec3 ambient;
  uniform vec3 rotation; // 朝向、模型脚底高度
+ uniform vec2 lean;
  out vec3 uv;
  out vec3 N,T;
  out float hand,high;
@@ -43,13 +44,13 @@ const Torch3D = (() => {
    return m;
  }
  vec3 turn(vec3 p) {
+   if (lean.y!=0.) p.xz=mat2(lean.x,lean.y,-lean.y,lean.x)*p.xz;
    return vec3(dot(p.xy,rotation.xy),p.x*rotation.y-p.y*rotation.x,p.z);
  }
  void main(){
    mat4 m=skin(offsets.x);
    if(phase>.0001)m=m*(1.-phase)+skin(offsets.y)*phase;
-   vec3 p=turn((m*vec4(point,1.)).xyz);
-   p.z-=rotation.z;
+   vec3 p=turn((m*vec4(point,1.)).xyz-vec3(0.,0.,rotation.z));
    vec3 local=vec3(p.x,-p.y,p.z)*place.w;
    if(ambient.x>0.)local.x+=ambient.y*max(local.z,0.)*.023*sin(ambient.z*1.22+place.x*8.+p.z*.04);
    gl_Position=vp*vec4(place.xyz+local,1.);
@@ -65,7 +66,8 @@ const Torch3D = (() => {
  uniform sampler2DArray colors,details;
  uniform vec3 ambient;
  uniform vec3 team;
- uniform vec3 state; // 受击、冰冻、不透明度
+ uniform vec3 state; // 受击、冰冻或石化、不透明度
+ uniform float poison;
  in vec3 uv,N,T;
  in float hand, high;
  out vec4 color;
@@ -88,8 +90,14 @@ const Torch3D = (() => {
    vec3 rgb=paint*paint*light*high+paint*.075;
    rgb+=vec3(1.,.9,.75)*spec*(1.-d.a)*.37+dye*dye*(d.b*(.025+.16*v)+rim*.23)+vec3(.032,.045,.06)*rim;
    rgb/=1.+.43*max(max(rgb.r,max(rgb.g,rgb.b))-.55,0.);
-   rgb=mix(rgb,vec3(.08,.68,1.4)*(.34+dot(rgb,vec3(.3,.56,.14))+rim*.3),state.y);
+   if(state.y<0.){
+     float grain=fract(52.982*fract(dot(floor(uv.xy*282.),vec2(.06711,.00584))));
+     float rock=.032+lit*.26+rim*.045+grain*.039+dot(base.rgb,vec3(.023,.048,.009));
+     rgb=mix(rgb,vec3(.92,.965,1.)*rock,-state.y);
+   }
+   else rgb=mix(rgb,vec3(.08,.68,1.4)*(.34+dot(rgb,vec3(.3,.56,.14))+rim*.3),state.y);
    rgb=sqrt(clamp(rgb*(2.51*rgb+.03)/(rgb*(2.43*rgb+.59)+.14),0.,1.));
+   rgb*=mix(vec3(1.),vec3(.53,1.,.49),poison);
    rgb=mix(rgb,vec3(1.,.92,.76),state.x*.68);
    if(ambient.x>0.){
      float luminance=dot(rgb,vec3(.25,.58,.17));
@@ -126,7 +134,18 @@ const Torch3D = (() => {
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
     gl.useProgram(program)
-    for (const name of ['vp', 'place', 'rotation', 'team', 'phase', 'offsets', 'state', 'ambient'])
+    for (const name of [
+      'vp',
+      'place',
+      'rotation',
+      'team',
+      'phase',
+      'offsets',
+      'state',
+      'ambient',
+      'lean',
+      'poison',
+    ])
       uniforms[name] = gl.getUniformLocation(program, name)
     ;['poses', 'colors', 'details'].forEach((name, i) =>
       gl.uniform1i(gl.getUniformLocation(program, name), i)
@@ -149,10 +168,24 @@ const Torch3D = (() => {
     for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
     return out
   }
-  async function upload(data) {
+  // 小动作包与网格同时请求。慢网、离线或版本不一致时照常使用主包的攻击动作。
+  async function castPose(id, signal) {
+    if (id.startsWith('stage/') || !castKeys.has(id.split('/')[1])) return null
+    const res = await fetch('art/cast/' + id + '.js', { signal, priority: 'low' })
+    if (!res.ok) return null
+    const text = await res.text()
+    const { count, samples, source, duration, poses } = JSON.parse(
+      text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+    )
+    const stream = new Blob([bytes(poses)]).stream().pipeThrough(new DecompressionStream('deflate'))
+    const frames = new Float32Array(await new Response(stream).arrayBuffer())
+    if (frames.length !== count * samples * 16) return null
+    return { count, samples, source, duration, frames }
+  }
+  async function upload(data, pose) {
     const { mesh, textures, frameBytes, vertexBytes, clips, min, size, count, length } = data
     const stream = new Blob([bytes(mesh)]).stream().pipeThrough(new DecompressionStream('deflate'))
-    const [buf, bitmaps] = await Promise.all([
+    const [buf, bitmaps, cast] = await Promise.all([
       new Response(stream).arrayBuffer(),
       Promise.all(
         textures.flat().map((s) =>
@@ -162,6 +195,7 @@ const Torch3D = (() => {
           })
         )
       ),
+      pose,
     ])
     const vao = gl.createVertexArray()
     gl.bindVertexArray(vao)
@@ -181,9 +215,19 @@ const Torch3D = (() => {
     })
     gl.bindVertexArray(null)
     const maps = [gl.createTexture(), gl.createTexture(), gl.createTexture()]
-    const rows = Math.ceil(frameBytes / (1024 * 16)),
+    const extra = cast?.count === count ? cast.frames : null
+    const rows = Math.ceil((frameBytes + (extra?.byteLength || 0)) / (1024 * 16)),
       floats = new Float32Array(rows * 4096)
     floats.set(new Float32Array(buf, vertexBytes, frameBytes / 4))
+    if (extra) {
+      floats.set(extra, frameBytes / 4)
+      clips.spell = {
+        offset: frameBytes / 64,
+        duration: cast.duration,
+        source: cast.source,
+        samples: cast.samples,
+      }
+    }
     const tex = gl.TEXTURE_2D,
       arr = gl.TEXTURE_2D_ARRAY
     gl.activeTexture(gl.TEXTURE0)
@@ -224,7 +268,7 @@ const Torch3D = (() => {
     fxJob = (async () => {
       if (typeof effectAssets === 'undefined') {
         const script = document.createElement('script')
-        script.src = 'art/mesh/effects.js'
+        script.src = 'art/mesh/effects.js?v=impacts5'
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(Error('特效加载超时')), 24000)
           script.onload = () => {
@@ -284,16 +328,22 @@ const Torch3D = (() => {
       const controller = new AbortController()
       job.abort = () => controller.abort()
       const timer = setTimeout(job.abort, 18000)
+      const casting = castPose(id, controller.signal).catch(() => null)
       try {
-        const response = await fetch('art/mesh/' + id + '.js', { signal: controller.signal })
+        const revision = /\/(otbk|ugar)$/.test(id) ? '?v=forms2' : ''
+        const response = await fetch('art/mesh/' + id + '.js' + revision, { signal: controller.signal })
         if (!response.ok) throw Error(id + ' ' + response.status)
         const data = await response.text()
         if (loading.get(id) !== job) return
         // 直接解析包内的 JSON，避免大量动态脚本及其源码常驻 JS 虚拟机。
         const value = JSON.parse(data.slice(data.indexOf('{'), data.lastIndexOf('}') + 1))
-        supply(id, value)
+        // 主包到达后最多额外等 350 毫秒，不因可选动作导致资源加载失败。
+        const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 350))
+        const pose = Promise.race([casting, timeout]).finally(() => controller.abort())
+        supply(id, value, pose)
         return
       } catch (e) {
+        controller.abort()
         if (i || loading.get(id) !== job) return job.reject(e)
         await new Promise((r) => setTimeout(r, 400))
       } finally {
@@ -301,11 +351,11 @@ const Torch3D = (() => {
       }
     }
   }
-  function supply(id, object) {
+  function supply(id, object, pose) {
     const request = loading.get(id)
     if (!request) return
     if (!demand.has(id)) return request.resolve()
-    upload(object)
+    upload(object, pose)
       .then((model) => {
         if (loading.get(id) !== request || !demand.has(id)) release(model)
         else assets.set(id, model)
@@ -387,13 +437,21 @@ const Torch3D = (() => {
     const { u, m } = actor,
       f = u.fight
     const death = f?.death
+    const rock = f?.effects.get('stone'),
+      whirlwindTag = f?.effects.get('whirl')
     let name = 'stand',
       phase = (now * 1000 + u.id * 331) / m.clips.stand.duration
     if (death) {
       name = 'death'
       phase = Math.min(1, (clock - death.time) / death.duration)
+    } else if (rock && m.clips.spell) {
+      name = 'spell'
+      phase = stonePose(clock - rock.start).progress
+    } else if (whirlwindTag && m.clips.spell) {
+      name = 'spell'
+      phase = spinPhase(clock - whirlwindTag.start, m.clips.spell)
     } else if (f && f.swingAt != null && clock - f.swingAt < 0.9) {
-      name = 'attack'
+      name = f.casting && m.clips.spell && u.key !== 'Obla' && u.key !== 'ugar' ? 'spell' : 'attack'
       phase = (clock - f.swingAt) / 0.9
     } else if (f?.el.classList.contains('walk')) {
       name = 'walk'
@@ -410,12 +468,12 @@ const Torch3D = (() => {
       if (Math.hypot(dx, dy) > 0.001) heading = Math.atan2(dy, dx)
     }
     if (actor.angle == null) actor.angle = heading
-    if (!death && !(f?.stun > clock)) {
+    if (!death && !rock && !whirlwindTag && !(f?.stun > clock)) {
       const diff = heading - actor.angle
       actor.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 15)
     }
     const clip = m.clips[name]
-    const index = death ? phase * (clip.samples - 1) : (phase % 1) * clip.samples
+    const index = death || rock ? phase * (clip.samples - 1) : (phase % 1) * clip.samples
     let a = clip.offset + Math.floor(index) * m.count
     let b = clip.offset + ((Math.floor(index) + 1) % clip.samples) * m.count
     let mix = index % 1
@@ -429,11 +487,14 @@ const Torch3D = (() => {
       a = actor.from
       mix = (now - actor.changed) / 0.09
     }
-    if (!death && f?.stun > clock && actor.bone != null) {
+    if (!death && (f?.stun > clock || (rock && !m.clips.spell)) && actor.bone != null) {
       a = actor.bone
       mix = 0
     }
     actor.bone = mix < 0.5 ? a : b
+    actor.a = a / m.count
+    actor.b = b / m.count
+    actor.mix = mix
     gl.uniform2i(uniforms.offsets, a, b)
     gl.uniform1f(uniforms.phase, mix)
   }
@@ -445,27 +506,68 @@ const Torch3D = (() => {
       base = actor.dragPoint || camera.world(at)
     const h = unitBodyHeight(u, compact)
     const span = (h * growth(u) * camera.scale(at.y)) / 100
-    const s = (span * camera.w(base)) / m.size[2]
+    const blood = f?.effects.get('blood'),
+      rage = f?.effects.get('rage')
+    const size = Math.max(
+      blood ? BattleFX.swell(clock - blood.start, 0.3) : 1,
+      rage ? BattleFX.swell(Math.min(clock - rage.start, rage.end - clock), 0.3) : 1
+    )
+    const s = (span * camera.w(base) * size) / m.size[2]
+    actor.base = base
+    actor.scale = s
     pose(actor, now, dt)
     const angle = actor.angle
-    gl.uniform4f(uniforms.place, base[0], base[1], u.key === 'nhrw' ? 0.02 : 0, s)
+    gl.uniform4f(uniforms.place, base[0], base[1], base[2] + (u.key === 'nhrw' ? 0.02 : 0), s)
     gl.uniform3f(uniforms.rotation, Math.cos(angle), Math.sin(angle), m.min[2])
     const flash = f && f.flashUntil > clock ? Math.min(1, (f.flashUntil - clock) * 8) : 0
     const alpha =
       f?.death?.alpha ??
       (el.classList.contains('picked') ? 0.3 : el.classList.contains('swap-target') ? 0.23 : 1)
-    gl.uniform3f(uniforms.state, flash, el.classList.contains('frozen') ? 0.88 : 0, alpha)
+    gl.uniform3f(
+      uniforms.state,
+      flash,
+      f?.effects.has('stone')
+        ? -stonePose(clock - f.effects.get('stone').start).stone
+        : el.classList.contains('frozen')
+          ? 0.88
+          : 0,
+      f?.effects.has('hide') ? 0.38 : alpha
+    )
     if (u.enemy) gl.uniform3f(uniforms.team, 2.4, 0.13, 0.07)
     else gl.uniform3f(uniforms.team, 0.14, 0.6, 2.6)
-    drawGeometry(m)
+    const toxin = f?.effects.get('poison')
+    const rock = f?.effects.get('stone')
+    if (!f?.death && rock && statue(actor, base, stonePose(clock - rock.start))) return
+    drawGeometry(m, f?.lean, toxin?.art === 'venom' && !f.death ? venomTint(clock - toxin.start) : 0)
   }
-  function drawGeometry(m) {
+  // Morph 尾段原网格没入地下，此时切换为资源库的 Stand Alternate 石像网格。
+  function statue(actor, base, phase) {
+    if (!phase || phase.progress < 0.72) return false
+    const shape = assets.get(actor.id.replace('/ugar', '/ugrm'))
+    if (!shape) return false
+    const scale = (actor.m.size[2] * actor.scale) / shape.size[2]
+    gl.uniform2i(uniforms.offsets, 0, 0)
+    gl.uniform1f(uniforms.phase, 0)
+    gl.uniform3f(uniforms.rotation, Math.cos(actor.angle), Math.sin(actor.angle), shape.min[2])
+    gl.uniform4f(uniforms.place, ...base, scale)
+    gl.uniform3f(uniforms.state, 0, -phase.stone * 0.93, 1)
+    drawGeometry(shape)
+    return true
+  }
+  function venomTint(age) {
+    return BattleFX.swell(Math.min(age, venomSeconds - age), 1) - 1
+  }
+  function drawGeometry(m, lean = 0, tint = 0) {
+    if (lean) gl.uniform2f(uniforms.lean, Math.cos(lean), Math.sin(lean))
+    if (tint) gl.uniform1f(uniforms.poison, tint)
     gl.bindVertexArray(m.vao)
     for (let i = 0; i < 3; i++) {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(i === 0 ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY, m.maps[i])
     }
     gl.drawElements(gl.TRIANGLES, m.length, gl.UNSIGNED_SHORT, 0)
+    if (lean) gl.uniform2f(uniforms.lean, 1, 0)
+    if (tint) gl.uniform1f(uniforms.poison, 0)
   }
   function scenery() {
     const time = reduced.matches ? 0 : performance.now() / 1000
@@ -556,7 +658,7 @@ const Torch3D = (() => {
       draw(carried, now, dt)
       gl.enable(gl.DEPTH_TEST)
     }
-    effects.draw(now, chapter, reduced.matches)
+    effects.draw(now, chapter, reduced.matches, actors)
     gl.bindVertexArray(null)
   }
   function prepLoop(ms) {
@@ -606,7 +708,28 @@ const Torch3D = (() => {
     const nonce = ++p.serial
     if (name === 'skill') {
       const foe = actors.find((a) => a.u.enemy !== p.enemy && assets.has(a.id))
-      const id = foe?.id || 'classic/' + (p.enemy ? 'hfoo' : 'ngnb')
+      p.friendly = [
+        'oshm',
+        'nsth',
+        'unec',
+        'nnsw',
+        'ospw',
+        'Oshd',
+        'Ekee',
+        'hmpr',
+        'nfsp',
+        'Hpal',
+        'edoc',
+        'odoc',
+      ].includes(p.key)
+      const id =
+        p.key === 'ugar'
+          ? p.id.replace('/ugar', '/ugrm')
+          : ['ohun', 'otbk'].includes(p.key)
+            ? p.id
+            : p.friendly
+              ? p.id.split('/')[0] + '/hfoo'
+              : foe?.id || 'classic/' + (p.enemy ? 'hfoo' : 'ngnb')
       if (!demand.has(id)) {
         demand.add(id)
         p.borrowed = id
@@ -627,6 +750,7 @@ const Torch3D = (() => {
     if (assets.has(p.id)) p.node.classList.remove('streaming')
     exhibit.clip = name
     exhibit.start = performance.now()
+    exhibit.landed = false
     if (name === 'death') {
       Sfx.silence()
       Sfx.play(exhibit.key + '-death', 0.56)
@@ -741,10 +865,30 @@ const Torch3D = (() => {
       else gl.uniform3f(uniforms.team, 0.14, 0.6, 2.6)
       const trial = p.clip === 'skill',
         elapsed = Math.max(0, (ms - p.start) / 1000)
-      const swing = trial && elapsed < 1.04
-      const clip = m.clips[trial ? (swing ? 'attack' : 'stand') : p.clip]
-      const phase = swing ? elapsed / 1.04 : (elapsed * 1000) / clip.duration
-      const step = p.clip === 'death' ? Math.min(phase, 1) * (clip.samples - 1) : (phase % 1) * clip.samples
+      const age = elapsed - meleeHit
+      const spin = trial && key === 'Obla' && age >= 0 && age < whirlwind.duration
+      const stone = trial && key === 'ugar' && age >= 0 && age < stoneSeconds ? stonePose(age) : null
+      const swing =
+        trial &&
+        elapsed < (key === 'Obla' ? meleeHit : 0.9) &&
+        key !== 'ugar' &&
+        !['otbk', 'ohun'].includes(key)
+      const clip = trial
+        ? spin || stone
+          ? m.clips.spell || m.clips.stand
+          : swing
+            ? (key !== 'Obla' && m.clips.spell) || m.clips.attack
+            : m.clips.stand
+        : m.clips[p.clip]
+      const phase = stone
+        ? stone.progress
+        : spin
+          ? spinPhase(age, clip)
+          : swing
+            ? elapsed / 0.9
+            : (elapsed * 1000) / clip.duration
+      const step =
+        p.clip === 'death' || stone ? Math.min(phase, 1) * (clip.samples - 1) : (phase % 1) * clip.samples
       const a = Math.floor(step)
       gl.uniform2i(
         uniforms.offsets,
@@ -753,33 +897,69 @@ const Torch3D = (() => {
       )
       gl.uniform1f(uniforms.phase, step - a)
       const melee = roster[key].range === 1
-      const angle = trial ? 0.24 : p.angle
-      const shift = key === 'hkni' ? 0.32 * Math.min(1, elapsed / 0.38) : 0
-      const from = [(melee ? -0.227 : -0.34) + (key === 'hkni' ? shift - 0.22 : 0), 0, 0]
+      if (stone) gl.uniform3f(uniforms.state, 0, -stone.stone, 1)
+      const self = trial && ['ohun', 'otbk', 'ugar'].includes(key)
+      const angle = trial ? (self ? (key === 'otbk' ? 1.42 : 1.08) : 0.24) : p.angle
+      const shift = key === 'hkni' ? 0.32 * Math.min(1, elapsed / meleeHit) ** 2 : 0
+      const from = [self ? 0 : (melee ? -0.227 : -0.34) + (key === 'hkni' ? shift - 0.22 : 0), 0, 0]
       const to = [melee ? 0.208 : 0.336, 0.085, 0]
+      const skill = trial && knockups[key]
+      const reactionAge = skill ? age - (skill.delay || 0) : -1
+      const reaction = skill && flightPose(skill, reactionAge)
+      if (reaction) {
+        to[0] += reaction.push * 0.48
+        to[2] = reaction.lift * 2.28
+        if (reaction.p === 1 && !p.landed) {
+          p.landed = true
+          if (reactionAge - skill.air < 0.2) Sfx.play('rockheavybashmetal', 0.33, 0.87, 175)
+        }
+      }
+      const caster = {
+        id: p.id,
+        m,
+        angle,
+        scale: (trial ? (self ? 0.5 : 0.412) : key === 'nwld' ? 0.54 : 0.69) / m.size[2],
+        a: clip.offset / m.count + a,
+        b: clip.offset / m.count + ((a + 1) % clip.samples),
+        mix: step - a,
+      }
+      if (trial && ['ohun', 'otbk'].includes(key)) caster.scale *= BattleFX.swell(Math.min(age, 3 - age), 0.3)
       gl.uniform3f(uniforms.rotation, Math.cos(angle), Math.sin(angle), m.min[2])
-      gl.uniform4f(
-        uniforms.place,
-        trial ? from[0] : 0,
-        0,
-        0,
-        (trial ? 0.412 : key === 'nwld' ? 0.54 : 0.69) / m.size[2]
-      )
-      drawGeometry(m)
+      gl.uniform4f(uniforms.place, trial ? from[0] : 0, 0, 0, caster.scale)
+      if (!statue(caster, from, stone)) drawGeometry(m)
       if (trial) {
-        const target = assets.get(p.targetId)
+        const target = !self && assets.get(p.targetId)
+        let puppet
         if (target) {
           const stand = target.clips.stand
-          gl.uniform2i(uniforms.offsets, stand.offset, stand.offset)
-          gl.uniform1f(uniforms.phase, 0)
-          gl.uniform3f(uniforms.team, ...(enemy ? [0.14, 0.6, 2.6] : [2.4, 0.13, 0.07]))
-          gl.uniform3f(uniforms.rotation, -0.96, 0.28, target.min[2])
-          const ice = key === 'hsor' && elapsed > 0.7 && elapsed < 1.8
-          gl.uniform3f(uniforms.state, 0, ice ? 0.86 : 0, 1)
-          gl.uniform4f(uniforms.place, ...to, 0.37 / target.size[2])
-          drawGeometry(target)
+          const idleTime = skill
+            ? elapsed - Math.min(skill.air + skill.stun, Math.max(0, reactionAge))
+            : elapsed
+          const cycle = (((idleTime * 1000) / stand.duration) % 1) * stand.samples
+          const a = stand.offset / target.count + Math.floor(cycle)
+          const b = stand.offset / target.count + ((Math.floor(cycle) + 1) % stand.samples)
+          const size = ['oshm', 'nsth'].includes(key) ? BattleFX.swell(elapsed - 0.38, 0.3) : 1
+          puppet = {
+            id: p.targetId,
+            m: target,
+            scale: (0.37 * size) / target.size[2],
+            angle: Math.PI - (['oshm', 'nsth'].includes(key) ? 1.08 : 0.28),
+            a,
+            b,
+            mix: cycle % 1,
+          }
+          gl.uniform2i(uniforms.offsets, a * target.count, b * target.count)
+          gl.uniform1f(uniforms.phase, puppet.mix)
+          gl.uniform3f(uniforms.team, ...(p.friendly !== enemy ? [0.14, 0.6, 2.6] : [2.4, 0.13, 0.07]))
+          gl.uniform3f(uniforms.rotation, Math.cos(puppet.angle), Math.sin(puppet.angle), target.min[2])
+          const ice = ['ufro', 'Ulic'].includes(key) && elapsed > 0.7 && elapsed < 1.8
+          const struck = spin ? age % whirlwind.interval : reactionAge
+          const flash = struck >= 0 ? Math.max(0, 1 - struck / 0.14) : 0
+          gl.uniform3f(uniforms.state, flash, ice ? 0.86 : 0, 1)
+          gl.uniform4f(uniforms.place, ...to, puppet.scale)
+          drawGeometry(target, reaction?.lean, key === 'owyv' ? venomTint(elapsed - trialStatus.owyv[2]) : 0)
         }
-        if (elapsed < 2) effects.trial(key, elapsed, from, to, matrix)
+        effects.trial(key, elapsed, from, to, matrix, caster, puppet)
       }
       gl.bindVertexArray(null)
     }
@@ -869,6 +1049,7 @@ const Torch3D = (() => {
     }))
 
     demand = new Set([...next.map((a) => a.id), ...Terrain.layout[chapter].map((row) => 'stage/' + row[0])])
+    if (demand.has(style + '/ugar')) demand.add(style + '/ugrm')
     prune()
     for (const [id, m] of assets) {
       if (demand.has(id)) continue
@@ -925,9 +1106,17 @@ const Torch3D = (() => {
     }
   }
   function tick(seconds) {
-    adaptResolution()
     clock = seconds
-    renderStage()
+    if (!active) return
+    // 战斗逻辑和结算必须继续推进。渲染异常时只降级本场的显示，下一次布阵可以重试。
+    try {
+      adaptResolution()
+      renderStage()
+    } catch (error) {
+      console.warn('战场绘制失败，已切换轻量显示', error)
+      fallback()
+      notify('已切换轻量显示，本场战斗继续')
+    }
   }
   try {
     init()

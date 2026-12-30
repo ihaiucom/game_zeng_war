@@ -5,6 +5,10 @@ const BattleFX = (() => {
   const gold = [1, 0.72, 0.18],
     ice = [0.25, 0.76, 1],
     heat = [1, 0.26, 0.046]
+  function swell(age, amount) {
+    const x = Math.min(1, Math.max(0, age / 0.36))
+    return 1 + amount * x * x * (3 - 2 * x)
+  }
   function reset() {
     queue.length = 0
   }
@@ -99,8 +103,12 @@ const BattleFX = (() => {
       atlas = gl.createTexture()
     const floats = 11,
       data = new Float32Array(24576 * floats),
-      bones = new Float32Array(1024),
-      points = new Float32Array(4096)
+      bones = new Float32Array(
+        Math.max(...Object.values(effectAssets.fx).map((f) => f.keys?.[0].mats.length || 0))
+      ),
+      points = new Float32Array(
+        Math.max(...Object.values(effectAssets.fx).flatMap((f) => f.geo?.map((g) => g.p.length) || []))
+      )
     gl.bindVertexArray(vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, stream)
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW)
@@ -198,6 +206,7 @@ const BattleFX = (() => {
         sa = Math.sin(yaw),
         cp = Math.cos(pitch),
         sp = Math.sin(pitch)
+      const spike = asset === effectAssets.fx.impale || asset === effectAssets.fx.impaleMiss
       for (let i = 0; i < asset.geo.length; i++) {
         const g = asset.geo[i],
           a = left.colors[i],
@@ -224,6 +233,8 @@ const BattleFX = (() => {
           points[j] = x + s * (ca * forward - sa * ty)
           points[j + 1] = y + s * (sa * forward + ca * ty)
           points[j + 2] = z + s * (tx * sp + tz * cp)
+          // 图鉴背景没有地形深度，隐藏地刺在地面以下的部分。
+          if (spike && points[j + 2] < 0) points[j + 2] = 0
         }
         const cs = 1 - 2 * a[6] * a[6],
           sn = 2 * a[6] * a[7]
@@ -446,9 +457,11 @@ const BattleFX = (() => {
       if (!mesh) return
       const s = projection ? 2.45 : camera.w(base),
         size = e.size * s,
-        fade = Math.min(1, (1 - p) * 6)
+        fade =
+          Math.min(1, (1 - p) * 6) *
+          (key === 'dust' ? 0.16 : key === 'calm' ? 1.55 : key === 'tranquility' ? 0.37 : 1)
       let [x, y] = base,
-        z = e.height * s,
+        z = base[2] + e.height * s,
         yaw = 0,
         pitch = 0,
         path = null
@@ -473,16 +486,179 @@ const BattleFX = (() => {
         pitch = Math.atan2(dz + 4 * arc * (1 - 2 * p), d)
       } else {
         if (key === 'guard') yaw = -Math.PI * 0.5
-        if (!['cleave', 'explosion', 'rifle', 'burst', 'bolt', 'poison', 'flak'].includes(key)) z = 0.005
+        if (!['cleave', 'explosion', 'rifle', 'burst', 'bolt', 'poison', 'flak', 'coilBurst'].includes(key))
+          z = (key === 'calm' ? base[2] : 0) + 0.005
       }
       model(mesh, p, x, y, z, size, yaw, pitch, fade)
       emitters(mesh, p, x, y, z, size, yaw, pitch, fade, path)
     }
+    // 使用与蒙皮着色器一致的帧号、过渡权重和朝向。挂点顺序为左手、右手、头顶、头部、胸部。
+    function attached(actor, base, unitScale, art, age, alpha = 1) {
+      if (!art || age < 0) return
+      const m = actor.m
+      if (!m.refs) {
+        const bytes = effectAssets.anchors?.[actor.id]
+        if (!bytes) return
+        m.refs = Int8Array.from(atob(bytes), (c) => c.charCodeAt(0))
+      }
+      if (15 * Math.max(actor.a, actor.b) + 14 >= m.refs.length) return
+      const span = unitScale * m.size[2]
+      if (art === 'spin') {
+        const asset = effectAssets.fx.spin
+        if (!asset) return
+        const phase = (age / whirlwind.interval) % 1
+        const fade = Math.min(1, age / 0.1, (whirlwind.duration - age) / 0.14)
+        const size = span * 1.44
+        model(asset, phase, ...base, size, -actor.angle, 0, fade)
+        emitters(asset, phase, ...base, size, -actor.angle, 0, fade, null)
+        return
+      }
+      const point = (name, slot = -1, rate = 1, start = '') => {
+        let asset = effectAssets.fx[name],
+          time = age
+        let yaw = 0,
+          pitch = 0
+        if (start) {
+          const birth = effectAssets.fx[start]
+          if (birth && time < birth.duration) asset = birth
+          else if (birth) time -= birth.duration
+        }
+        if (!asset) return
+        let x = base[0],
+          y = base[1],
+          z = base[2] || 0.003
+        if (slot >= 0) {
+          const l = 15 * actor.a + 3 * slot,
+            r = 15 * actor.b + 3 * slot
+          const sample = (i) => ((m.refs[l + i] * (1 - actor.mix) + m.refs[r + i] * actor.mix) * span) / 64
+          const ca = Math.cos(actor.angle),
+            sa = Math.sin(actor.angle)
+          x += sample(0) * ca + sample(1) * sa
+          y += sample(1) * ca - sample(0) * sa
+          z += slot === 2 ? Math.max(span * 1.02, sample(2)) : sample(2)
+          if (art === 'rage') {
+            const bytes = effectAssets.weaponAxes?.[actor.id]
+            if (!bytes) return
+            if (!m.axes) m.axes = Int8Array.from(atob(bytes), (c) => c.charCodeAt(0))
+            if (6 * Math.max(actor.a, actor.b) + 5 >= m.axes.length) return
+            const axis = (i) =>
+              m.axes[6 * actor.a + slot * 3 + i] * (1 - actor.mix) +
+              m.axes[6 * actor.b + slot * 3 + i] * actor.mix
+            yaw = Math.atan2(axis(1), axis(0)) - actor.angle
+            pitch = Math.atan2(axis(2), Math.hypot(axis(0), axis(1)))
+          }
+        }
+        const orbit = stunArt.has(art)
+        // 原循环首帧是透明的。短眩晕从已显形的旋转段接续，避免旋圈中途消失。
+        const phase =
+          orbit && asset === effectAssets.fx[name]
+            ? 0.32 + ((time / asset.duration) % 0.4)
+            : (time / asset.duration) % 1
+        let size = asset.span * (orbit ? span / 94 : unitScale) * rate
+        if (art === 'web') {
+          // WebTarget 的原点靠近网顶，裙边在原点下约 62 个模型单位。
+          size = (asset.span * span) / 128
+          z += span * 0.51
+        }
+        if (art === 'venom') {
+          size = (asset.span * span) / 170
+          z += span * 0.32
+        }
+        if (art === 'burn') z -= span * 0.24
+        const opacity = alpha * (orbit ? 2.35 : art === 'immolate' ? 0.68 : 1)
+        model(asset, phase, x, y, z, size, yaw, pitch, opacity)
+        emitters(asset, phase, x, y, z, size, yaw, pitch, opacity, null)
+      }
+      switch (art) {
+        case 'blood':
+          point('bloodlust', 0, 1, 'bloodStart')
+          point('bloodR', 1, 1, 'bloodStartR')
+          break
+        case 'rage':
+          if (actor.id.endsWith('/otbk')) point('rageL', 0, 1, 'rageLStart')
+          point('rageR', 1, 1, 'rageRStart')
+          break
+        case 'venom':
+          point('venom', -1, 1, 'poison')
+          break
+        case 'daze':
+          point('daze', 2, 1, 'dazeStart')
+          break
+        case 'clapTarget':
+          point('clapTarget', 2, 1, 'clapStart')
+          break
+        case 'impaleStun':
+          point('impaleStun', 2, 1, 'impaleStart')
+          break
+        case 'curse':
+        case 'unholy':
+        case 'sleep':
+          point(art, 2)
+          break
+        case 'faerie':
+        case 'disease':
+        case 'burn':
+          point(art, 3)
+          break
+        case 'shackle':
+        case 'link':
+        case 'renew':
+        case 'frostArmor':
+          point(art, 4)
+          break
+        case 'sunderBlade':
+          point(art, 1)
+          break
+        default:
+          point(art)
+      }
+    }
+    function statuses(t, actors, overhead) {
+      for (const actor of actors) {
+        const f = actor.u.fight
+        if (!f || f.hp <= 0 || !actor.scale) continue
+        let ring = false
+        for (const b of f.effects.values()) {
+          if (!b.art || overhead !== (stunArt.has(b.art) || b.art === 'sleep')) continue
+          if (b.art === 'recipient') {
+            if (ring || f.passive) continue
+            ring = true
+          }
+          attached(actor, actor.base, actor.scale, b.art, t - b.start, b.art === 'recipient' ? 0.46 : 1)
+        }
+      }
+    }
     // 图鉴试放复用战斗的模型、纹理和发射器，不写入实战队列。
-    function trial(key, time, from, to, matrix) {
+    function trial(key, time, from, to, matrix, caster, target) {
       projection = matrix
       try {
+        const shade = [0.041, 0.031, 0.042]
+        glow(from[0], from[1], 0, 0.25, shade, 0.68, true)
+        if (target) glow(to[0], to[1], 0, 0.215 - to[2] * 0.17, shade, 0.64 - to[2], true)
+        if (time >= 4 && !['oshm', 'nsth'].includes(key)) return
+        if (roster[key].passive) attached(caster, from, caster.scale, roster[key].passive.effect, time)
+        const demo = trialStatus[key]
+        if ((key === 'Edem' || key === 'ninf') && target) {
+          const age = time - demo[2]
+          if (age >= 0 && age < (demo[3] || 4)) attached(target, to, target.scale, 'burn', age % 1)
+        }
+        if (demo && (demo[1] || target)) {
+          const [art, self, delay, duration = Infinity] = demo
+          const host = self ? caster : target
+          if (time - delay < duration) attached(host, self ? from : to, host.scale, art, time - delay)
+        }
         renderTrial(key, time, from, to)
+        const skill = knockups[key]
+        if (skill && target) {
+          const landed = time - meleeHit - (skill.delay || 0) - skill.air
+          if (landed >= 0 && landed < skill.stun) {
+            flush()
+            attached(target, to, target.scale, skill.art, landed)
+            gl.disable(gl.DEPTH_TEST)
+            flush()
+            gl.enable(gl.DEPTH_TEST)
+          }
+        }
       } finally {
         flush()
         projection = null
@@ -494,91 +670,168 @@ const BattleFX = (() => {
         if (p < 0 || p >= 1) return
         effect({ name, target, origin, height: 0.067, size: size / 660 }, p)
       }
-      play('aura', 0, 1.2, 184, from)
-      const [shot, , hit] = WarFX.weapons[key]
-      if (shot && key !== 'hsor') {
-        play(shot, 0.17, 0.55, shot === 'arrow' ? 172 : 140, to, from)
-        play(hit, 0.72, 0.5, 116)
-      }
-      const r = roster[key].rule
-      if (r) {
-        if (key === 'Obla' || key === 'Hblm') {
-          for (const delay of [0.28, 0.64, 1])
-            play(key === 'Obla' ? 'cleave' : 'lava', delay, 0.71, 238, key === 'Obla' ? from : to)
-          return
+      const skill = knockups[key]
+      if (skill) {
+        const hit = meleeHit + (skill.delay || 0)
+        if (key === 'hkni') {
+          play('rifle', hit, 0.34, 118, [0.208, to[1], 0])
+          play('dust', hit, 0.44, 150, [0.208, to[1], 0])
         }
-        if (key === 'Emoo') {
+        play('dust', hit + skill.air, 0.56, 180)
+      }
+      if (
+        [
+          'oshm',
+          'nsth',
+          'unec',
+          'otbk',
+          'ohun',
+          'uban',
+          'nmsc',
+          'Udre',
+          'edot',
+          'nhrw',
+          'edoc',
+          'nnsw',
+          'Edem',
+          'ninf',
+          'hkni',
+        ].includes(key)
+      )
+        return
+      if (key === 'Hmkg' || key === 'nggr') {
+        play('clap', meleeHit, 1.3, 375, from)
+        return
+      }
+      if (['Otch', 'nba2', 'nsgb', 'nowb', 'otau', 'nogr'].includes(key)) {
+        play('stomp', 0.38, 1.3, 375, from)
+        return
+      }
+      const [defaultShot, , hit] = WarFX.weapons[key]
+      const shot = effectAssets.missiles[key] || defaultShot
+      const missile = (name = shot) => {
+        if (name) play(name, 0.17, 0.53, name === 'arrow' ? 172 : 140, to, from)
+      }
+      switch (key) {
+        case 'hfoo':
+        case 'uske':
+        case 'ncfs':
+          play('guard', 0.12, 0.8, 190, from)
+          return
+        case 'hsor':
+          play('slowCast', 0.08, 0.6, 184, from)
+          return
+        case 'hmpr':
+        case 'nfsp':
+          play('bloom', 0.28, 1.64, 178)
+          return
+        case 'Hpal':
+          play('heal', 0.15, 1.55, 235)
+          play('shield', 0.3, 1.55, 170)
+          return
+        case 'Hamg':
+          for (const delay of [0.1, 0.55, 1]) play('blizzard', delay, 0.94, 270)
+          play('chill', 1.2, 0.86, 125)
+          return
+        case 'Oshd':
+          play('HWPB', 0.21, 0.54, 42, to, from)
+          play('healingWave', 0.47, 1.65, 195)
+          return
+        case 'Ucrl':
+          play('impaleMiss', meleeHit, 0.66, 112, [(from[0] + to[0]) * 0.5, 0, 0])
+          play('impale', meleeHit + knockups.Ucrl.delay, 0.91, 195, [to[0], to[1], 0])
+          return
+        case 'ucry':
+        case 'orai':
+          missile(key === 'ucry' ? 'webShot' : 'netShot')
+          if (key === 'orai') play('net', 0.7, 1.8, 205)
+          return
+        case 'hdhw':
+          play('CLPB', 0.36, 1.8, 26, to, from)
+          return
+        case 'ospw':
+          play('linkZap', 0.38, 1.1, 177)
+          play('HWPB', 0.38, 0.84, 25, to, from)
+          return
+        case 'Ewar':
+          missile('bladeShot')
+          play('knives', 0.25, 1.38, 351, from)
+          return
+        case 'emtg':
+          play('taunt', 0.22, 0.86, 238, from)
+          return
+        case 'edry':
+        case 'owyv':
+          missile()
+          if (key === 'edry') play('poison', 0.7, 0.82, 157)
+          return
+        case 'uabo':
+          play('plague', 0.22, 1.66, 218, from)
+          return
+        case 'Obla':
+          for (let i = 0; i < whirlwind.hits; i++) play('rifle', meleeHit + i * whirlwind.interval, 0.24, 95)
+          return
+        case 'Hblm':
+          for (const delay of [0.28, 0.64, 1]) play('lava', delay, 0.71, 238)
+          return
+        case 'Emoo':
           play('moonfall', 0.28, 1.37, 270)
           play('bolt', 0.74, 0.5, 119)
           return
-        }
-        if (key === 'Ekee') {
-          play('calm', 0.08, 1.65, 243, from)
+        case 'Ekee':
+          play('tranquility', meleeHit, 2.1, 405, from)
+          for (const delay of springWaves) {
+            play('calm', meleeHit + delay, 0.85, 188, from)
+            play('calm', meleeHit + delay, 0.85, 188, to)
+          }
           return
-        }
-        if (key === 'Udea') {
-          play('soul', 0.14, 0.61, 181, to, from)
-          play('poison', 0.75, 0.95, 165)
+        case 'Udea':
+          missile('soul')
+          play('coilBurst', 0.7, 0.66, 165)
+          play('coilHit', 0.7, 1.65, 242)
           return
-        }
-        if (key === 'umtw') {
-          play('poison', 0.59, 1.1, 188)
+        case 'odoc':
+          play('ward', 0.23, 1.62, 165)
           return
-        }
-        if (key === 'odoc') {
-          play('renew', 0.14, 1.5, 218, from)
+        case 'ntrg':
+          play('thorns', 0.22, 0.4, 156, from)
           return
-        }
-        const own = ['oath', 'cure', 'grove', 'crush', 'guard'].includes(r.kind)
-        if (r.kind === 'bolt') play('CLPB', 0.48, 0.58, 46, to, from)
-        if (r.kind === 'drain' || r.kind === 'tide') play('bloom', 0.67, 1.14, 161, from)
-        play(r.effect, shot ? 0.59 : 0.35, 1.29, r.kind === 'crush' ? 300 : 194, own ? from : to)
-      } else
-        switch (key) {
-          case 'hfoo':
-            play('guard', 0.08, 1.12, 190, from)
-            play('shield', 0.3, 1.26, 158, from)
-            break
-          case 'hkni':
-            play('charge', 0.39, 1.15, 238)
-            break
-          case 'nwld':
-            play('cleave', 0.36, 0.64, 174)
-            break
-          case 'hrif':
-            play('flak', 0.71, 1, 192)
-            break
-          case 'nhea':
-            play('arrow', 0.42, 0.57, 172, to, from)
-            play(hit, 0.99, 0.44, 98)
-            break
-          case 'nhrw':
-            play('CLPB', 0.6, 0.64, 48, to, from)
-            play('bolt', 0.82, 0.8, 188)
-            break
-          case 'hsor':
-            play('blizzard', 0.04, 1.22, 230)
-            play('frost', 0.7, 1.1, 188)
-            break
-          case 'hmpr':
-            play('heal', 0.36, 1.38, 225, from)
-            break
-          case 'nfsp':
-            play('renew', 0.18, 1.48, 180, from)
-            play('bloom', 0.25, 1.35, 182, from)
-            break
-          case 'ohun':
-            play('poison', 0.71, 1.15, 157)
-            break
-          case 'nogr':
-            play('stomp', 0.36, 1.2, 284, from)
-            play('rock', 0.38, 0.75, 142)
-            break
-          case 'nggr':
-            play('stomp', 0.35, 1, 258, from)
-            play('lava', 0.37, 1.44, 243)
-            break
-        }
+        case 'ugar':
+          play('dust', meleeHit + 0.23, 0.85, 192, from)
+          return
+        case 'nfel':
+          play('CLPB', 0.32, 0.48, 33, to, from)
+          play('manaBurn', 0.4, 0.8, 198)
+          return
+        case 'Ofar':
+        case 'ndqn':
+          play('CLPB', 0.37, 0.46, 42, to, from)
+          play('bolt', 0.58, 0.63, 141)
+          return
+        case 'Ulic':
+          play('frost', 0.45, 0.95, 205)
+          return
+        case 'hspt':
+          play('feedback', 0.4, 1, 162)
+          return
+        case 'ogru':
+        case 'nwld':
+          play('cleave', 0.32, 0.55, 141)
+          return
+      }
+      missile()
+      if (shot) play(hit, 0.7, 0.45, 121)
+      if (key === 'umtw' || key === 'esen' || key === 'hgry') return
+      if (key === 'hrif') {
+        play('flak', 0.71, 0.77, 162)
+        return
+      }
+      if (key === 'nhea') {
+        play('arrow', 0.4, 0.59, 168, to, from)
+        return
+      }
+      const rule = roster[key].rule
+      if (rule) play(rule.effect, shot ? 0.7 : 0.36, 1.14, 172)
     }
     function cells(nodes) {
       for (let i = 0; i < nodes.length; i++) {
@@ -615,12 +868,22 @@ const BattleFX = (() => {
         const f = a.u.fight
         if (f?.death?.gone) continue
         const base = camera.world(f || a.home),
-          r = 0.082 * camera.w(base) * growth(a.u)
-        glow(base[0] + 0.008, base[1], 0.001, r, [0.041, 0.031, 0.042], 0.56 * (f?.death?.alpha ?? 1), true)
+          lift = f?.lift || 0,
+          r = 0.082 * camera.w(base) * growth(a.u) * (1 - lift * 1.9)
+        glow(
+          base[0] + 0.008,
+          base[1],
+          0.001,
+          r,
+          [0.041, 0.031, 0.042],
+          (0.56 - lift * 2) * (f?.death?.alpha ?? 1),
+          true
+        )
       }
       flush()
     }
-    function draw(t, chapter, reduced) {
+    function draw(t, chapter, reduced, actors) {
+      statuses(t, actors, false)
       if (!reduced)
         for (let i = 0; i < 16; i++) {
           const age = (t * 0.09 + i * 0.723) % 1
@@ -642,8 +905,15 @@ const BattleFX = (() => {
         else if (p >= 0) effect(e, p)
       }
       flush()
+      // 贴身肉搏时头顶的控制标识仍需可读，单独绘制这一层。
+      statuses(t, actors, true)
+      if (cursor) {
+        gl.disable(gl.DEPTH_TEST)
+        flush()
+        gl.enable(gl.DEPTH_TEST)
+      }
     }
     return { loaded, shadows, draw, cells, trial }
   }
-  return { create, add, reset }
+  return { create, add, reset, swell }
 })()

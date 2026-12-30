@@ -371,6 +371,310 @@ for (const [
   }
 }
 Object.assign(roster.nhea, { hp: 387, atk: 62, armor: 6, res: 8 })
+// 原单位技能 ID 同时用于战场、状态条和图鉴。魔法按秒恢复，普攻命中额外回蓝。
+const spellIcons =
+  'Adef Aslo Ahea Afbk Amls Afsh Asth Aven Ablo Aens Aspl Ahwd Absk Acan Aap1 Aweb Apts Auhf Acrs Afrz Amgl Aspo Arej Afae Atau Awar AHbz AHab AHtc AHfs AHhb AHds AHad AOww AOcl AOhw AOae AOws AEim AEtq AEar AEsf AEfk AUim AUdc AUau AUav AUsl AUfn Augf Ahsb Ahri ACff Anh1 ACct ACtc Ashm ACfu ACcs Awrs ANth Ambb ANpi ACbl Aobs Astn Aemk AHtb'.split(
+    ' '
+  )
+const nativeSkills = {
+  hkni: [
+    'Ahsb',
+    '裂甲之刃',
+    '首击冲锋 2 格，造成 3 倍伤害并撞飞目标，落地后眩晕 1 秒。攻击护甲在 10 至 24 的目标时伤害提高 15%。',
+  ],
+  hrif: ['Ahri', '长管火枪', '射程提升至 3 格。每第 3 发穿甲弹无视护甲，造成 2 倍伤害。'],
+  nhrw: ['ACff', '精灵之火', '目标护甲降低 18 点，持续 6 秒。'],
+  nfsp: ['Anh1', '治疗术', '为生命比例最低的友军治疗 165 点生命。'],
+  nwld: ['ACct', '致命一击', '首次扑击造成 2 倍伤害，之后每第 5 击暴击。'],
+  ohun: ['Absk', '狂暴', '每第 3 击进入狂暴 3 秒，体型增大 30%，攻速提高 50%，受到伤害提高 40%。'],
+  nggr: ['ACtc', '砸击', '每第 3 击砸向地面，2 格内敌人受到 100 点伤害并减速 3 秒。'],
+  nban: ['Ashm', '影遁伏击', '开场隐匿，首击现身，额外造成 47 点伤害并眩晕 0.8 秒。'],
+  nnsw: [
+    'ACfu',
+    '霜甲术',
+    '为护甲最低的友军增加 20 点护甲，持续 6 秒。攻击它的近战单位减速 3 秒。',
+    'frostArmor',
+    'frostnova',
+  ],
+  nmsc: ['ACcs', '诅咒', '诅咒目标，使其每 3 击有 1 击落空，持续 6 秒。', 'curse', 'deathcoil'],
+  nsgb: ['Awrs', '战争践踏'],
+  nba2: ['Awrs', '战争践踏'],
+  ntrg: ['ANth', '尖刺外壳', '反弹所受近战普攻伤害的 30%。', 'thorns', 'rockheavybashmetal'],
+  nfel: [
+    'Ambb',
+    '法力燃烧',
+    '每第 2 击燃烧目标最多 100 魔法，造成等量法术伤害。',
+    'manaBurn',
+    'lightningbolt',
+  ],
+  ninf: ['ANpi', '永久献祭', '每秒灼烧附近 1.6 格内的敌人，造成 28 点法术伤害。', 'immolate', 'flamestrike'],
+  nsth: [
+    'ACbl',
+    '嗜血术',
+    '使友军攻速提高 40%，移速提高 25%，体型增大 30%，持续 40 秒。',
+    'bloodlust',
+    'bloodlust',
+  ],
+  ogru: ['Aobs', '野蛮之力', '被动提高 100 生命和 3 点攻击，已计入属性。'],
+  ugar: [
+    'Astn',
+    '石像形态',
+    '生命首次低于一半时化为石像 2.4 秒。无法攻击，免疫法术，增加 30 护甲，每秒恢复 80 生命。',
+  ],
+  ehpr: ['Aemk', '箭术', '攻击提高 4 点，已计入属性。每第 3 击向全体敌人齐射。'],
+
+  hfoo: ['Adef', '举盾防御', '首次接敌获得 140 护盾，4 秒内受到的远程普攻伤害降低 40%。'],
+  hsor: ['Aslo', '减速术', '使目标的攻击速度降低 25%，移动速度降低 60%，持续 6 秒。'],
+  hmpr: ['Ahea', '治疗术', '治疗生命比例最低的友军 135 点。'],
+  hmtm: ['Afsh', '破片榴弹', null, 'shrapnel', 'fireball'],
+  hgry: ['Asth', '风暴战锤', '每第 2 击战锤贯穿主目标与附近另一名敌人，各附加 76 点法术伤害。'],
+  hspt: [
+    'Afbk',
+    '法力反噬',
+    '每次攻击燃烧目标最多 20 魔法，造成等量法术伤害并为自己提供 35 护盾。',
+    'feedback',
+    'priestmissilehit',
+  ],
+  hdhw: [
+    'Amls',
+    '魔法枷锁',
+    '锁住目标 1.8 秒，期间每 0.6 秒造成 68 点法术伤害。',
+    'shackle',
+    'lightningbolt',
+  ],
+  Hpal: ['AHhb', '圣光术', '治疗最虚弱友军 235 点并赋予圣盾，1.6 秒内免疫伤害。', 'heal', 'holybolt'],
+  Hamg: [
+    'AHbz',
+    '暴风雪',
+    '在目标周围 1.7 格落下 3 波冰雨，每波 68 点法术伤害，末波冻结 1 秒。',
+    'blizzard',
+    'blizzardwave',
+  ],
+  Hmkg: [
+    'AHtc',
+    '雷霆一击',
+    '震飞 1.6 格内的敌人，造成 212 点伤害，落地后眩晕 0.6 秒。命中时攻速和移速降低 50%，持续 3 秒。',
+    'clap',
+    'warstomp',
+  ],
+  Hblm: ['AHfs', '烈焰风暴'],
+  orai: [
+    'Aens',
+    '诱捕',
+    '每第 2 击以网缠住目标 1.8 秒，使其无法移动或攻击，额外造成 80 点物理伤害。',
+    'net',
+    'huntermissilehit',
+  ],
+  otau: ['Awar', '粉碎'],
+  oshm: [
+    'Ablo',
+    '嗜血术',
+    '使一名友军攻速提高 40%，移速提高 25%，体型增大 30%，持续 60 秒。优先强化攻击最高的未受术友军。',
+    'bloodlust',
+    'bloodlust',
+  ],
+  owyv: ['Aven', '毒矛', '每第 3 击令目标中毒 3 秒，每秒受到 52 点法术伤害。', 'poison', 'poisonarrowhit'],
+  ospw: ['Aspl', '灵魂链接', '全军获得 75 护盾。4 秒内所受伤害的 30% 由其他被链接的存活友军分摊。'],
+  odoc: ['Ahwd', '治疗结界', null, 'ward', 'heal'],
+  otbk: [
+    'Absk',
+    '狂暴',
+    '每第 2 击进入狂暴 3 秒，体型增大 30%，攻速提高 50%，受到伤害提高 40%。',
+    'rageL',
+    'berserkerrage',
+  ],
+  Obla: [
+    'AOww',
+    '剑刃风暴',
+    '旋转斩击 3 次，每次对周围 1.6 格的敌人造成 58 点物理伤害，旋转期间免疫法术。',
+    'spin',
+    'whirlwind',
+  ],
+  Otch: ['AOws', '战争践踏'],
+  Ofar: ['AOcl', '闪电链'],
+  Oshd: [
+    'AOhw',
+    '治疗波',
+    '治疗伤势最重的队友 210 点，依次弹向另两名受伤友军，每跳衰减 20%。',
+    'bloom',
+    'heal',
+  ],
+  ugho: ['Augf', '食尸鬼狂热', '每第 2 击汲取 45 点生命，并提升 25% 攻速 2.6 秒。'],
+  uabo: ['Aap1', '疾病之云', '每第 2 击使自身周围 1.6 格的敌人染疫 3 秒，每秒受到 44 点法术伤害。'],
+  ucry: ['Aweb', '蛛网', '每第 2 击将目标缚住 1.4 秒，并使其本场护甲降低 10。', 'web', 'huntermissilehit'],
+  umtw: ['Apts', '瘟疫投石'],
+  unec: [
+    'Auhf',
+    '邪恶狂热',
+    '使攻击最高的队友获得 60% 攻速，持续 5 秒。每秒消耗 9 生命，最低保留 1 点。',
+    'unholy',
+    'deathcoil',
+  ],
+  uban: ['Acrs', '诅咒', '诅咒目标，使其每 3 击有 1 击落空，持续 6 秒。', 'curse', 'deathcoil'],
+  ufro: ['Afrz', '冰冻吐息'],
+  Udre: ['AUsl', '睡眠', '沉睡攻击力最高的敌人 2.4 秒，使其无法行动。', 'sleep', 'deathcoil'],
+  Udea: ['AUdc', '死亡缠绕', null, 'coilHit', 'deathcoil'],
+  Ulic: ['AUfn', '冰霜新星'],
+  Ucrl: [
+    'AUim',
+    '穿刺',
+    '沿直线依次刺飞敌人，造成 182 点法术伤害。腾空 1 秒，落地后眩晕 1.1 秒。',
+    'impale',
+    'warstomp',
+  ],
+  esen: ['Amgl', '弹射月刃'],
+  emtg: ['Atau', '嘲讽', '每第 3 击获得 195 点护盾，迫使 2 格内的敌人攻击自己 2.5 秒。', 'taunt', 'warstomp'],
+  edry: [
+    'Aspo',
+    '减速毒药',
+    '每第 3 击令目标中毒 3 秒，每秒受到 32 点法术伤害，攻速降低 25%，移速降低 50%。',
+    'poison',
+    'poisonarrowhit',
+  ],
+  edoc: ['Arej', '回春术', '使最虚弱友军在 4 秒内每秒恢复 76 点生命。', 'renew', 'heal'],
+  edot: [
+    'Afae',
+    '精灵之火',
+    '目标护甲降低 22，持续 6 秒，立即受到 105 点法术伤害。',
+    'faerie',
+    'priestmissilehit',
+  ],
+  Emoo: ['AEsf', '群星坠落'],
+  Ekee: ['AEtq', '宁静'],
+  Edem: [
+    'AEim',
+    '献祭',
+    '持续 3 秒灼烧自身 1.6 格范围内的敌人，每秒造成 72 点法术伤害。',
+    'immolate',
+    'flamestrike',
+  ],
+  Ewar: ['AEfk', '刀扇', '向自身 2.5 格内每名敌人射出飞刀，造成 175 点物理伤害。', 'knives', 'arrowlaunch'],
+}
+for (const [key, [id, skill, text, effect, sound]] of Object.entries(nativeSkills)) {
+  const t = roster[key]
+  Object.assign(t, { icon: id, skill, text: text || t.text })
+  if (effect) Object.assign(t.rule, { effect, sound })
+}
+for (const [key, sound] of Object.entries({
+  Hmkg: 'thunderclap',
+  hspt: 'feedback',
+  orai: 'ensnare',
+  otbk: 'berserkerrage',
+  ospw: 'spiritlink',
+  odoc: 'healingwardbirth',
+  Oshd: 'healingwavetarget',
+  ugar: 'stoneformmorph1',
+  ucry: 'web',
+  unec: 'unholyfrenzy',
+  uban: 'curse',
+  Udre: 'sleep',
+  Ucrl: 'impalecast',
+  emtg: 'taunt',
+  edot: 'faeriefire',
+  edoc: 'rejuvenation',
+  Edem: 'immolationtarget',
+  Ewar: 'fanofknives',
+  nnsw: 'frostarmor',
+  nmsc: 'curse',
+  nfel: 'manaburn',
+  ninf: 'immolationtarget',
+  Ekee: 'tranquility',
+}))
+  roster[key].rule.sound = sound
+roster.ogru.hp += 100
+roster.ogru.atk += 3
+roster.ehpr.atk += 4
+const auras = {
+  Hpal: ['AHad', '虔诚光环', '护甲 +12', 'aura'],
+  Hamg: ['AHab', '辉煌光环', '回蓝 +4 / 秒', 'brilliance'],
+  Otch: ['AOae', '坚韧光环', '攻速 +15% · 移速 +10%', 'command'],
+  Udre: ['AUav', '吸血光环', '近战普攻吸血 18%', 'vampire'],
+  Udea: ['AUau', '邪恶光环', '每秒恢复 9 生命 · 移速 +10%', 'unholyAura'],
+  Emoo: ['AEar', '强击光环', '远程攻击力 +15%', 'trueshot'],
+}
+for (const [key, [image, name, note, effect]] of Object.entries(auras))
+  roster[key].passive = { image, name, note, effect }
+// [耗蓝，初始魔法，秒回，冷却秒数]。非施法单位保留首击或普攻次数机制。
+const spells = {
+  hmpr: [52, 24, 10, 2],
+  hsor: [70, 33, 12, 3],
+  nfsp: [64, 27, 12, 3],
+  nhrw: [66, 31, 12, 3],
+  hdhw: [65, 35, 11, 3],
+  Hpal: [68, 38, 12, 3],
+  Hamg: [85, 34, 11, 4],
+  Hmkg: [75, 31, 12, 3.6],
+  Hblm: [86, 40, 12, 4],
+  oshm: [35, 35, 8, 1],
+  ospw: [72, 36, 12, 3.5],
+  odoc: [60, 28, 11, 2.8],
+  Obla: [70, 33, 12, 3.2],
+  Otch: [76, 31, 13, 3.4],
+  Ofar: [70, 35, 12, 3],
+  Oshd: [68, 35, 12, 3],
+  unec: [58, 42, 10, 3.5],
+  uban: [63, 42, 10, 3.5],
+  Udre: [75, 36, 11, 4],
+  Udea: [63, 35, 12, 3],
+  Ulic: [65, 37, 12, 3],
+  Ucrl: [68, 35, 12, 3.2],
+  edoc: [62, 33, 11, 3.2],
+  edot: [55, 40, 11, 3.5],
+  Emoo: [84, 36, 12, 4],
+  Ekee: [78, 40, 12, 4],
+  Edem: [65, 30, 12, 3.2],
+  Ewar: [65, 32, 12, 3],
+  nnsw: [64, 33, 12, 3],
+  nmsc: [64, 29, 12, 3],
+  ndqn: [74, 37, 11, 3],
+  nsth: [35, 35, 8, 1],
+}
+for (const [k, [cost, mana, regen, cooldown]] of Object.entries(spells)) {
+  const t = roster[k]
+  Object.assign(t, { cost, mana, regen, cooldown })
+  t.text = t.text.replace(/^每第?\s*\d+\s*(次攻击|击)[，、]?/, '')
+}
+// 资源库中有可直接用于当前网格的独立施法或重击动作。
+const castKeys = new Set(
+  'hfoo nwld nba2 nsgb hmpr hsor nfsp hdhw Hpal Hamg Hmkg Hblm oshm otau orai odoc Obla Otch Ofar Oshd unec uban ugar Udre Udea Ulic Ucrl edoc Emoo Ekee Edem Ewar nnsw nmsc ndqn nsth nggr nogr emtg'.split(
+    ' '
+  )
+)
+// [持续特效，是否作用于施法者，起手时间]。图鉴和实战调用同一套三维挂点。
+const trialStatus = {
+  hsor: ['slow', false, 0.48],
+  uabo: ['disease', false, 0.4],
+  umtw: ['disease', false, 0.7],
+  nban: ['daze', false, 0.4],
+  nowb: ['daze', false, 0.38],
+  otau: ['daze', false, 0.38],
+  ufro: ['chill', false, 0.7],
+  Ulic: ['chill', false, 0.6],
+  oshm: ['blood', false, 0.38],
+  nsth: ['blood', false, 0.38],
+  otbk: ['rage', true, meleeHit, 3],
+  ohun: ['rage', true, meleeHit, 3],
+  owyv: ['venom', false, 0.7, venomSeconds],
+  ucry: ['web', false, 0.7, 1.4],
+  Obla: ['spin', true, meleeHit, whirlwind.duration],
+  nggr: ['clapTarget', false, 0.38],
+  Otch: ['daze', false, 0.38],
+  nba2: ['daze', false, 0.38],
+  nsgb: ['daze', false, 0.38],
+  unec: ['unholy', false, 0.38],
+  Udre: ['sleep', false, 0.38],
+  uban: ['curse', false, 0.38],
+  nmsc: ['curse', false, 0.38],
+  edot: ['faerie', false, 0.38],
+  nhrw: ['faerie', false, 0.38],
+  edoc: ['renew', false, 0.38],
+  ospw: ['link', false, 0.38],
+  hdhw: ['shackle', false, 0.38],
+  nnsw: ['frostArmor', false, 0.38],
+  Edem: ['immolate', true, meleeHit, 3],
+  ninf: ['immolate', true, 0],
+  hkni: ['sunderBlade', true, 0.1],
+}
 const classicOnly = new Set(['ehpr', 'esen', 'emtg', 'edry', 'edoc', 'edot', 'Emoo', 'Ekee', 'Edem', 'Ewar'])
 for (const f of factions) {
   f.members = [...new Set(f.lines.flat())]

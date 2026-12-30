@@ -2041,7 +2041,7 @@ main {
 }
 .stunned:after,
 .frozen:after {
-  content: '眩晕';
+  content: attr(data-control);
   position: absolute;
   bottom: -4.1cqw;
   left: 50%;
@@ -3018,8 +3018,6 @@ body[data-icons='classic'] .icon.equipment {
   margin: 1.35cqw auto;
   border-radius: 2.6cqw;
   background:
-    radial-gradient(ellipse 18% 4% at 27% 81%, #0009, transparent),
-    radial-gradient(ellipse 17% 4% at 73% 78%, #0009, transparent),
     linear-gradient(180deg, #0c181b9c, #141e1d70 65%, #141c18b8 88%, #161e1bed),
     var(--scene) center 55% / cover;
 }
@@ -3774,4 +3772,202 @@ body[data-icons='classic'] .icon.equipment {
   .charter h3 {
     margin: 1.2cqh 0 0.2cqh;
   }
+}
+/* 战场读数与状态跟随单位，扇形遮罩由模拟时钟驱动。 */
+.icon.spell-art {
+  background-image: url(art/spells.webp?v=68);
+}
+.mana-line,
+.wound-meter {
+  position: absolute;
+  left: 0;
+  top: calc(-11% + 1.9cqw);
+  height: 1cqw;
+  width: 100%;
+  background: #142638;
+  box-shadow: 0 0 0 0.18cqw #10212e;
+  overflow: hidden;
+  border-radius: 1cqw;
+}
+.mana-line::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--cost);
+  width: 1px;
+  height: 100%;
+  background: #e6fcffbf;
+}
+.enlarged .sprite {
+  scale: 1.3;
+  transform-origin: 50% 85%;
+  transition: scale 0.36s;
+}
+.enlarged {
+  --extra: -3.42cqw;
+}
+.overhead {
+  --raise: -4.2cqw;
+}
+:is(.enlarged, .overhead) :is(.bar, .mana-line, .effects, .worn, .foe-lv, .intent) {
+  margin-top: calc(var(--extra, 0cqw) + var(--raise, 0cqw));
+  transition: margin-top 0.2s;
+}
+:is(.enlarged, .overhead) .cast-label {
+  margin-bottom: calc(0cqw - var(--extra, 0cqw) - var(--raise, 0cqw));
+}
+.mana-line i,
+.wound-meter i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#6de5ff, #3286ea);
+  transform-origin: left;
+}
+.enemy .mana-line {
+  top: calc(-21% + 1.9cqw);
+}
+.wound-meter {
+  top: auto;
+  left: 15%;
+  bottom: 0;
+  width: 70%;
+  height: 1.05cqw;
+}
+.wound-meter i {
+  background: #96d869;
+}
+.effects {
+  position: absolute;
+  top: -11%;
+  left: calc(100% + 0.55cqw);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35cqw;
+  pointer-events: none;
+}
+.enemy .effects {
+  top: -21%;
+}
+.enemy:has(.nwld) .effects {
+  top: 5%;
+}
+.enemy:has(.nggr) .effects {
+  top: -34%;
+}
+.effects > span {
+  display: flex;
+  position: relative;
+  box-shadow: 0 0.18cqw 0.44cqw #000a;
+  overflow: hidden;
+  border-radius: 0.74cqw;
+  border: 0.21cqw solid #aadf8b;
+}
+.effects .negative {
+  border-color: #ff8c76;
+}
+.effects .permanent {
+  border-color: #ffda79;
+}
+.effects .icon {
+  width: 3.15cqw;
+  border: 0;
+  border-radius: 0;
+}
+.effects > span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(#0b1225ac var(--elapsed, 0deg), transparent 0);
+}
+.effects small {
+  font: bold 2.35cqw Arial;
+  color: #fff;
+  text-shadow: 0 1px 2px black;
+}
+.fallen .mana-line,
+.fallen .effects,
+.effects:empty {
+  display: none;
+}
+.effect-row {
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+  text-align: left;
+  padding: 0.85cqw 0;
+  font-size: 3.07cqw;
+}
+.effect-row .icon {
+  width: 5.6cqw;
+  flex: none;
+}
+.effect-row em {
+  margin-left: auto;
+  white-space: nowrap;
+  font-style: normal;
+  color: #84561b;
+}
+.mana-info,
+.skill .cost {
+  display: block;
+  color: #326785;
+  font-size: 3.18cqw;
+  margin-top: 1.1cqw;
+}
+.skill .cost {
+  margin: 0.45cqw 0;
+}
+.branches .cost {
+  font-size: 2.9cqw;
+}
+.action.medic {
+  width: 100%;
+  font-size: 3.5cqw;
+  margin: 1.5cqw 0;
+  color: #276146;
+}
+.action.medic:disabled {
+  opacity: 0.65;
+}
+.loss-line {
+  font-size: 3.25cqw;
+  color: #943c29;
+  margin: 1cqw 0;
+}
+.report > small {
+  display: block;
+  color: #795637;
+  text-align: left;
+  font-size: 2.9cqw;
+  padding: 0.7cqw 0 1.4cqw;
+}
+#destination strong {
+  font-weight: 600;
+  color: #276146;
+}
+#atlas {
+  height: min(52cqh, calc(94cqh - 85cqw));
+}
+.lane-names {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  font: 600 3.65cqw var(--display);
+  padding: 1.25cqw 0;
+  color: #785126;
+  background: #b1864411;
+}
+.lane-names b:first-child {
+  color: #295f4a;
+}
+.lane-names b:last-child {
+  color: #963f20;
+}
+.lane-names small {
+  margin-left: 1cqw;
+  font: 3cqw var(--font);
+}
+.route-message {
+  font-size: 3.05cqw;
+  color: #276146;
+  margin: 0 auto 0.85cqw;
 }

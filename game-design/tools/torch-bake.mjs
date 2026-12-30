@@ -139,6 +139,30 @@ async function visual() {
 async function sounds() {
   const { sounds, lightning } = await table('mechanics')
   await mkdir(out + 'audio', { recursive: true })
+  const skillAudio = [
+    'thunderclap',
+    'feedback',
+    'ensnare',
+    'berserkerrage',
+    'spiritlink',
+    'healingwardbirth',
+    'healingwavetarget',
+    'stoneformmorph1',
+    'web',
+    'unholyfrenzy',
+    'curse',
+    'sleep',
+    'impalecast',
+    'taunt',
+    'faeriefire',
+    'rejuvenation',
+    'immolationtarget',
+    'fanofknives',
+    'frostarmor',
+    'manaburn',
+    'tranquility',
+    'slowcaster',
+  ]
   for (const key of [
     'riflemanattack1',
     'sorceressmissilelaunch',
@@ -160,6 +184,7 @@ async function sounds() {
     'holybolt',
     'lightningbolt',
     'warstomp',
+    ...skillAudio,
     'levelup',
     'divineshield',
     'bloodlust',
@@ -174,12 +199,14 @@ async function sounds() {
     'blizzardwave',
     'flamestrike',
   ]) {
+    if (filter.includes('skill-audio') && !skillAudio.includes(key)) continue
     const clip = sounds.clips[key]
     const response = await read('/sound/' + clip.files[0])
     const data = Buffer.from(await response.arrayBuffer())
     if (data.toString('ascii', 0, 4) !== 'fLaC') throw Error(key)
     await writeFile(out + 'audio/' + key + '.flac', data)
   }
+  if (filter.includes('skill-audio')) return
   for (const key of ['click', 'build', 'win', 'lose']) {
     const { copyFile } = await import('node:fs/promises')
     await copyFile(
@@ -206,5 +233,5 @@ async function sounds() {
       .toFile(out + 'fx/' + id + '.webp')
   }
 }
-if (wanted('sound')) await sounds()
+if (wanted('sound') || wanted('skill-audio')) await sounds()
 if (effects.some(([key]) => wanted(key))) await visual()

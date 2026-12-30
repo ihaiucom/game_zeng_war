@@ -71,7 +71,7 @@ export function actionPlan(db, skill, level, source, release) {
 export function growthFactor(skill, level) {
   if (['Ablo', 'Afzy'].includes(skill.code)) return 1 + Number(level.data.datac || 0)
   // Berserk's DataC is damage taken, not model scaling.
-  if (skill.code === 'Absk') return 1.15
+  if (skill.code === 'Absk') return 1.3
   return 1
 }
 

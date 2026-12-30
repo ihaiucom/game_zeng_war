@@ -1,4 +1,5 @@
 // 只提取原始三角网格、静态材质、骨骼关键帧和粒子参数。预览器只求动画矩阵，不渲染画面。
+import { anchors } from './torch-anchors.mjs'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { writeFile } from 'node:fs/promises'
@@ -8,7 +9,7 @@ import {
   endpoint,
   resolveTexture,
 } from '../../war3-resource-library/shared/catalog.js'
-import { base, effects, files, read, table, lib } from './torch-sources.mjs'
+import { base, effects, files, read, table, lib, missiles, spell } from './torch-sources.mjs'
 const Model = lib('mdx-m3-viewer/dist/cjs/parsers/mdlx/model.js').default
 const models = indexFiles(files)
 
@@ -75,6 +76,7 @@ try {
       const model = await viewer.load(file, (src) => Atlas.viewerResource(db, src, file))
       await viewer.whenAllLoaded()
       const sequence = model.sequences.findIndex((s) => s.name.toLowerCase() === clip)
+      if (sequence < 0) throw Error(name + ' 找不到动作 ' + clip)
       const actor = model.addInstance()
       actor.setScene(scene)
       actor.setSequence(sequence)
@@ -146,13 +148,32 @@ try {
       return { keys, emit, ribbons }
     }
   })
-  for (const row of effects) {
+  // 剑刃风暴的风壁和刃光属于剑圣的旋转动作。只保留此动作额外显示的网格。
+  const extra = [
+    ['impaleMiss', spell('AUim', 'impalemisstarget'), 'birth', 330, 0, 1400],
+    ['impaleStun', spell('AUim', 'stormbolttarget'), 'stand', 190, 0, 2367],
+    ['impaleStart', spell('AUim', 'stormbolttarget'), 'birth', 190, 0, 434],
+    ['dust', 'objects/spawnmodels/undead/impaletargetdust/impaletargetdust.mdx', 'birth', 300, 0, 2100],
+    ['spin', 'units/orc/heroblademaster/heroblademaster.mdx', 'attack walk stand spin', 260, 0, 433],
+    ['venom', effects.find(([key]) => key === 'poison')[1], 'stand', 230, 600, 600],
+    ...['rageL', 'rageR'].map((key) => [
+      key + 'Start',
+      effects.find(([k]) => k === key)[1],
+      'birth',
+      160,
+      0,
+      333,
+    ]),
+  ]
+  for (const row of [...effects, ...extra]) {
     const [name, path, clip, span] = row
     const file = resolveModel(models, path).file
     const m = new Model()
     m.load(await (await read(endpoint('model', file))).arrayBuffer())
     const geo = []
-    for (const g of m.geosets) {
+    const parts = name === 'spin' ? [6, 7, 8] : m.geosets.map((_, i) => i)
+    for (const index of parts) {
+      const g = m.geosets[index]
       const l = m.materials[g.materialId].layers.find((v) => m.textures[v.textureId].path)
       const id = await addTexture(
         l ? m.textures[l.textureId].path : 'ReplaceableTextures/TeamGlow/TeamGlow05.blp',
@@ -171,6 +192,19 @@ try {
       })
     }
     const { keys, emit, ribbons } = await page.evaluate((row) => window.sample(row), row)
+    if (name === 'spin') {
+      const joints = [
+        ...new Set(
+          geo.flatMap((g) => g.joints.flat()).concat(emit.filter((e) => e.space >= 0).map((e) => e.space))
+        ),
+      ]
+      for (const g of geo) g.joints = g.joints.map((group) => group.map((i) => joints.indexOf(i)))
+      for (const e of emit) if (e.space >= 0) e.space = joints.indexOf(e.space)
+      for (const key of keys) {
+        key.mats = joints.flatMap((i) => key.mats.slice(i * 16, i * 16 + 16))
+        key.colors = parts.map((i) => key.colors[i])
+      }
+    }
     for (const [i, e] of emit.entries())
       e.id = await addTexture(m.textures[m.particleEmitters2[i].textureId].path, file)
     for (const [i, e] of ribbons.entries()) {
@@ -192,8 +226,9 @@ try {
     const def = lightning[key]
     fx[key] = { ...def, id: await addTexture(def.texture, '') }
   }
-  const data = JSON.stringify({ fx, files: layers, textures: sprites }, (_, v) =>
-    typeof v === 'number' ? Math.round(v * 10000) / 10000 : v
+  const data = JSON.stringify(
+    { fx, files: layers, textures: sprites, missiles, ...(await anchors()) },
+    (_, v) => (typeof v === 'number' ? Math.round(v * 10000) / 10000 : v)
   )
   await writeFile(
     new URL('../torch/art/mesh/effects.js', import.meta.url),

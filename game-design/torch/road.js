@@ -2,9 +2,9 @@
 // 地图、驻军、招募分开取样。查看节点或退出游戏不会让奖励改变。
 const Road = (() => {
   const levels = [
-    { name: '旅人', hp: 0.75, atk: 0.79, loss: 12, note: '初次远征 · 敌人较弱，战败扣 12 生命' },
-    { name: '远征', hp: 1, atk: 1, loss: 20, note: '标准挑战 · 战败扣 20 生命' },
-    { name: '炼狱', hp: 1.23, atk: 1.19, loss: 28, note: '强敌与精锐 · 战败扣 28 生命' },
+    { name: '旅人', hp: 0.68, atk: 0.7, loss: 12, note: '初次远征 · 敌人较弱，战败扣 12 生命' },
+    { name: '远征', hp: 0.86, atk: 0.85, loss: 20, note: '标准挑战 · 战败扣 20 生命' },
+    { name: '炼狱', hp: 0.98, atk: 0.96, loss: 28, note: '强敌与精锐 · 战败扣 28 生命' },
   ]
   const types = {
     fight: ['遭遇', 'sword'],
@@ -126,7 +126,7 @@ const Road = (() => {
     }
     return a
   }
-  function build(seed, c) {
+  function legacy(seed, c) {
     const r = random(seed + 39713 * (c + 1)),
       nodes = []
     const queue = shuffled([0, 1, 2, 3, 4, 5, 6], r)
@@ -162,6 +162,66 @@ const Road = (() => {
     })
     return nodes
   }
+  // 三条纵向路线在岔口允许换道。营火、商队和精锐有独立的分布约束。
+  const lanes = [
+    { name: '守望道', note: '两处营地 · 每战护盾 +60', shield: 60 },
+    { name: '商旅道', note: '行商与宝箱 · 胜利多得 20 金' },
+    { name: '征伐道', note: '连战精锐 · 敌攻 +8% · 多得 35 金' },
+  ]
+  const bossTips = [
+    '酋长半血咆哮，全军攻速提高 35%，持续 5 秒',
+    '守护者半血为存活敌人施加 160 护盾',
+    '巨像半血后，熔火脉冲改为每 2 秒灼烧 58 点',
+  ]
+  function build(seed, c, old = false) {
+    if (old) return legacy(seed, c)
+    const rand = random(seed + 39713 * (c + 1))
+    const paths = [
+      { 2: 'camp', [rand() < 0.5 ? 4 : 5]: 'event', 8: 'camp' },
+      { [rand() < 0.5 ? 2 : 3]: 'shop', 5: 'elite', 6: 'cache' },
+      { [rand() < 0.5 ? 2 : 3]: 'elite', 4: rand() < 0.5 ? 'cache' : 'shop', 6: 'elite', 8: 'elite' },
+    ]
+    const nodes = [],
+      order = shuffled([0, 1, 2, 3, 4, 5, 6], rand)
+    let prev = []
+    for (let row = 0; row < 10; row++) {
+      const line = (row === 0 || row === 9 ? [-1] : [0, 1, 2]).map((col) => {
+        const kind = row === 9 ? 'boss' : paths[col]?.[row] || 'fight'
+        const n = {
+          id: nodes.length,
+          row,
+          col,
+          lane: col,
+          kind,
+          x: col < 0 ? 50 : 17 + 33 * col + Math.round(rand() * 5 - 2.5),
+          name: kind === 'event' ? supplyNames.event[c] : supplyNames[kind] || names[c][row],
+          formation: row === 0 ? (c ? order[0] : 0) : order[(row + col * 2) % order.length],
+          next: [],
+          seed: Math.floor(rand() * 4294967296),
+        }
+        nodes.push(n)
+        return n
+      })
+      for (const a of prev)
+        for (const b of line) {
+          if (
+            a.col < 0 ||
+            b.col < 0 ||
+            a.col === b.col ||
+            (row === 4 && a.col !== 1 && b.col === 1) ||
+            (row === 5 && a.col === 1) ||
+            (row === 7 && a.col !== 1 && b.col === 1) ||
+            (row === 8 && a.col === 1)
+          )
+            a.next.push(b.id)
+        }
+      prev = line
+    }
+    return nodes
+  }
+  function bounty(n) {
+    return coins[n.kind] ? coins[n.kind] + (n.lane === 1 ? 20 : n.lane === 2 ? 35 : 0) : 0
+  }
   function enemies(node, c, difficulty) {
     const r = random(node.seed),
       { kind, row, formation } = node
@@ -177,6 +237,11 @@ const Road = (() => {
       if (c === 1 && keys.length === 4) keys.push(keys.includes('nmsc') ? 'nhea' : 'nmsc')
       if (c === 2 && row >= 6) keys.push(keys.includes('nfel') ? 'unec' : 'nfel')
     }
+    if (c === 0 && !boss && !elite) {
+      if (row <= 3) keys.length = 3
+      if (row >= 5 && keys.length < 4) keys.push(keys.includes('ngna') ? 'oshm' : 'ngna')
+    }
+    if (c === 2 && !boss && row >= 5 && keys.length === 5) keys.push(keys.includes('ucry') ? 'nfel' : 'ucry')
     const mirror = r() < 0.5
     const front = [15, 13, 17, 9, 11, 7],
       back = [7, 10, 5, 0, 3, 8]
@@ -203,17 +268,27 @@ const Road = (() => {
       const level = 1 + c * 2 + Math.floor(row / 4) + (!i && (elite || boss) ? 1 : 0)
       const items = i < 1 + c + Number(elite || boss) && inventory.length ? [inventory.shift()] : []
       if (!i && boss) items.push(14)
-      const rising = [0, 0.23, 0.39][c] + (elite ? 0.21 : 0) + (boss && c === 1 ? 0.08 : 0)
-      const pressure = (boss && c === 2 ? 1.01 : 1 + rising) * (difficulty === 2 && row > 1 ? 1.1 : 1)
-      const factor = (1 + row * 0.026 + c * 0.08) * (i === 0 && boss ? 1.36 : 1) * pressure
+      // 前两层留出整队时间。第三章不再将首领强度重置到普通敌人的水平。
+      const curve = [
+        [0.9, 1.02, 1.11, 1.17, 1.22, 1.29, 1.33, 1.42, 1.47, 1.36],
+        [1.07, 1.12, 1.15, 1.18, 1.23, 1.26, 1.3, 1.35, 1.36, 1.28],
+        [1.17, 1.22, 1.27, 1.33, 1.35, 1.37, 1.38, 1.41, 1.45, 1.34],
+      ][c][row]
+      const pressure = curve * (elite ? (c === 0 && row >= 4 ? 1.17 : 1.12) : 1)
+      const factor = pressure * (boss && i === 0 ? 1.4 : 1)
       return {
         ...unit(100 + i, key, pos, items, true),
         level,
         lifeScale: factor * d.hp,
-        attackScale: (1 + row * 0.012 + c * 0.045) * Math.sqrt(pressure) * d.atk,
+        attackScale:
+          (0.87 + row * 0.016 + c * 0.021) * Math.sqrt(pressure) * d.atk * (node.lane === 2 ? 1.08 : 1),
         leader: i === 0 && (boss || elite),
+        boss: i === 0 && boss,
       }
     })
+  }
+  function canPromote(u) {
+    return u.pos >= 0 && !!roster[u.key].hero && (u.merit || 0) >= 4
   }
   function offers(node, team, army, c) {
     const r = random(node.seed ^ 0x7fa171),
@@ -223,30 +298,25 @@ const Road = (() => {
       if (keys.length) cards.push(keys[Math.floor(r() * keys.length)])
     }
     const owned = team.map((u) => u.key)
-    const roots = army.lines.map((l) => l[0]),
-      advanced = army.lines.flatMap((l) => l.slice(1, 3))
+    const roots = army.lines.map((l) => l[0])
+    const pool = factions.flatMap((f) => f.lines.map((l) => l[0]))
     const bases = owned.filter((k) => roster[k].next)
     const pairs = bases.filter((k) => owned.filter((t) => t === k).length === 2)
-    pick(pairs.length ? pairs : bases.length ? bases : roots)
+    const elite = node.kind === 'elite',
+      boss = node.kind === 'boss'
     const heroes = team
-      .filter((u) => u.pos >= 0)
+      .filter((u) => canPromote(u) && !owned.includes(roster[u.key].hero))
       .map((u) => roster[u.key].hero)
-      .filter(Boolean)
-    const fresh = heroes.filter((k) => !owned.includes(k))
-    if (heroes.length) pick(fresh.length ? fresh : heroes)
-    else {
-      const paths = advanced.filter((k) => !owned.includes(roster[k].hero) && !owned.includes(k))
-      pick(paths.length ? paths : advanced)
+    // 第一张帮助凑齐材料，第二张拓展本族，第三张至多一个高星位。
+    pick(pairs.length && r() < 0.55 ? pairs : bases.length ? bases : roots)
+    pick(roots)
+    if (heroes.length && (boss || (elite && r() < 0.58) || (c === 2 && r() < 0.09))) pick(heroes)
+    else if (r() < [0.06, 0.1, 0.14][c] + (elite || boss ? 0.14 : 0)) {
+      const lines = r() < 0.7 ? army.lines : factions.flatMap((f) => f.lines)
+      pick(lines.flatMap((l) => l.slice(1, 3)).filter((k) => !owned.includes(k)))
     }
-    const rare = c === 2 || node.kind !== 'fight' || r() < 0.2 + c * 0.18
-    const allies = shuffled(
-      factions.filter((a) => a !== army),
-      r
-    )[0].lines
-    const candidates = rare ? allies.flatMap((l) => l.slice(1, 3)) : [...roots, ...allies.map((l) => l[0])]
-    const distinct = candidates.filter((k) => !owned.includes(k))
-    pick(distinct.length ? distinct : candidates)
-    if (cards.length < 3) pick([...roots, ...advanced])
+    if (cards.length < 3) pick(pool.filter((k) => !roots.includes(k)))
+    if (cards.length < 3) pick(pool)
     return shuffled(cards, r)
   }
   // 图鉴和地图预览复用战斗的阵型生成器，展示标准难度的实际配装样本。
@@ -266,5 +336,20 @@ const Road = (() => {
     for (let i = 0; i < formations[c].length; i++) group('fight', [0, 1, 2, 4, 5, 6, 7][i], i, 71 * i + 13)
     return units
   }
-  return { catalog, build, enemies, offers, shuffled, random, types, coins, levels, floors: shape.length }
+  return {
+    catalog,
+    build,
+    enemies,
+    offers,
+    bounty,
+    canPromote,
+    lanes,
+    bossTips,
+    shuffled,
+    random,
+    types,
+    coins,
+    levels,
+    floors: shape.length,
+  }
 })()

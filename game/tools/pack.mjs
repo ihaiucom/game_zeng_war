@@ -113,7 +113,7 @@ const selection = {
 if (expedition) {
   const units = JSON.parse(fs.readFileSync(path.join(out, 'units.json')))
   for (const key of Object.keys(selection)) delete selection[key]
-  for (const key of expedition.extras) {
+  for (const key of expedition.meshes) {
     const unit = units.find(u => u.id === key)
     selection[key] = [path.basename(unit.model, '.mdx'), 'actor', 2]
     classicPaths[key] = unit.model
@@ -215,6 +215,7 @@ for (const [key, [name, motion, lod = 0]] of Object.entries(selection)) {
   const sd = (mobile || (expedition && !file)) && motion !== 'fx'
   if (sd) file = classicPaths[key] ?? file.slice(hd.length)
   const m = parseModel(read(file))
+  expedition?.selectForm(m, key, sd)
   const { clips, count, data } = sd ? classic(m, motion) : bake(m, motion)
   // Static arch spans more than 512 units. Fit it in packed model space.
   if (key === 'arch') {

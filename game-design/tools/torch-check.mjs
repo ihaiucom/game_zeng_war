@@ -1,5 +1,6 @@
 // 使用游戏自身的战斗时钟与伤害结算。无图形环境中只替换浏览器显示、音频和调度。
 import fs from 'node:fs'
+import { inflateSync } from 'node:zlib'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 const dir = new URL('../torch/', import.meta.url)
@@ -162,60 +163,474 @@ for (const f of factions) {
       for (const key of ['damage', 'healed', 'taken']) assert(Number.isFinite(row[key]), row.key)
   }
 }
-for (const f of factions) {
-  const slots = [3, 13, 16, 1, 10, 5]
-  let totals = []
-  for (const d of [0, 1, 2]) {
-    const counts = [0, 0, 0],
-      attempts = [0, 0, 0]
-    for (let seed = 1; seed <= 4; seed++) {
-      const squad = f.lines.map((row, i) =>
-        unit(i + 1, i === 0 ? row[1] : row[0], slots[i], i === 0 ? [0, 1] : [i + 1])
-      )
-      let h = 0,
-        a = 0,
-        shield = 0,
-        wins = 0
-      const inventory = Road.shuffled(
-        lootPool.filter((i) => i >= 4),
-        Road.random(seed)
-      )
-      for (let chapter = 0; chapter < 3; chapter++) {
-        const route = Road.build(seed, chapter)
-        let n = route[0]
-        while (n) {
-          const enemy = Road.enemies(n, chapter, d)
-          if (enemy.length) {
-            const result = battle(chapter, squad, enemy, h, a, shield)
-            attempts[chapter]++
-            if (result.won) counts[chapter]++
-            if (process.argv.includes('--detail') && d === 1 && !result.won)
-              console.log(f.name, seed, n.name, n.kind, result.report.duration)
-            shield = 0
-            const choices = Road.offers(n, squad, f, chapter)
-            assert.equal(new Set(choices).size, 3)
-            const promotion = choices.find((k) => roster[k].stars === 3)
-            const recruit = choices.find((k) => roster[k].stars === 2)
-            const limit = 3 + [1, 4, 9].filter((milestone) => milestone <= ++wins).length
-            const weak = squad.find((u) => roster[u.key].stars === 1)
-            if (promotion) squad.find((u) => roster[u.key].hero === promotion).key = promotion
-            else if (squad.length < limit)
-              squad.push(unit(10 + wins, recruit || choices[0], slots[squad.length]))
-            else if (weak && recruit) weak.key = recruit
-            if (squad.length < limit) squad.push(unit(30 + wins, f.lines[1][0], slots[squad.length]))
-          } else if (n.kind === 'camp') shield += 180
-          else if (n.kind === 'event') {
-            if (chapter === 1) h += 95
-            else a += 10
-          } else {
-            const target = squad.find((u) => u.items.includes(null))
-            if (target) target.items[target.items.indexOf(null)] = inventory.shift()
-          }
-          n = route[n.next[seed % n.next.length]]
-        }
+// 在同一条路线保留伤亡、候补、装备和金币。固定策略只用于回归，不代表真人胜率。
+const { settleWounds, restoreLife, triageCost } = vm.runInContext(
+  '({settleWounds,restoreLife,triageCost})',
+  sim
+)
+// 对照生成的技能资源。检查动画、骨骼挂点与技能配置，避免失配时静默降级。
+const assets = JSON.parse(source('art/mesh/effects').split('const effectAssets=')[1])
+const { castKeys, nativeSkills, spellIcons, stats, spellValue, remaining } = vm.runInContext(
+  '({castKeys,nativeSkills,spellIcons,stats,spellValue,remaining})',
+  sim
+)
+assert.equal(Object.keys(roster).length, 71)
+assert.equal(Object.keys(nativeSkills).length, 61)
+for (const [k, t] of Object.entries(roster)) {
+  if (t.rule) assert(assets.fx[t.rule.effect], k + ' ' + t.rule.effect)
+  if (t.passive) assert(assets.fx[t.passive.effect], k)
+  for (const icon of [t.icon, t.passive?.image])
+    if (typeof icon === 'string') assert(spellIcons.includes(icon), k + ' ' + icon)
+  for (const v of ['classic', 'hd']) {
+    const id = v + '/' + k
+    const anchors = Buffer.from(assets.anchors[id], 'base64')
+    assert(anchors.length > 0 && anchors.length % 15 === 0)
+    if (!castKeys.has(k)) continue
+    const raw = source('art/cast/' + id).trim()
+    const clip = JSON.parse(raw.slice(1, -1))
+    const frames = inflateSync(Buffer.from(clip.poses, 'base64'))
+    assert.equal(frames.length, clip.count * clip.samples * 64, id)
+    assert(clip.samples > 1)
+  }
+}
+for (const fx of Object.values(assets.missiles)) assert(assets.fx[fx], fx)
+for (const m of Object.values(assets.fx)) {
+  if (!m.geo) continue
+  assert(
+    m.keys.every((k) => k.mats.length === m.keys[0].mats.length),
+    m.file
+  )
+  assert(
+    m.geo.every((g) => g.p.length % 3 === 0),
+    m.file
+  )
+}
+for (const [name, file] of Object.entries({
+  bloodlust: 'bloodlusttarget',
+  bloodR: 'bloodlustspecial',
+  clap: 'thunderclapcaster',
+  clapTarget: 'stasistotemtarget',
+  daze: 'thunderclaptarget',
+  venom: 'poisonstingtarget',
+  spin: 'heroblademaster',
+  coilHit: 'deathcoilspecialart',
+  coilBurst: 'deathcoilmissile',
+  burn: 'immolationdamage',
+  calm: 'tranquilitytarget',
+  web: 'webtarget',
+  dust: 'impaletargetdust',
+  impaleStun: 'stormbolttarget',
+})) {
+  assert(assets.fx[name].file.endsWith('/' + file + '.mdx'))
+}
+const fxAPI = vm.runInContext('(()=>{' + source('battlefx') + '\nreturn BattleFX})()', sim)
+assert.equal(fxAPI.swell(0, 0.3), 1)
+assert.equal(fxAPI.swell(0.36, 0.3), 1.3)
+// 战败阵亡、伤势、待命单位和英雄资格。
+{
+  const a = unit(1, 'hkni', 3),
+    b = unit(2, 'hmpr', 15, [3]),
+    reserve = unit(3, 'hrif', -1)
+  const survivors = settleWounds([a, b, reserve], {
+    victory: true,
+    units: [
+      { id: 1, left: 25, max: 100 },
+      { id: 2, left: 0, max: 100 },
+    ],
+  })
+  assert(!survivors.includes(b))
+  assert.equal(a.life, 0.25)
+  assert.equal(a.merit, 1)
+  assert.equal(reserve.life, 1)
+  assert.equal(remaining(a, 600), 150)
+  restoreLife(a, 0.4)
+  assert.equal(remaining(a, 600), 390)
+  restoreLife(a, 1)
+  assert.equal(a.life, 1)
+  a.merit = 3
+  const hero = roster[a.key].hero
+  const boss = Road.build(3, 0).at(-1)
+  assert(!Road.offers(boss, survivors, factions[0], 0).includes(hero))
+  a.merit = 4
+  assert(Road.offers(boss, survivors, factions[0], 0).includes(hero))
+  a.pos = -2
+  assert(!Road.canPromote(a))
+  const recruits = [0, 0, 0]
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < 1000; i++) {
+      const route = Road.build(i, c)
+      const n = route[1]
+      assert.equal(route.length, 26)
+      const cards = Road.offers(n, survivors, factions[0], c)
+      assert.equal(new Set(cards).size, 3)
+      assert(!cards.some((k) => roster[k].stars === 3))
+      const count = cards.filter((k) => roster[k].stars > 1).length
+      assert(count <= 1)
+      recruits[c] += count
+    }
+    assert(Math.abs(recruits[c] - [60, 100, 140][c]) < 35)
+  }
+  console.log('每章普通战二星候选 / 1000', recruits.join('/'))
+}
+// 用真实战斗时钟验证魔法、光环移除、手部增益、范围震击和状态到期。
+function dummy(id, pos) {
+  return { ...unit(id, 'ngnb', pos, [], true), level: 1, lifeScale: 24, attackScale: 0.1 }
+}
+function probe(team, enemies, check) {
+  Object.assign(sim, { result: null, bonus: 0, plus: 0, shield: 0 })
+  fight(0, team, enemies)
+  for (let ms = 1; ms < 16500 && !sim.result; ms += 40) {
+    sim.frame(ms)
+    if (check()) return
+  }
+  assert.fail('未观察到技能状态 ' + team.map((o) => o.key))
+}
+{
+  const healer = unit(2, 'hmpr', 13, [3, 7]),
+    hero = unit(1, 'Hamg', 3)
+  hero.life = 0.001
+  const values = stats(healer)
+  assert.equal(values.mana, 40)
+  assert.equal(values.regen, 17)
+  assert.equal(spellValue(values, 135), 178)
+  let applied = false
+  probe([hero, healer], [{ ...dummy(101, 15), attackScale: 16 }], () => {
+    if (hero.fight.hp > 0) {
+      assert.equal(healer.fight.manaRegen, 21)
+      applied = true
+      return false
+    }
+    assert(applied)
+    assert.equal(healer.fight.manaRegen, 17)
+    return true
+  })
+  const a = unit(1, 'otau', 3),
+    b = unit(2, 'oshm', 14)
+  probe([a, b], [dummy(101, 15)], () => {
+    const f = a.fight,
+      e = f.effects.get('blood')
+    if (!e) return false
+    assert.equal(e.duration, 60)
+    assert.equal(e.art, 'blood')
+    assert.equal(f.haste, 1.4)
+    assert.equal(f.move, 1.25)
+    assert.equal(b.fight.spent, 35)
+    return true
+  })
+  const king = unit(1, 'Hmkg', 3, [8]),
+    foes = [dummy(101, 15), dummy(102, 14)]
+  let struck = false,
+    landed = false
+  probe([king], foes, () => {
+    const f = foes[0].fight
+    if (!struck && f.effects.has('clapSlow')) {
+      struck = true
+      for (const { fight: g } of foes) {
+        assert.equal(g.effects.get('control')?.label, '击飞')
+        assert(!g.effects.get('control').art)
+        assert(g.stun > g.now)
+        assert.equal(g.haste, 0.5)
       }
     }
-    totals.push(counts.map((v, i) => v + '/' + attempts[i]).join(' '))
+    if (struck && !landed && !f.airborne) {
+      for (const { fight: g } of foes) assert.equal(g.effects.get('control')?.art, 'clapTarget')
+      landed = true
+    }
+    if (struck && !f.effects.has('clapSlow')) {
+      assert(landed)
+      assert.equal(f.haste, 1)
+      return true
+    }
+  })
+}
+// 空中不可出手，落地点和眩晕分别按技能判定。提前打开详情不会消耗控制时间。
+for (const [key, air, duration, art] of [
+  ['hkni', 0.64, 1, 'daze'],
+  ['Hmkg', 0.52, 0.6, 'clapTarget'],
+  ['Ucrl', 1, 1.1, 'impaleStun'],
+]) {
+  const foe = dummy(101, 15)
+  let first,
+    apex = 0,
+    falling = false,
+    landed = false
+  probe([unit(1, key, 3)], [foe], () => {
+    const g = foe.fight
+    if (g.airborne) {
+      if (!first) first = { time: g.now, num: g.num, x: g.x, y: g.y }
+      assert.equal(g.num, first.num)
+      assert(!g.effects.get('control')?.art)
+      assert(g.stun > g.now)
+      if (g.lift < apex) falling = true
+      apex = Math.max(apex, g.lift || 0)
+    } else if (first && !landed) {
+      assert(falling && apex > 0.09, key)
+      assert.equal(g.lift, 0)
+      assert.equal(g.num, first.num)
+      assert(Math.abs(g.now - first.time - air) < 0.043, key)
+      assert(Math.abs(g.stun - g.now - duration) < 1e-6)
+      assert.equal(g.effects.get('control')?.art, art)
+      if (key === 'hkni') assert(g.y < first.y - 4)
+      else assert.deepEqual([g.x, g.y], [first.x, first.y])
+      landed = true
+    } else if (landed) {
+      if (g.now < g.stun) assert.equal(g.num, first.num)
+      else {
+        assert(!g.effects.has('control'))
+        return true
+      }
+    }
+  })
+}
+// 单独让图鉴中的每个兵种出手。核对真实施法、扣蓝、特效引用和部分目标状态。
+const fired = new Set()
+sim.effectAssets = assets
+sim.Torch3D.active = true
+sim.WarFX.layer = () => ({
+  draw: silent,
+  add: (t, key) => {
+    assert(assets.fx[key], '未导出的战斗效果 ' + key)
+    fired.add(key)
+  },
+})
+const expected = {
+  hkni: 'daze',
+  owyv: 'venom',
+  Obla: 'spin',
+  Edem: 'burn',
+  oshm: 'blood',
+  nsth: 'blood',
+  ninf: 'immolate',
+  ntrg: 'spikes',
+  Otch: 'command',
+  Hamg: 'brilliance',
+  Ekee: 'tranquility',
+  Udea: 'unholyAura',
+  Udre: 'sleep',
+  Emoo: 'trueshot',
+  Hpal: 'aura',
+  Ucrl: 'impale',
+  Hmkg: 'clapTarget',
+  unec: 'unholy',
+  uban: 'curse',
+  edot: 'faerie',
+  nhrw: 'faerie',
+  edoc: 'renew',
+  odoc: 'ward',
+  ospw: 'link',
+  ucry: 'web',
+  orai: 'net',
+  hdhw: 'shackle',
+  Ewar: 'knives',
+  nnsw: 'frostArmor',
+  otbk: 'rage',
+  hsor: 'slow',
+  hmtm: 'shrapnel',
+  nfel: 'manaBurn',
+  hfoo: 'defend',
+  hspt: 'feedback',
+  ohun: 'rage',
+  ugar: 'stone',
+}
+for (const key of Object.keys(roster)) {
+  const u = unit(1, key, 3)
+  u.life = key === 'ugar' ? 0.45 : 0.7
+  const enemies = [dummy(102, 15), dummy(103, 14)]
+  fired.clear()
+  probe([u], enemies, () => {
+    const f = u.fight
+    for (const fighter of [u, ...enemies]) {
+      const o = fighter.fight
+      assert(o.mp >= 0 && o.mp <= 100 && Number.isFinite(o.hp) && Number.isFinite(o.atk), key)
+      for (const [id, tag] of o.effects) {
+        fired.add(id)
+        if (tag.art) fired.add(tag.art)
+      }
+    }
+    return f.now > 10
+  })
+  const { casts, spent, cost } = u.fight
+  if (!['ogru', 'ninf', 'ntrg', 'ugar'].includes(key)) assert(casts > 0, '未施技 ' + key)
+  assert.equal(spent, casts * (cost || 0), key)
+  if (expected[key]) assert(fired.has(expected[key]), key + ' 缺少 ' + expected[key])
+  if (key === 'Ekee') assert(fired.has('calm'))
+  if (key === 'Udea') assert(fired.has('coilHit') && !fired.has('poison'))
+  if (key === 'Ucrl') assert(fired.has('impaleStun'))
+  if (key === 'Edem') assert(fired.has('immolate'))
+}
+sim.WarFX.layer = () => obj
+console.log('单兵实战验证', Object.keys(roster).length, '个兵种通过')
+console.log(
+  '技能资源与战斗回归通过',
+  castKeys.size,
+  '组独立动作',
+  Object.keys(assets.missiles).length,
+  '组投射物映射'
+)
+function journey(f, seed, d, lane, trace = false) {
+  const lines = f.lines
+  const roots = lines.map((l) => l[0])
+  let army = [0, 1, 2, 0, 0, 1].map((i, j) => unit(1 + j, roots[i], -1 - j))
+  let serial = 10,
+    gold = 60,
+    limit = 3,
+    wins = 0,
+    attack = 0,
+    health = 0,
+    shield = 0,
+    fallen = 0,
+    heroes = 0
+  const inventory = [0, 1, 2, 3]
+  const rank = (o) => roster[o.key].stars
+  const ranged = (o) => roster[o.key].range > 1
+  const count = (k) => army.filter((o) => o.key === k).length
+  for (let c = 0; c < 3; c++) {
+    const route = Road.build(seed, c)
+    let n = route[0]
+    while (n) {
+      const enemy = Road.enemies(n, c, d)
+      if (enemy.length) {
+        for (const u of [...army]) {
+          if (!army.includes(u) || !roster[u.key].next || count(u.key) < 3) continue
+          const same = army.filter((o) => o.key === u.key).slice(0, 3)
+          u.life = same.reduce((sum, o) => sum + o.life, 0) / 3
+          u.key = roster[u.key].next[u.key === 'esen' ? 1 : 0]
+          army = army.filter((o) => !same.slice(1).includes(o))
+        }
+        army.sort((a, b) => rank(b) - rank(a) || b.life - a.life)
+        const tanks = army.filter((o) => !ranged(o)),
+          others = army.filter((o) => ranged(o))
+        const team = [...tanks.slice(0, 2), ...others, ...tanks.slice(2)].slice(0, limit)
+        let i = 0,
+          j = 0
+        const frontline = [3, 1, 4, 0, 5, 2],
+          rear = [13, 16, 12, 15, 17, 14]
+        for (const u of army) {
+          u.pos = team.includes(u) ? (ranged(u) ? rear[j++] : frontline[i++]) : -1
+          u.items = [null, null, null]
+        }
+        for (const o of team) {
+          if (o.life < 0.68 && gold >= triageCost(o)) {
+            gold -= triageCost(o)
+            restoreLife(o, 0.4)
+          }
+        }
+        for (const item of inventory) {
+          const g = gear[item]
+          const target = team
+            .filter((o) => o.items.includes(null))
+            .sort((a, b) => {
+              const score = (u) =>
+                (
+                  item === 0
+                    ? roster[u.key].role === '先锋'
+                    : g.regen || g.power || g.mana
+                      ? !!roster[u.key].cost
+                      : g.armor || g.hp
+                        ? !ranged(u)
+                        : ranged(u)
+                )
+                  ? 1
+                  : 0
+              return score(b) - score(a)
+            })[0]
+          if (target) target.items[target.items.indexOf(null)] = item
+        }
+        const { won, report } = battle(
+          c,
+          team,
+          enemy,
+          health,
+          attack,
+          shield + (Road.lanes[n.lane]?.shield || 0)
+        )
+        if (trace)
+          console.log(c + 1, n.row + 1, n.kind, report.units.map((o) => o.key + ' ' + o.left).join(' '), gold)
+        const size = army.length
+        report.victory = won
+        army = settleWounds(army, report)
+        fallen += size - army.length
+        if (!won) return { steps: c * 10 + n.row, fallen, heroes }
+        gold += Road.bounty(n)
+        shield = 0
+        if ([1, 4, 9].includes(++wins)) limit++
+        if (c === 2 && n.kind === 'boss') break
+        const choices = Road.offers(n, army, f, c)
+        const value = (k) =>
+          roster[k].stars * 5 + (count(k) === 2 ? 4 : count(k) === 1 ? 2 : 0) + (roots.includes(k) ? 0.5 : 0)
+        const k = choices.sort((a, b) => value(b) - value(a))[0]
+        if (roster[k].stars === 3) {
+          const src = army.find((o) => Road.canPromote(o) && roster[o.key].hero === k)
+          assert.ok(src)
+          src.key = k
+          heroes++
+        } else {
+          if (army.length >= team.length + 6) army.pop()
+          army.push(unit(serial++, k, -1))
+        }
+      } else if (n.kind === 'camp') {
+        if (army.some((o) => o.life < 0.65)) army.forEach((o) => restoreLife(o, 1))
+        else if (n.row === 2)
+          inventory.push(
+            Road.shuffled(
+              lootPool.filter((k) => !inventory.includes(k)),
+              Road.random(n.seed)
+            )[0]
+          )
+        else shield += 180
+      } else if (n.kind === 'event') {
+        if (c === 0) attack += 10
+        if (c === 1) {
+          if (gold >= 115) {
+            health += 95
+            gold -= 115
+          } else shield += 220
+        }
+        if (c === 2) {
+          if (gold >= 165) {
+            attack += 15
+            gold -= 165
+          } else health += 60
+        }
+      } else {
+        const k = Road.shuffled(
+          lootPool.filter((k) => !inventory.includes(k)),
+          Road.random(n.seed)
+        )[0]
+        const price = n.kind === 'cache' ? 0 : gear[k].quality === 'legend' ? 150 : 95
+        if (gold >= price) {
+          gold -= price
+          inventory.push(k)
+        } else gold += 35
+      }
+      n = route[n.next.find((i) => route[i].col === lane) ?? n.next[0]]
+    }
   }
-  console.log(f.name, '旅人 / 远征 / 炼狱 各章模拟胜场', totals)
+  return { steps: 30, fallen, heroes }
+}
+const samples = Number(process.env.SAMPLES || 6)
+const progress = new Map()
+if (samples > 0)
+  for (const f of factions) {
+    for (const d of (process.env.LEVELS || '012').split('').map(Number)) {
+      const result = Array.from({ length: samples }, (_, i) =>
+        journey(f, i + 1, d, i % 3, process.argv.includes('--detail') && i === 0)
+      )
+      if (!progress.has(d)) progress.set(d, [])
+      progress.get(d).push(...result)
+      console.log(
+        f.name,
+        Road.levels[d].name,
+        '到达层',
+        result.map((x) => x.steps).join('/'),
+        '阵亡',
+        result.reduce((s, x) => s + x.fallen, 0),
+        '晋升',
+        result.reduce((s, x) => s + x.heroes, 0)
+      )
+    }
+  }
+for (const [level, results] of progress) {
+  const reached = [10, 20, 30].map((n) => results.filter((o) => o.steps >= n).length)
+  console.log(Road.levels[level].name, results.length, '局，按章通过', reached.join(' / '))
 }

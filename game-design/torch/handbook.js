@@ -63,7 +63,7 @@ const Handbook = (() => {
             `<div class="family">${entry(base)}${sym('arrow')}${entry(l, base)}<i>或</i>${entry(r, base)}</div>`
         )
         .join('') +
-      heading('star', '三星英雄', '二星上阵获胜 · 战后可选晋升') +
+      heading('star', '三星英雄', '二星胜 4 场 · 精锐或首领战晋升') +
       `<div class="enemy-shelf">${f.heroes.map((k) => entry(k)).join('')}</div></div>` +
       (mode === 'prep' && !claim && (Adventure.mayEdit() || historyStack.some(([k]) => k === 'launch'))
         ? btn('reform:' + f.id, '以' + f.name + '开新局', 'action green reform')
@@ -139,7 +139,10 @@ const Handbook = (() => {
     const links = t.next || (t.hero ? [t.hero] : from.map((v) => v.key))
     const switches = enemy
       ? ''
-      : heading('star', t.next ? '三合一 · 升星方向' : t.hero ? '获胜后 · 英雄晋升' : '可由以下兵种晋升') +
+      : heading(
+          'star',
+          t.next ? '三合一 · 升星方向' : t.hero ? '二星胜 4 场 · 英雄晋升' : '可由以下兵种晋升'
+        ) +
         `<div class="branch-links">${links.map((k) => btn('folio:' + k + ':' + key, model(k) + `<span>${roster[k].name}<small>${roster[k].skill}</small></span>` + sym('next'))).join('')}</div>`
     return (
       nav(key, enemy ? rivals : allKeys, t.name + (enemy ? '' : stars(t))) +

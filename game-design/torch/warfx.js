@@ -2,7 +2,49 @@
 // 战斗音效与效果映射。只有无法运行实时渲染的设备会读取兼容版序列帧。
 const WarFX = (() => {
   const images = new Map()
+  const compatible = {
+    dust: 'rock',
+    coilHit: 'soul',
+    coilBurst: 'soul',
+    spin: 'stomp',
+    rageL: 'bloodlust',
+    clap: 'charge',
+    command: 'aura',
+    unholyAura: 'aura',
+    sleep: 'poison',
+    feedback: 'burst',
+    thorns: 'guard',
+    ward: 'renew',
+    linkZap: 'shield',
+    chill: 'frost',
+    frostArmor: 'shield',
+    shrapnel: 'flak',
+    manaBurn: 'bolt',
+    slowCast: 'frost',
+    tranquility: 'calm',
+    bladeShot: 'arrow',
+    webShot: 'spear',
+    netShot: 'spear',
+    healingWave: 'bloom',
+    weaponesen: 'arrow',
+    brilliance: 'aura',
+    vampire: 'aura',
+    trueshot: 'aura',
+    impale: 'rock',
+    impaleMiss: 'rock',
+    immolate: 'lava',
+    knives: 'cleave',
+    net: 'guard',
+    web: 'guard',
+    faerie: 'poison',
+    shackle: 'bolt',
+    slow: 'frost',
+    taunt: 'stomp',
+    curse: 'poison',
+    unholy: 'poison',
+  }
   function image(name) {
+    name = compatible[name] || name
     if (!images.has(name)) {
       const img = new Image()
       img.src = 'art/fx/' + name + '.webp'
@@ -31,16 +73,13 @@ const WarFX = (() => {
     hkni: [['charge'], ['stormbolt']],
     hrif: [['flak'], []],
     nhea: [[], []],
-    nhrw: [['CLPB'], ['lightningbolt']],
-    hmpr: [['heal', 'HWPB'], ['holybolt']],
+    nhrw: [['faerie'], ['faeriefire']],
+    hmpr: [['bloom'], ['heal']],
     nfsp: [['bloom', 'renew', 'HWPB'], ['heal']],
-    hsor: [
-      ['blizzard', 'frost'],
-      ['blizzardwave', 'frostnova'],
-    ],
-    ohun: [['poison'], ['poisonarrowhit']],
+    hsor: [['slowCast', 'slow'], ['slowcaster']],
+    ohun: [['cleave'], ['berserkerrage']],
     nogr: [['stomp'], ['warstomp']],
-    nggr: [['lava', 'stomp'], ['flamestrike']],
+    nggr: [['clap'], ['thunderclap']],
   }
   for (const [key, t] of Object.entries(roster)) {
     if (!t.rule) continue
@@ -51,6 +90,7 @@ const WarFX = (() => {
     if (!Torch3D.supported) for (const name of ['aura', 'shield', 'bloom']) image(name)
     Sfx.warm(['divineshield', 'heal', 'win', 'lose'])
     for (const { key } of units) {
+      if (knockups[key]) Sfx.warm(['rockheavybashmetal'])
       const [shot, launch, hit, impact] = weapons[key]
       const [fx, sounds] = skills[key] || [[], []]
       if (!Torch3D.supported) for (const name of [shot, hit, ...fx]) if (name) image(name)
@@ -165,6 +205,7 @@ const WarFX = (() => {
     return { add, draw }
   }
   function previewSound(key) {
+    if (knockups[key]) Sfx.warm(['rockheavybashmetal'])
     const [, sounds] = skills[key] || [[], []]
     const [, launch, , impact] = weapons[key]
     Sfx.speak(key, 'cast', true)

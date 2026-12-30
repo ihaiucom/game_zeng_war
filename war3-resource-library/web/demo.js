@@ -109,7 +109,8 @@ export function flightPose({ from, to, distance, arc }, r, lift = 0) {
 }
 
 export function demoFor(db, skill, level, targets, caster) {
-  const owner = caster || db.unit.get(skill.owners[0] || db.skill?.get(skill.code)?.owners[0])
+  const preferred = skill.code === 'Absk' && skill.owners.includes('otbk') ? 'otbk' : skill.owners[0]
+  const owner = caster || db.unit.get(preferred || db.skill?.get(skill.code)?.owners[0])
   const source = owner || db.unit.get(skill.code === 'Asph' ? 'espv' : 'hfoo')
   const weapon = source && attackSkill(db, source, skill, level)
   if (weapon) return weapon
@@ -188,7 +189,7 @@ export function demoFor(db, skill, level, targets, caster) {
       : Math.max(3.5, flight + release + 2)
   const note =
     skill.code === 'Absk'
-      ? '狂暴未配置体型变化 · 演示放大 15%'
+      ? '狂暴 · 双矛附着红光 · 演示放大 ' + Math.round((growth - 1) * 100) + '%'
       : growth !== 1
         ? '体型放大 ' + Math.round((growth - 1) * 100) + '%'
         : material?.note ||
@@ -361,6 +362,9 @@ export async function buildDemo(spec, db, scene, load, settings = {}) {
     }
   }
   const stand = [/^stand$/i, /^stand( -)?( ?\d+)?$/i, /^stand/i]
+  const berserk = skill.code === 'Absk'
+  const dual = berserk && source.animProps?.includes('alternate')
+  if (dual) stand.unshift(/^stand alternate/i)
   const anim = skill.anim?.filter((w) => /^[a-z0-9]+$/i.test(w))
   const cast = [
     ...(barrage?.heal ? [/spell channel/i] : []),
@@ -718,7 +722,10 @@ export async function buildDemo(spec, db, scene, load, settings = {}) {
       (e.role === '效果' && ['AEsf', 'AEtq', 'AEfk'].includes(skill.code))
     const anchor = thrower ? caster : target
     const attach = e.attach?.split(',')[0].toLowerCase()
-    const node = attachment(anchor, e.attach)
+    const node = attachment(
+      anchor,
+      dual && e.attach?.startsWith('weapon,') ? e.attach + ',alternate' : e.attach
+    )
     const z = attach === 'overhead' ? 120 : attach === 'chest' ? 65 : 0
     if (plan && e.role === '效果') {
       // Two or more waves can overlap while the previous shards dissipate.
@@ -810,7 +817,10 @@ export async function buildDemo(spec, db, scene, load, settings = {}) {
   function update(time, color, lift, step = 0) {
     frameStep = step
     setColors(color)
-    if (spec.growth > 1) target.obj.setUniformScale(1 + (spec.growth - 1) * ease((time - impact) / 0.36))
+    if (spec.growth > 1) {
+      const amount = ease((time - impact) / 0.36) * (berserk ? ease((spec.duration - time) / 0.36) : 1)
+      target.obj.setUniformScale(1 + (spec.growth - 1) * amount)
+    }
     const amount = material ? materialAt(material, time - impact) : 0
     if (material) applyMaterial(target, material.kind, amount)
     const castEnd = barrage

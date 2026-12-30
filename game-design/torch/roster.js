@@ -18,6 +18,40 @@ function cellDistance(a, b) {
 function attackRange(unit, attacks = 0) {
   return unit.key === 'hkni' && attacks === 0 ? 2 : unit.range
 }
+// 图鉴和战场按同一个命中时刻采样。水平位移按格，离地高度按近处屏宽。
+const meleeHit = 0.38
+const whirlwind = { interval: 0.36, hits: 3, duration: 1.1 }
+const venomSeconds = 3
+const springWaves = [0, 0.65, 1.3]
+const stoneSeconds = 2.4
+function stonePose(age) {
+  const edge = Math.max(0, Math.min(age, stoneSeconds - age))
+  return { progress: Math.min(1, edge / 0.44), stone: Math.min(1, Math.max(0, (edge - 0.3) / 0.22)) }
+}
+function spinPhase(age, clip) {
+  // 高清动作包含两段旋转，经典模型为一段。
+  return age / (whirlwind.interval * Math.max(1, Math.round(clip.duration / 433)))
+}
+const knockups = {
+  hkni: { air: 0.64, height: 0.12, push: 0.48, tilt: 0.51, stun: 1, icon: 'Ahsb', art: 'daze' },
+  Hmkg: { air: 0.52, height: 0.103, push: 0, tilt: 0.26, stun: 0.6, icon: 'AHtc', art: 'clapTarget' },
+  Ucrl: {
+    air: 1,
+    height: 0.145,
+    push: 0,
+    tilt: 0.37,
+    stun: 1.1,
+    icon: 'AUim',
+    art: 'impaleStun',
+    delay: 0.13,
+  },
+}
+const stunArt = new Set(['daze', 'clapTarget', 'impaleStun'])
+function flightPose(skill, age) {
+  const p = Math.min(1, Math.max(0, age / skill.air))
+  const up = 4 * p * (1 - p)
+  return { lift: skill.height * up, push: skill.push * p * (2 - p), lean: skill.tilt * up, p }
+}
 function inReach(a, b, range) {
   // 百分比坐标转回格距时容忍相邻格的浮点误差。
   return cellDistance(a, b) <= range + 1e-8
@@ -59,7 +93,7 @@ const chapters = [
     place: '熔心之门',
     num: '三',
     modifier: '熔火脉冲',
-    desc: '每 3 秒灼烧我方全体 38 点。支援持炬可抵消首次伤害。',
+    desc: '每 3 秒灼烧我方全体 38 点。熔心巨像半血后改为每 2 秒 58 点。',
     units: [
       ['nggr', 2, 1],
       ['ohun', 0, 1],
@@ -82,7 +116,7 @@ const types = {
     1,
     9,
     '破阵冲锋',
-    '冲锋射程 2 格。首击对最近的敌人造成 3 倍伤害，击晕 1 秒。',
+    '冲锋射程 2 格。首击对最近的敌人造成 3 倍伤害并撞飞，落地后眩晕 1 秒。',
   ],
   hsor: [
     '寒霜女巫',
@@ -197,9 +231,10 @@ const gear = [
     name: '月泉法杖',
     icon: 18,
     quality: 'rare',
-    atk: 12,
-    hp: 65,
-    text: '增加攻击与生命。施法者的伤害技能也会随攻击提升。',
+    mana: 16,
+    regen: 4,
+    hp: 45,
+    text: '让施法单位更早释放技能，持续恢复魔法。普攻被动不耗蓝。',
   },
   {
     name: '烈阳之刃',
@@ -224,13 +259,22 @@ const gear = [
     armor: 10,
     text: '增加生命和护甲，适合承担近战伤害。',
   },
-  { name: '星辉魔杖', icon: 19, quality: 'epic', atk: 27, res: 14, text: '为队伍的后排提供输出和魔抗。' },
+  {
+    name: '星辉魔杖',
+    icon: 19,
+    quality: 'epic',
+    power: 32,
+    regen: 3,
+    res: 14,
+    text: '提高耗蓝技能的伤害、治疗与护盾，固定控制时间不变。',
+  },
   {
     name: '霜心宝石',
     icon: 38,
     quality: 'rare',
-    hp: 235,
-    text: '提升生命上限。可以带上战场，也可以留给候补。',
+    hp: 130,
+    mana: 32,
+    text: '提高生命和初始魔法，适合需要抢先施法的单位。',
   },
   {
     name: '裂山战锤',
@@ -263,15 +307,21 @@ const relics = [
   ['霜缚宝珠', 52, 'epic', { res: 22, slow: 1.15 }, '每第三击冰封目标 1.15 秒。'],
   ['雷霆宝珠', 53, 'legend', { atk: 22, arcane: 45 }, '每次命中附加 45 点法术伤害。'],
   ['蚀甲宝珠', 54, 'epic', { hp: 105, shred: 14 }, '每次命中降低目标 14 点护甲。'],
-  ['新芽法杖', 55, 'epic', { hp: 125, mend: 125 }, '每第三击治疗生命比例最低的友军 125 点。'],
-  ['天穹权杖', 56, 'legend', { atk: 22, mend: 185 }, '每第三击治疗生命比例最低的友军 185 点。'],
+  ['新芽法杖', 55, 'epic', { hp: 95, power: 18, mend: 125 }, '每第三击治疗生命比例最低的友军 125 点。'],
+  ['天穹权杖', 56, 'legend', { power: 36, mana: 20, mend: 185 }, '每第三击治疗生命比例最低的友军 185 点。'],
   ['余烬斗篷', 57, 'rare', { res: 18, barrier: 120 }, '开战时自身获得 120 点护盾。'],
   ['荆棘壁盾', 58, 'epic', { armor: 21, barrier: 150 }, '开战时自身获得 150 点护盾。'],
   ['禁咒护符', 59, 'rare', { hp: 130, res: 24 }, '以生命和魔抗抵御法术爆发。'],
   ['狮心号角', 60, 'legend', { hp: 135, aura: 78 }, '开战时所有友军各获得 78 点护盾。'],
   ['风歌长笛', 61, 'epic', { atk: 16, aura: 52 }, '开战时所有友军各获得 52 点护盾。'],
   ['暗影颅骨', 62, 'legend', { atk: 27, leech: 41 }, '每次命中回复自身 41 点生命。'],
-  ['回声面具', 63, 'rare', { res: 13, leech: 30 }, '每次命中回复自身 30 点生命。'],
+  [
+    '回声面具',
+    63,
+    'rare',
+    { res: 13, regen: 7 },
+    '每秒额外恢复 7 点魔法。施法单位可缩短两次施法之间的等待。',
+  ],
   ['钢铁胸甲', 21, 'rare', { armor: 18, hp: 95 }, '抵挡物理攻击，增加生命。'],
   ['翡翠戒指', 24, 'rare', { hp: 115, mend: 74 }, '每第三击治疗生命比例最低的友军 74 点。'],
   ['斥候轻靴', 27, 'rare', { atk: 12, armor: 8, res: 8 }, '小幅增强攻击与双防。'],
@@ -286,19 +336,58 @@ for (const [name, icon, quality, stats, text] of relics) gear.push({ name, icon,
 const enemyItem = (i) => (i >= 9 && i <= 14) || i >= 37
 const lootPool = gear.map((_, i) => i).filter((i) => i > 0 && !enemyItem(i))
 const torch = { 先锋: '全队获得 95 点护盾', 远攻: '全队首击连射两次', 支援: '第 3 秒全队回复 165 点生命' }
-const statNames = { hp: '生命', atk: '攻击', armor: '护甲', res: '魔抗' }
+const statNames = {
+  hp: '生命',
+  atk: '攻击',
+  armor: '护甲',
+  res: '魔抗',
+  mana: '初始魔法',
+  regen: '回蓝/秒',
+  power: '法强%',
+}
+function remaining(u, max = stats(u).hp) {
+  return Math.max(1, Math.round(max * (u.life ?? 1)))
+}
+// 伤势按生命比例记录，换装不能刷血。升星合并三名材料的平均伤势。
+function settleWounds(team, report) {
+  const fought = new Map(report.units.map((x) => [x.id, x]))
+  return team.filter((u) => {
+    const row = fought.get(u.id)
+    if (!row) return true
+    if (row.left <= 0) return false
+    u.life = Math.min(1, row.left / row.max)
+    if (roster[u.key].stars === 2 && report.victory) u.merit = (u.merit || 0) + 1
+    return true
+  })
+}
+function restoreLife(u, amount) {
+  u.life = Math.min(1, (u.life ?? 1) + amount)
+}
+function triageCost(u) {
+  return [0, 35, 50, 70][roster[u.key].stars]
+}
+function eligibleHero(u, key) {
+  return roster[u.key].hero === key && (!Adventure.enabled || Road.canPromote(u))
+}
 const bonuses = (i) =>
   Object.keys(statNames)
     .filter((k) => gear[i][k])
     .map((k) => statNames[k] + ' +' + gear[i][k])
     .join('　')
 function baseStats(u) {
-  const t = { ...roster[u.key] }
+  const t = { mana: 0, regen: 0, power: 0, ...roster[u.key] }
   if (u.enemy) {
     t.hp = Math.round((t.hp + 35 * (u.level - 1)) * (u.lifeScale || 1))
     t.atk = Math.round((t.atk + 3 * (u.level - 1)) * (u.attackScale || 1))
   } else Adventure.addStats(t, u)
   return t
+}
+// 固定百分比的增减速、眩晕等不吃法强。法强只影响消耗魔法的数值型技能。
+function boostsSpell(t) {
+  return !!t.cost && !['hsor', 'nhrw', 'oshm', 'unec', 'uban', 'Udre', 'nnsw', 'nmsc', 'nsth'].includes(t.key)
+}
+function spellValue(t, n) {
+  return Math.round(n * (1 + (t.power || 0) / 100))
 }
 function stats(u) {
   const t = baseStats(u)
@@ -307,10 +396,13 @@ function stats(u) {
     if (i !== null)
       for (const k of ['aura', 'barrier', 'leech', 'shred', 'opening', 'arcane', 'splash', 'slow', 'mend'])
         if (gear[i][k]) t[k] = (t[k] || 0) + gear[i][k]
+  if (!t.cost) t.regen = t.mana = 0
+  else t.mana = Math.min(100, t.mana)
+  if (!boostsSpell(t)) t.power = 0
   return t
 }
 function unit(id, key, pos, items = [], enemy = false) {
-  return { id, key, pos, enemy, items: [...items, ...Array(3 - items.length).fill(null)] }
+  return { id, key, pos, enemy, life: 1, merit: 0, items: [...items, ...Array(3 - items.length).fill(null)] }
 }
 function newParty(start) {
   return start

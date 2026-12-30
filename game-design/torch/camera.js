@@ -91,7 +91,13 @@ const camera = (() => {
       }
   }
   function world(p) {
-    return [((p.x - 50) * (tilted ? width / original.w : 1)) / 100, (depth(p.y) * span) / (aspect * s), 0]
+    const base = [
+      ((p.x - 50) * (tilted ? width / original.w : 1)) / 100,
+      (depth(p.y) * span) / (aspect * s),
+      0,
+    ]
+    if (p.lift) base[2] = p.lift * w(base)
+    return base
   }
   // 取四角时分别按所属半场计算，避免将两军之间的空带算进前排格子。
   function corner(i, u, v) {
@@ -129,9 +135,10 @@ const camera = (() => {
     return projectWorld(world(p))
   }
   function update(el, p) {
-    if (p.drawX === p.x && p.drawY === p.y) return
+    if (p.drawX === p.x && p.drawY === p.y && p.drawLift === p.lift) return
     p.drawX = p.x
     p.drawY = p.y
+    p.drawLift = p.lift
     const pixel = project(p)
     el.style.left = pixel.x + '%'
     el.style.top = pixel.y + '%'

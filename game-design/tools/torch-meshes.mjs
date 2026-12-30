@@ -7,11 +7,11 @@ import { unpackVertices, unpackPoses } from '../../game/src/view/3d/codec.js'
 
 const require = createRequire(new URL('../../game/package.json', import.meta.url))
 const { unzipSync } = require('fflate')
-import { extras, cacheDir } from './torch-cast.mjs'
+import { meshes, cacheDir } from './torch-cast.mjs'
 import { join } from 'node:path'
 const expanded = process.argv.includes('--extra')
 const units = expanded
-  ? extras
+  ? meshes
   : ['hfoo', 'hkni', 'hsor', 'nhea', 'hmpr', 'hrif', 'nfsp', 'nhrw', 'nwld', 'nogr', 'ohun', 'nggr']
 const props = ['brazier', 'bush', 'grass', 'rock', 'crystal', 'flowers', 'column', 'banner', 'tree', 'arch']
 const sharp = require('sharp')
@@ -66,7 +66,11 @@ for (const variant of expanded
     if (last - first >= 65536) throw Error('索引超过 16 位 ' + key)
     const triangles = Uint16Array.from(faces, (i) => i - first)
     const n = Math.max(...Object.values(clips).map((c) => c.offset + count * c.samples))
-    const frames = poses.subarray(offset * 64, (offset + n) * 64)
+    if (key === 'ugrm') {
+      for (const name of ['attack', 'walk', 'death']) delete clips[name]
+      clips.stand.samples = 1
+    }
+    const frames = poses.subarray(offset * 64, (offset + (key === 'ugrm' ? count : n)) * 64)
     const buf = Buffer.concat([Buffer.from(points.buffer), frames, Buffer.from(triangles.buffer)])
     const mesh = deflateSync(buf, { level: 9 }).toString('base64')
     const textures = []
