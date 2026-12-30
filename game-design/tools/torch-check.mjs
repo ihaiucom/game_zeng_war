@@ -62,8 +62,8 @@ function cancelBattle(){runToken++;mode='prep'}
 ` + source('skirmish').split('Adventure.boot()')[0],
   sim
 )
-const { factions, Road, roster, gear, unit, lootPool } = vm.runInContext(
-  '({factions,Road,roster,gear,unit,lootPool})',
+const { factions, Road, roster, gear, unit, lootPool, campaignParty } = vm.runInContext(
+  '({factions,Road,roster,gear,unit,lootPool,campaignParty})',
   sim
 )
 const voices = vm.runInContext(source('art/audio/voices') + '\nunitVoices', sim)
@@ -250,40 +250,86 @@ assert.equal(fxAPI.swell(0.36, 0.3), 1.3)
   a.merit = 3
   const hero = roster[a.key].hero
   const boss = Road.build(3, 0).at(-1)
-  assert(!Road.offers(boss, survivors, factions[0], 0).includes(hero))
+  assert(!Road.offers(boss, survivors, factions[0]).includes(hero))
   a.merit = 4
-  assert(Road.offers(boss, survivors, factions[0], 0).includes(hero))
+  assert(Road.offers(boss, survivors, factions[0]).includes(hero))
   a.pos = -2
   assert(!Road.canPromote(a))
-  const recruits = [0, 0, 0]
+  const rates = []
   for (let c = 0; c < 3; c++) {
+    let matches = 0
     for (let i = 0; i < 1000; i++) {
       const route = Road.build(i, c)
-      const n = route[1]
       assert.equal(route.length, 26)
-      const cards = Road.offers(n, survivors, factions[0], c)
+      const faction = factions[i % factions.length]
+      const team = campaignParty(faction, i)
+      const keys = team.map((u) => u.key)
+      assert.equal(new Set(keys).size, 5)
+      assert.equal(team.filter((u) => u.pos >= 0).length, 3)
+      assert(keys.every((key) => roster[key].stars === 1))
+      const n = route[1]
+      const cards = Road.offers(n, team, faction)
       assert.equal(new Set(cards).size, 3)
-      assert(!cards.some((k) => roster[k].stars === 3))
-      const count = cards.filter((k) => roster[k].stars > 1).length
-      assert(count <= 1)
-      recruits[c] += count
+      assert(cards.every((k) => roster[k].stars === 1))
+      assert(cards.some((k) => roster[k].faction === faction.id))
+      assert(cards.some((k) => roster[k].faction !== faction.id))
+      // 增加一个对子，不能改变同种子的普通招募。
+      team.push(unit(6, keys[0], -3))
+      assert.deepEqual(Road.offers(n, team, faction), cards)
+      if (cards.includes(keys[0])) matches++
+      const veteran = unit(7, faction.lines[0][1], 1)
+      veteran.merit = 4
+      team.push(veteran)
+      assert.deepEqual(Road.offers(n, team, faction), cards)
+      for (const kind of ['elite', 'boss']) {
+        const hand = Road.offers({ ...n, kind }, team, faction)
+        assert.equal(new Set(hand).size, 3)
+        const rare = hand.filter((k) => roster[k].stars > 1)
+        assert(rare.length <= 1 && rare.every((k) => k === roster[veteran.key].hero))
+        if (kind === 'boss') assert.equal(rare.length, 1)
+      }
     }
-    assert(Math.abs(recruits[c] - [60, 100, 140][c]) < 35)
+    // 本族三选一和其余十种兵中抽一名，共约 40%。
+    assert(Math.abs(matches - 400) < 60, matches)
+    rates.push(matches)
   }
-  console.log('每章普通战二星候选 / 1000', recruits.join('/'))
+  console.log('每章普通战补齐指定本族对子 / 1000', rates.join('/'))
 }
 // 用真实战斗时钟验证魔法、光环移除、手部增益、范围震击和状态到期。
 function dummy(id, pos) {
   return { ...unit(id, 'ngnb', pos, [], true), level: 1, lifeScale: 24, attackScale: 0.1 }
 }
-function probe(team, enemies, check) {
+function probe(team, enemies, check, chapter = 0) {
   Object.assign(sim, { result: null, bonus: 0, plus: 0, shield: 0 })
-  fight(0, team, enemies)
+  fight(chapter, team, enemies)
   for (let ms = 1; ms < 16500 && !sim.result; ms += 40) {
     sim.frame(ms)
     if (check()) return
   }
   assert.fail('未观察到技能状态 ' + team.map((o) => o.key))
+}
+// 轻伤不消耗治疗魔法，重伤后仍会得到救援。月泉不能将轻伤抹掉。
+{
+  const priest = unit(1, 'hmpr', 3)
+  priest.life = 0.92
+  let wounded = false
+  probe(
+    [priest],
+    [dummy(101, 15)],
+    () => {
+      const f = priest.fight
+      if (!wounded && f.now > 5) {
+        assert.equal(f.spent, 0)
+        assert(f.hp < f.max * 0.92)
+        f.hp = Math.round(f.max * 0.55)
+        wounded = true
+      }
+      if (!wounded || !f.healed) return false
+      assert.equal(f.healed, 90)
+      return true
+    },
+    1
+  )
 }
 {
   const healer = unit(2, 'hmpr', 13, [3, 7]),
@@ -470,7 +516,7 @@ console.log(
 function journey(f, seed, d, lane, trace = false) {
   const lines = f.lines
   const roots = lines.map((l) => l[0])
-  let army = [0, 1, 2, 0, 0, 1].map((i, j) => unit(1 + j, roots[i], -1 - j))
+  let army = campaignParty(f, seed)
   let serial = 10,
     gold = 60,
     limit = 3,
@@ -555,7 +601,7 @@ function journey(f, seed, d, lane, trace = false) {
         shield = 0
         if ([1, 4, 9].includes(++wins)) limit++
         if (c === 2 && n.kind === 'boss') break
-        const choices = Road.offers(n, army, f, c)
+        const choices = Road.offers(n, army, f)
         const value = (k) =>
           roster[k].stars * 5 + (count(k) === 2 ? 4 : count(k) === 1 ? 2 : 0) + (roots.includes(k) ? 0.5 : 0)
         const k = choices.sort((a, b) => value(b) - value(a))[0]

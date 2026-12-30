@@ -78,7 +78,7 @@ const chapters = [
     place: '银潮祭坛',
     num: '二',
     modifier: '月泉回响',
-    desc: '双方每 3 秒恢复 6% 生命，优先击破治疗者。',
+    desc: '每 3 秒，双方生命低于 70% 的单位回复 3% 最大生命。',
     units: [
       ['ohun', 1, 1],
       ['ohun', 4, 1],
@@ -335,7 +335,7 @@ const relics = [
 for (const [name, icon, quality, stats, text] of relics) gear.push({ name, icon, quality, ...stats, text })
 const enemyItem = (i) => (i >= 9 && i <= 14) || i >= 37
 const lootPool = gear.map((_, i) => i).filter((i) => i > 0 && !enemyItem(i))
-const torch = { 先锋: '全队获得 95 点护盾', 远攻: '全队首击连射两次', 支援: '第 3 秒全队回复 165 点生命' }
+const torch = { 先锋: '全队获得 95 点护盾', 远攻: '全队首击连射两次', 支援: '第 3 秒全队回复 95 点生命' }
 const statNames = {
   hp: '生命',
   atk: '攻击',

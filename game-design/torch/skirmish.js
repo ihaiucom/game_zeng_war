@@ -653,11 +653,11 @@ function startBattle() {
     }
     switch (u.key) {
       case 'Hpal':
-        weak.fight.invincible = t + 1.6
-        mark(weak.fight, 'immune', 'AHds', '圣盾术', '免疫全部伤害', 1.6)
-        fx('shield', weak.fight, 1.6, 205, -35)
+        weak.fight.invincible = t + healing.immunity
+        mark(weak.fight, 'immune', 'AHds', '圣盾术', '免疫全部伤害', healing.immunity)
+        fx('shield', weak.fight, healing.immunity, 205, -35)
         fx('heal', weak.fight, 1.32, 220, -53)
-        heal(weak, scale(235), f)
+        heal(weak, scale(healing.Hpal), f)
         return
       case 'Hamg': {
         const at = { x: g.x, y: g.y }
@@ -733,7 +733,7 @@ function startBattle() {
           const a = o.fight
           mark(a, 'link', f.icon, f.skill, '分摊 30% 伤害', 4, { art: 'link' })
           fx('linkZap', a, 1, 155, -42)
-          a.shield += scale(75)
+          a.shield += scale(45)
           health(a)
           if (a !== f) fx('HWPB', a, 0.85, 23, -35, f)
         }
@@ -746,7 +746,7 @@ function startBattle() {
         pool.forEach((o, i) =>
           later(0.32 * i, () => {
             fx('HWPB', o.fight, 0.52, 46, -35, i ? pool[i - 1].fight : f)
-            heal(o, scale(210 * 0.8 ** i), f)
+            heal(o, scale(healing.Oshd * 0.8 ** i), f)
           })
         )
         return
@@ -808,10 +808,16 @@ function startBattle() {
           })
         dot(v, u.key === 'edry' ? 32 : 52, u.key === 'owyv' ? venomSeconds : 3, f.skill)
         return
-      case 'edoc':
-        mark(weak.fight, 'renew', f.icon, f.skill, '每秒恢复 ' + scale(76) + ' 生命', 4, { art: 'renew' })
-        for (const delay of [0.5, 1.5, 2.5, 3.5]) later(delay, () => heal(weak, scale(76), f))
+      case 'edoc': {
+        const amount = scale(healing.edoc)
+        mark(weak.fight, 'renew', f.icon, f.skill, '每秒恢复 ' + amount + ' 生命', 4, { art: 'renew' })
+        const renewal = weak.fight.effects.get('renew')
+        for (const delay of [0.5, 1.5, 2.5, 3.5])
+          later(delay, () => {
+            if (weak.fight.effects.get('renew') === renewal) heal(weak, amount, f)
+          })
         return
+      }
       case 'edot':
         mark(g, 'faerie', f.icon, f.skill, '护甲 −22', 6, { armor: -22, harmful: true, art: 'faerie' })
         hit(v, scale(105), 'magic', true)
@@ -1119,7 +1125,7 @@ function startBattle() {
       k = u.key
     const hit = (v, amount, kind, heavy) => hurt(v, amount, kind, heavy, f)
     const rule = roster[k].rule
-    const restorative = ['hmpr', 'nfsp', 'Ekee', 'Oshd', 'edoc', 'odoc', 'Hpal'].includes(k)
+    const restorative = healingSkills.has(k)
     const canBuff = !['oshm', 'nsth'].includes(k) || alive(u.enemy).some((o) => !o.fight.effects.has('blood'))
     const passive = ['ogru', 'ntrg', 'ninf', 'ugar'].includes(k)
     const heavy = passive
@@ -1128,7 +1134,7 @@ function startBattle() {
         ? canBuff &&
           f.mp >= f.cost &&
           t >= f.skillReady &&
-          (!restorative || alive(u.enemy).some((a) => a.fight.hp < a.fight.max))
+          (!restorative || alive(u.enemy).some((a) => a.fight.hp < a.fight.max * healTrigger))
         : k === 'hspt'
           ? true
           : rule
@@ -1338,7 +1344,7 @@ function startBattle() {
         }
         if (heavy && (k === 'hmpr' || k === 'nfsp')) {
           const weak = alive(u.enemy).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
-          if (weak) heal(weak, spellValue(f, k === 'hmpr' ? 135 : 165), f)
+          if (weak) heal(weak, spellValue(f, healing[k]), f)
         }
         if (aid) return
       }
@@ -1372,7 +1378,9 @@ function startBattle() {
     for (const u of all) if (u.fight.airborne) updateFlight(u.fight)
     for (let i = actions.length - 1; i >= 0; i--) if (actions[i].time <= t) actions.splice(i, 1)[0].f()
     if (t >= pulse && !finished) {
-      if (chapter === 1) all.forEach((u) => heal(u, Math.round(u.fight.max * 0.06)))
+      if (chapter === 1) {
+        for (const u of all) if (u.fight.hp < u.fight.max * 0.7) heal(u, Math.round(u.fight.max * 0.03))
+      }
       const eruption = chapter === 2 && foes.some((u) => u.boss && u.fight.raged && u.fight.hp > 0)
       if (chapter === 2)
         alive(false).forEach((o) => {
@@ -1380,7 +1388,7 @@ function startBattle() {
           Sfx.play('fireball', 0.36)
           hurt(o, eruption ? 58 : 38, 'true')
         })
-      if (pulse === 3 && buff === '支援') alive(false).forEach((o) => heal(o, 165))
+      if (pulse === 3 && buff === '支援') alive(false).forEach((o) => heal(o, 95))
       pulse += eruption ? 2 : 3
     }
     for (const u of all) {

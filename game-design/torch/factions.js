@@ -171,9 +171,9 @@ const reinforcements = {
     '疗愈图腾',
     2,
     'cure',
-    58,
+    40,
     'hmpr',
-    '每第 2 击在最虚弱友军脚下立起图腾。范围 1.5 格，治疗两次，每次 58 点。',
+    '每第 2 击在最虚弱友军脚下立起图腾。范围 1.5 格，治疗两次，每次 40 点。',
   ],
   otbk: ['狂战士', '掷矛手', '远攻', 682, 113, 12, 15, 3, '贯甲飞矛', 2, 'pierce', 73, 'ohun'],
   Obla: [
@@ -247,9 +247,9 @@ const reinforcements = {
     '死亡缠绕',
     2,
     'cure',
-    205,
+    150,
     'hkni',
-    '每第 2 击以亡魂治疗最虚弱友军 205 点。若全队生命都在七成以上，改为对目标造成 165 点法术伤害。',
+    '每第 2 击以亡魂治疗最虚弱友军 150 点。若全队生命都在七成以上，改为对目标造成 165 点法术伤害。',
   ],
   Ulic: [
     '巫妖',
@@ -318,9 +318,9 @@ const reinforcements = {
     '宁静',
     2,
     'grove',
-    52,
+    36,
     'hmpr',
-    '每第 2 击召来 3 波月泉，每波为全体友军恢复 52 点生命。',
+    '每第 2 击召来 3 波月泉，每波为全体友军恢复 36 点生命。',
   ],
   Edem: ['恶魔猎手', '双刃猎手', '先锋', 1210, 141, 29, 39, 1, '献祭', 2, 'blaze', 146, 'hfoo'],
   Ewar: ['守望者', '暗影守卫', '先锋', 1100, 152, 33, 27, 1, '刀阵旋风', 2, 'cleave', 167, 'hfoo'],
@@ -376,6 +376,10 @@ const spellIcons =
   'Adef Aslo Ahea Afbk Amls Afsh Asth Aven Ablo Aens Aspl Ahwd Absk Acan Aap1 Aweb Apts Auhf Acrs Afrz Amgl Aspo Arej Afae Atau Awar AHbz AHab AHtc AHfs AHhb AHds AHad AOww AOcl AOhw AOae AOws AEim AEtq AEar AEsf AEfk AUim AUdc AUau AUav AUsl AUfn Augf Ahsb Ahri ACff Anh1 ACct ACtc Ashm ACfu ACcs Awrs ANth Ambb ANpi ACbl Aobs Astn Aemk AHtb'.split(
     ' '
   )
+// 主动治疗以伤势为施放条件，技能说明和实战共用同一阈值。
+const healTrigger = 0.75
+const healingSkills = new Set(['hmpr', 'nfsp', 'Ekee', 'Oshd', 'edoc', 'odoc', 'Hpal'])
+const healing = { hmpr: 90, nfsp: 115, Hpal: 155, immunity: 0.85, Oshd: 145, edoc: 48 }
 const nativeSkills = {
   hkni: [
     'Ahsb',
@@ -384,7 +388,7 @@ const nativeSkills = {
   ],
   hrif: ['Ahri', '长管火枪', '射程提升至 3 格。每第 3 发穿甲弹无视护甲，造成 2 倍伤害。'],
   nhrw: ['ACff', '精灵之火', '目标护甲降低 18 点，持续 6 秒。'],
-  nfsp: ['Anh1', '治疗术', '为生命比例最低的友军治疗 165 点生命。'],
+  nfsp: ['Anh1', '治疗术', `为生命比例最低的友军治疗 ${healing.nfsp} 点生命。`],
   nwld: ['ACct', '致命一击', '首次扑击造成 2 倍伤害，之后每第 5 击暴击。'],
   ohun: ['Absk', '狂暴', '每第 3 击进入狂暴 3 秒，体型增大 30%，攻速提高 50%，受到伤害提高 40%。'],
   nggr: ['ACtc', '砸击', '每第 3 击砸向地面，2 格内敌人受到 100 点伤害并减速 3 秒。'],
@@ -425,7 +429,7 @@ const nativeSkills = {
 
   hfoo: ['Adef', '举盾防御', '首次接敌获得 140 护盾，4 秒内受到的远程普攻伤害降低 40%。'],
   hsor: ['Aslo', '减速术', '使目标的攻击速度降低 25%，移动速度降低 60%，持续 6 秒。'],
-  hmpr: ['Ahea', '治疗术', '治疗生命比例最低的友军 135 点。'],
+  hmpr: ['Ahea', '治疗术', `治疗生命比例最低的友军 ${healing.hmpr} 点。`],
   hmtm: ['Afsh', '破片榴弹', null, 'shrapnel', 'fireball'],
   hgry: ['Asth', '风暴战锤', '每第 2 击战锤贯穿主目标与附近另一名敌人，各附加 76 点法术伤害。'],
   hspt: [
@@ -442,7 +446,13 @@ const nativeSkills = {
     'shackle',
     'lightningbolt',
   ],
-  Hpal: ['AHhb', '圣光术', '治疗最虚弱友军 235 点并赋予圣盾，1.6 秒内免疫伤害。', 'heal', 'holybolt'],
+  Hpal: [
+    'AHhb',
+    '圣光术',
+    `治疗最虚弱友军 ${healing.Hpal} 点并赋予圣盾，${healing.immunity} 秒内免疫伤害。`,
+    'heal',
+    'holybolt',
+  ],
   Hamg: [
     'AHbz',
     '暴风雪',
@@ -474,7 +484,7 @@ const nativeSkills = {
     'bloodlust',
   ],
   owyv: ['Aven', '毒矛', '每第 3 击令目标中毒 3 秒，每秒受到 52 点法术伤害。', 'poison', 'poisonarrowhit'],
-  ospw: ['Aspl', '灵魂链接', '全军获得 75 护盾。4 秒内所受伤害的 30% 由其他被链接的存活友军分摊。'],
+  ospw: ['Aspl', '灵魂链接', '全军获得 45 护盾。4 秒内所受伤害的 30% 由其他被链接的存活友军分摊。'],
   odoc: ['Ahwd', '治疗结界', null, 'ward', 'heal'],
   otbk: [
     'Absk',
@@ -495,7 +505,7 @@ const nativeSkills = {
   Oshd: [
     'AOhw',
     '治疗波',
-    '治疗伤势最重的队友 210 点，依次弹向另两名受伤友军，每跳衰减 20%。',
+    `治疗伤势最重的队友 ${healing.Oshd} 点，依次弹向另两名受伤友军，每跳衰减 20%。`,
     'bloom',
     'heal',
   ],
@@ -531,7 +541,13 @@ const nativeSkills = {
     'poison',
     'poisonarrowhit',
   ],
-  edoc: ['Arej', '回春术', '使最虚弱友军在 4 秒内每秒恢复 76 点生命。', 'renew', 'heal'],
+  edoc: [
+    'Arej',
+    '回春术',
+    `使最虚弱友军在 4 秒内每秒恢复 ${healing.edoc} 点生命，重复施放刷新持续时间。`,
+    'renew',
+    'heal',
+  ],
   edot: [
     'Afae',
     '精灵之火',
@@ -596,12 +612,12 @@ for (const [key, [image, name, note, effect]] of Object.entries(auras))
   roster[key].passive = { image, name, note, effect }
 // [耗蓝，初始魔法，秒回，冷却秒数]。非施法单位保留首击或普攻次数机制。
 const spells = {
-  hmpr: [52, 24, 10, 2],
+  hmpr: [52, 24, 10, 3],
   hsor: [70, 33, 12, 3],
   nfsp: [64, 27, 12, 3],
   nhrw: [66, 31, 12, 3],
   hdhw: [65, 35, 11, 3],
-  Hpal: [68, 38, 12, 3],
+  Hpal: [68, 38, 12, 4],
   Hamg: [85, 34, 11, 4],
   Hmkg: [75, 31, 12, 3.6],
   Hblm: [86, 40, 12, 4],
@@ -633,6 +649,7 @@ for (const [k, [cost, mana, regen, cooldown]] of Object.entries(spells)) {
   const t = roster[k]
   Object.assign(t, { cost, mana, regen, cooldown })
   t.text = t.text.replace(/^每第?\s*\d+\s*(次攻击|击)[，、]?/, '')
+  if (healingSkills.has(k)) t.text = `友军生命低于 ${healTrigger * 100}% 时施放。` + t.text
 }
 // 资源库中有可直接用于当前网格的独立施法或重击动作。
 const castKeys = new Set(
@@ -692,6 +709,19 @@ for (const f of factions) {
 }
 const factionParam = new URLSearchParams(location.search).get('race')
 let faction = factions.find((f) => f.id === factionParam) || factions[0]
+// 战役以三名本族兵和两名异族候补开局。短流程演示仍可直接体验合成。
+function campaignParty(army, seed) {
+  const [front, second, support] = army.lines.map((line) => line[0])
+  const allies = factions.filter((f) => f.id !== army.id)
+  const reserve = allies[Math.floor(Road.random(seed ^ 0x53cb14)() * allies.length)].lines
+  return [
+    unit(1, front, 3, [0, 1]),
+    unit(2, second, roster[second].range === 1 ? 1 : 13, [2]),
+    unit(3, support, 16, [3]),
+    unit(4, reserve[0][0], -1),
+    unit(5, reserve[1][0], -2),
+  ]
+}
 function factionParty(start) {
   const base = faction.lines.map((row) => row[0])
   return newParty(start).map((u) => {

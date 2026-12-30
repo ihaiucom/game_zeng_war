@@ -16,8 +16,8 @@
 | [火枪手](http://127.0.0.1:4180/torch/index.html?book=hrif) hrif | [长管火枪 Ahri](http://127.0.0.1:4173/#skills/Ahri) | 普通动作 | 长管火枪 · 射程提升至 3 格。每第 3 发穿甲弹无视护甲，造成 2 倍伤害。 |
 | [逐风游侠](http://127.0.0.1:4180/torch/index.html?book=nhea) nhea | 自设 · 弓箭手的箭矢，额外射向旁侧目标 | 普通动作、原弹道 | 逐风箭 · 每次攻击向射程内的另一名敌人补射一箭，造成 65% 伤害。 |
 | [风翼女妖](http://127.0.0.1:4180/torch/index.html?book=nhrw) nhrw | [精灵之火 ACff](http://127.0.0.1:4173/#skills/ACff) | 普通动作、原弹道、头部 | 精灵之火 · 目标护甲降低 18 点，持续 6 秒。 |
-| [晨光祭司](http://127.0.0.1:4180/torch/index.html?book=hmpr) hmpr | [治疗术 Ahea](http://127.0.0.1:4173/#skills/Ahea) | 独立动作、原弹道 | 治疗术 · 治疗生命比例最低的友军 135 点。 |
-| [林地贤者](http://127.0.0.1:4180/torch/index.html?book=nfsp) nfsp | [治疗术 Anh1](http://127.0.0.1:4173/#skills/Anh1) | 独立动作、原弹道 | 治疗术 · 为生命比例最低的友军治疗 165 点生命。 |
+| [晨光祭司](http://127.0.0.1:4180/torch/index.html?book=hmpr) hmpr | [治疗术 Ahea](http://127.0.0.1:4173/#skills/Ahea) | 独立动作、原弹道 | 治疗术 · 友军生命低于 75% 时施放。治疗生命比例最低的友军 90 点。 |
+| [林地贤者](http://127.0.0.1:4180/torch/index.html?book=nfsp) nfsp | [治疗术 Anh1](http://127.0.0.1:4173/#skills/Anh1) | 独立动作、原弹道 | 治疗术 · 友军生命低于 75% 时施放。为生命比例最低的友军治疗 115 点生命。 |
 | [暮狼](http://127.0.0.1:4180/torch/index.html?book=nwld) nwld | [致命一击 ACct](http://127.0.0.1:4173/#skills/ACct) | 独立动作 | 致命一击 · 首次扑击造成 2 倍伤害，之后每第 5 击暴击。 |
 | [食人魔](http://127.0.0.1:4180/torch/index.html?book=nogr) nogr | 自设 · 战争践踏的地面震波与落石 | 独立动作 | 碎岩 · 每第 3 次挥棒对近处敌人造成 1.5 倍伤害。 |
 | [投矛手](http://127.0.0.1:4180/torch/index.html?book=ohun) ohun | [狂暴 Absk](http://127.0.0.1:4173/#skills/Absk) | 普通动作、原弹道、双手武器 | 狂暴 · 每第 3 击进入狂暴 3 秒，体型增大 30%，攻速提高 50%，受到伤害提高 40%。 |
@@ -41,7 +41,7 @@
 | [狮鹫骑士](http://127.0.0.1:4180/torch/index.html?book=hgry) hgry | [风暴战锤 Asth](http://127.0.0.1:4173/#skills/Asth) | 普通动作、原弹道 | 风暴战锤 · 每第 2 击战锤贯穿主目标与附近另一名敌人，各附加 76 点法术伤害。 |
 | [破法者](http://127.0.0.1:4180/torch/index.html?book=hspt) hspt | [反噬 Afbk](http://127.0.0.1:4173/#skills/Afbk) | 普通动作 | 法力反噬 · 每次攻击燃烧目标最多 20 魔法，造成等量法术伤害并为自己提供 35 护盾。 |
 | [龙鹰骑士](http://127.0.0.1:4180/torch/index.html?book=hdhw) hdhw | [空中枷锁 Amls](http://127.0.0.1:4173/#skills/Amls) | 独立动作、原弹道、胸部 | 魔法枷锁 · 锁住目标 1.8 秒，期间每 0.6 秒造成 68 点法术伤害。 |
-| [圣骑士](http://127.0.0.1:4180/torch/index.html?book=Hpal) Hpal | [圣光术 AHhb](http://127.0.0.1:4173/#skills/AHhb) / [虔诚光环 AHad](http://127.0.0.1:4173/#skills/AHad) | 独立动作、虔诚光环 | 圣光术 · 治疗最虚弱友军 235 点并赋予圣盾，1.6 秒内免疫伤害。 虔诚光环 · 护甲 +12。 |
+| [圣骑士](http://127.0.0.1:4180/torch/index.html?book=Hpal) Hpal | [圣光术 AHhb](http://127.0.0.1:4173/#skills/AHhb) / [虔诚光环 AHad](http://127.0.0.1:4173/#skills/AHad) | 独立动作、虔诚光环 | 圣光术 · 友军生命低于 75% 时施放。治疗最虚弱友军 155 点并赋予圣盾，0.85 秒内免疫伤害。 虔诚光环 · 护甲 +12。 |
 | [大法师](http://127.0.0.1:4180/torch/index.html?book=Hamg) Hamg | [暴风雪 AHbz](http://127.0.0.1:4173/#skills/AHbz) / [辉煌光环 AHab](http://127.0.0.1:4173/#skills/AHab) | 独立动作、原弹道、辉煌光环 | 暴风雪 · 在目标周围 1.7 格落下 3 波冰雨，每波 68 点法术伤害，末波冻结 1 秒。 辉煌光环 · 回蓝 +4 / 秒。 |
 | [山丘之王](http://127.0.0.1:4180/torch/index.html?book=Hmkg) Hmkg | [雷霆一击 AHtc](http://127.0.0.1:4173/#skills/AHtc) | 独立动作、击飞、落地眩晕 | 雷霆一击 · 震飞 1.6 格内的敌人，造成 212 点伤害，落地后眩晕 0.6 秒。命中时攻速和移速降低 50%，持续 3 秒。 |
 | [血法师](http://127.0.0.1:4180/torch/index.html?book=Hblm) Hblm | [烈焰风暴 AHfs](http://127.0.0.1:4173/#skills/AHfs) | 独立动作、原弹道 | 烈焰风暴 · 引燃目标脚下 1.5 格区域，持续喷发 3 次，每次 85 点法术伤害。 |
@@ -50,13 +50,13 @@
 | [狼骑兵](http://127.0.0.1:4180/torch/index.html?book=orai) orai | [诱捕 Aens](http://127.0.0.1:4173/#skills/Aens) | 独立动作 | 诱捕 · 每第 2 击以网缠住目标 1.8 秒，使其无法移动或攻击，额外造成 80 点物理伤害。 |
 | [萨满](http://127.0.0.1:4180/torch/index.html?book=oshm) oshm | [嗜血 Ablo](http://127.0.0.1:4173/#skills/Ablo) | 独立动作、原弹道、左右手 | 嗜血术 · 使一名友军攻速提高 40%，移速提高 25%，体型增大 30%，持续 60 秒。优先强化攻击最高的未受术友军。 |
 | [驭风者](http://127.0.0.1:4180/torch/index.html?book=owyv) owyv | [毒矛 Aven](http://127.0.0.1:4173/#skills/Aven) | 普通动作、原弹道、目标毒素与材质染色 | 毒矛 · 每第 3 击令目标中毒 3 秒，每秒受到 52 点法术伤害。 |
-| [灵魂行者](http://127.0.0.1:4180/torch/index.html?book=ospw) ospw | [灵魂链接 Aspl](http://127.0.0.1:4173/#skills/Aspl) | 普通动作、原弹道、胸部 | 灵魂链接 · 全军获得 75 护盾。4 秒内所受伤害的 30% 由其他被链接的存活友军分摊。 |
-| [巫医](http://127.0.0.1:4180/torch/index.html?book=odoc) odoc | [治疗结界 Ahwd](http://127.0.0.1:4173/#skills/Ahwd) | 独立动作、原弹道 | 治疗结界 · 在最虚弱友军脚下立起图腾。范围 1.5 格，治疗两次，每次 58 点。 |
+| [灵魂行者](http://127.0.0.1:4180/torch/index.html?book=ospw) ospw | [灵魂链接 Aspl](http://127.0.0.1:4173/#skills/Aspl) | 普通动作、原弹道、胸部 | 灵魂链接 · 全军获得 45 护盾。4 秒内所受伤害的 30% 由其他被链接的存活友军分摊。 |
+| [巫医](http://127.0.0.1:4180/torch/index.html?book=odoc) odoc | [治疗结界 Ahwd](http://127.0.0.1:4173/#skills/Ahwd) | 独立动作、原弹道 | 治疗结界 · 友军生命低于 75% 时施放。在最虚弱友军脚下立起图腾。范围 1.5 格，治疗两次，每次 40 点。 |
 | [狂战士](http://127.0.0.1:4180/torch/index.html?book=otbk) otbk | [狂暴 Absk](http://127.0.0.1:4173/#skills/Absk) | 普通动作、原弹道、双手武器 | 狂暴 · 每第 2 击进入狂暴 3 秒，体型增大 30%，攻速提高 50%，受到伤害提高 40%。 |
 | [剑圣](http://127.0.0.1:4180/torch/index.html?book=Obla) Obla | [剑刃风暴 AOww](http://127.0.0.1:4173/#skills/AOww) | 独立动作、原模型旋风与刃光 | 剑刃风暴 · 旋转斩击 3 次，每次对周围 1.6 格的敌人造成 58 点物理伤害，旋转期间免疫法术。 |
 | [牛头人酋长](http://127.0.0.1:4180/torch/index.html?book=Otch) Otch | [战争践踏 AOws](http://127.0.0.1:4173/#skills/AOws) / [坚韧光环 AOae](http://127.0.0.1:4173/#skills/AOae) | 独立动作、头顶眩晕、坚韧光环 | 战争践踏 · 对自身 1.6 格内的敌人造成 169 点物理伤害并眩晕 0.6 秒。 坚韧光环 · 攻速 +15% · 移速 +10%。 |
 | [先知](http://127.0.0.1:4180/torch/index.html?book=Ofar) Ofar | [闪电链 AOcl](http://127.0.0.1:4173/#skills/AOcl) | 独立动作、原弹道 | 闪电链 · 召唤闪电，依次弹向最多 3 名敌人。首击 153 点法术伤害，每次弹跳衰减 25%。 |
-| [暗影猎手](http://127.0.0.1:4180/torch/index.html?book=Oshd) Oshd | [治疗波 AOhw](http://127.0.0.1:4173/#skills/AOhw) | 独立动作、原弹道 | 治疗波 · 治疗伤势最重的队友 210 点，依次弹向另两名受伤友军，每跳衰减 20%。 |
+| [暗影猎手](http://127.0.0.1:4180/torch/index.html?book=Oshd) Oshd | [治疗波 AOhw](http://127.0.0.1:4173/#skills/AOhw) | 独立动作、原弹道 | 治疗波 · 友军生命低于 75% 时施放。治疗伤势最重的队友 145 点，依次弹向另两名受伤友军，每跳衰减 20%。 |
 | [食尸鬼](http://127.0.0.1:4180/torch/index.html?book=ugho) ugho | [食尸鬼狂暴 Augf](http://127.0.0.1:4173/#skills/Augf) | 普通动作 | 食尸鬼狂热 · 每第 2 击汲取 45 点生命，并提升 25% 攻速 2.6 秒。 |
 | [憎恶](http://127.0.0.1:4180/torch/index.html?book=uabo) uabo | [疾病之云 Aap1](http://127.0.0.1:4173/#skills/Aap1) | 普通动作、头部 | 疾病之云 · 每第 2 击使自身周围 1.6 格的敌人染疫 3 秒，每秒受到 44 点法术伤害。 |
 | [石像鬼](http://127.0.0.1:4180/torch/index.html?book=ugar) ugar | [石像形态 Astn](http://127.0.0.1:4173/#skills/Astn) | 独立动作、原弹道、收翼与石像形态 | 石像形态 · 生命首次低于一半时化为石像 2.4 秒。无法攻击，免疫法术，增加 30 护甲，每秒恢复 80 生命。 |
@@ -67,7 +67,7 @@
 | [女妖](http://127.0.0.1:4180/torch/index.html?book=uban) uban | [诅咒 Acrs](http://127.0.0.1:4173/#skills/Acrs) | 独立动作、原弹道、头顶诅咒 | 诅咒 · 诅咒目标，使其每 3 击有 1 击落空，持续 6 秒。 |
 | [冰霜巨龙](http://127.0.0.1:4180/torch/index.html?book=ufro) ufro | [冰冻吐息 Afrz](http://127.0.0.1:4173/#skills/Afrz) | 普通动作、原弹道、冰冻 | 冰冻吐息 · 每第 3 次攻击，追加 138 点法术伤害，冻结目标 1.2 秒。 |
 | [恐惧魔王](http://127.0.0.1:4180/torch/index.html?book=Udre) Udre | [沉睡 AUsl](http://127.0.0.1:4173/#skills/AUsl) / [吸血光环 AUav](http://127.0.0.1:4173/#skills/AUav) | 独立动作、头顶沉睡、吸血光环 | 睡眠 · 沉睡攻击力最高的敌人 2.4 秒，使其无法行动。 吸血光环 · 近战普攻吸血 18%。 |
-| [死亡骑士](http://127.0.0.1:4180/torch/index.html?book=Udea) Udea | [凋零缠绕 AUdc](http://127.0.0.1:4173/#skills/AUdc) / [邪恶光环 AUau](http://127.0.0.1:4173/#skills/AUau) | 独立动作、亡魂弹道和命中特效、邪恶光环 | 死亡缠绕 · 以亡魂治疗最虚弱友军 205 点。若全队生命都在七成以上，改为对目标造成 165 点法术伤害。 邪恶光环 · 每秒恢复 9 生命 · 移速 +10%。 |
+| [死亡骑士](http://127.0.0.1:4180/torch/index.html?book=Udea) Udea | [凋零缠绕 AUdc](http://127.0.0.1:4173/#skills/AUdc) / [邪恶光环 AUau](http://127.0.0.1:4173/#skills/AUau) | 独立动作、亡魂弹道和命中特效、邪恶光环 | 死亡缠绕 · 以亡魂治疗最虚弱友军 150 点。若全队生命都在七成以上，改为对目标造成 165 点法术伤害。 邪恶光环 · 每秒恢复 9 生命 · 移速 +10%。 |
 | [巫妖](http://127.0.0.1:4180/torch/index.html?book=Ulic) Ulic | [冰霜新星 AUfn](http://127.0.0.1:4173/#skills/AUfn) | 独立动作、原弹道、冰冻 | 冰霜新星 · 引爆冰环，主目标冻结 1.2 秒并承受 128 点法术伤害，周围 1.4 格敌人受到一半伤害。 |
 | [地穴领主](http://127.0.0.1:4180/torch/index.html?book=Ucrl) Ucrl | [穿刺 AUim](http://127.0.0.1:4173/#skills/AUim) | 独立动作、击飞、落地眩晕 | 穿刺 · 沿直线依次刺飞敌人，造成 182 点法术伤害。腾空 1 秒，落地后眩晕 1.1 秒。 |
 | [女猎手](http://127.0.0.1:4180/torch/index.html?book=esen) esen | [月刃 Amgl](http://127.0.0.1:4173/#skills/Amgl) | 普通动作、原弹道 | 弹射月刃 · 每第 2 击将月刃弹向另外两名敌人，各造成 63 点物理伤害。敌人落单时不弹射。 |
@@ -75,9 +75,9 @@
 | [山岭巨人](http://127.0.0.1:4180/torch/index.html?book=emtg) emtg | [嘲讽 Atau](http://127.0.0.1:4173/#skills/Atau) | 独立动作 | 嘲讽 · 每第 3 击获得 195 点护盾，迫使 2 格内的敌人攻击自己 2.5 秒。 |
 | [角鹰骑士](http://127.0.0.1:4180/torch/index.html?book=ehpr) ehpr | [箭术 Aemk](http://127.0.0.1:4173/#skills/Aemk) | 普通动作、原弹道 | 箭术 · 攻击提高 4 点，已计入属性。每第 3 击向全体敌人齐射。 |
 | [树妖](http://127.0.0.1:4180/torch/index.html?book=edry) edry | [减速毒药 Aspo](http://127.0.0.1:4173/#skills/Aspo) | 普通动作、原弹道 | 减速毒药 · 每第 3 击令目标中毒 3 秒，每秒受到 32 点法术伤害，攻速降低 25%，移速降低 50%。 |
-| [利爪德鲁伊](http://127.0.0.1:4180/torch/index.html?book=edoc) edoc | [回春术 Arej](http://127.0.0.1:4173/#skills/Arej) | 独立动作、胸部 | 回春术 · 使最虚弱友军在 4 秒内每秒恢复 76 点生命。 |
+| [利爪德鲁伊](http://127.0.0.1:4180/torch/index.html?book=edoc) edoc | [回春术 Arej](http://127.0.0.1:4173/#skills/Arej) | 独立动作、胸部 | 回春术 · 友军生命低于 75% 时施放。使最虚弱友军在 4 秒内每秒恢复 48 点生命，重复施放刷新持续时间。 |
 | [猛禽德鲁伊](http://127.0.0.1:4180/torch/index.html?book=edot) edot | [精灵之火 Afae](http://127.0.0.1:4173/#skills/Afae) | 普通动作、原弹道、头部 | 精灵之火 · 目标护甲降低 22，持续 6 秒，立即受到 105 点法术伤害。 |
 | [月之女祭司](http://127.0.0.1:4180/torch/index.html?book=Emoo) Emoo | [星辰坠落 AEsf](http://127.0.0.1:4173/#skills/AEsf) / [强击光环 AEar](http://127.0.0.1:4173/#skills/AEar) | 独立动作、原弹道、强击光环 | 群星坠落 · 引落星雨，依次打击所有敌人，造成 168 点法术伤害。 强击光环 · 远程攻击力 +15%。 |
-| [丛林守护者](http://127.0.0.1:4180/torch/index.html?book=Ekee) Ekee | [宁静 AEtq](http://127.0.0.1:4173/#skills/AEtq) | 独立动作、原弹道、全队三波治疗星光 | 宁静 · 召来 3 波月泉，每波为全体友军恢复 52 点生命。 |
+| [丛林守护者](http://127.0.0.1:4180/torch/index.html?book=Ekee) Ekee | [宁静 AEtq](http://127.0.0.1:4173/#skills/AEtq) | 独立动作、原弹道、全队三波治疗星光 | 宁静 · 友军生命低于 75% 时施放。召来 3 波月泉，每波为全体友军恢复 36 点生命。 |
 | [恶魔猎手](http://127.0.0.1:4180/torch/index.html?book=Edem) Edem | [献祭 AEim](http://127.0.0.1:4173/#skills/AEim) | 独立动作、自身献祭、目标头部灼烧 | 献祭 · 持续 3 秒灼烧自身 1.6 格范围内的敌人，每秒造成 72 点法术伤害。 |
 | [守望者](http://127.0.0.1:4180/torch/index.html?book=Ewar) Ewar | [刀扇 AEfk](http://127.0.0.1:4173/#skills/AEfk) | 独立动作 | 刀扇 · 向自身 2.5 格内每名敌人射出飞刀，造成 175 点物理伤害。 |

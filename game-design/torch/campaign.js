@@ -248,8 +248,7 @@ const Adventure = (() => {
     limit = 3
     hp = 100
     coins = 60
-    party = factionParty(false)
-    party.find((u) => u.id === 6).items = [null, null, null]
+    party = campaignParty(faction, run.seed)
     kit = [0, 1, 2, 3]
     route = Road.build(run.seed, chapter)
     enter(0)
@@ -315,7 +314,7 @@ const Adventure = (() => {
       run.log.push(n.name)
       return end(true)
     }
-    choices = Road.offers(n, party, faction, chapter)
+    choices = Road.offers(n, party, faction)
     setPhase('reward')
     foes = []
     display()
@@ -622,10 +621,10 @@ const Adventure = (() => {
           `<div class="rules">
    <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补上阵或交换位置。绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>三名相同的一星兵合成一名二星兵。二星参战获胜 4 场后，精锐战可能出现晋升，首领战优先提供。每战招募至多一名，第 1、4、9 场胜利各增一个上阵位。</p>
+   <p>招募只出一星兵，集齐三名同兵种合成二星。二星参战获胜 4 场后，精锐战可能出现晋升，首领战优先提供。每战招募至多一名，第 1、4、9 场胜利各增一个上阵位。</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
-   <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬第 3 秒全队回复 165 生命。</p>
-   <p>伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
+   <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬第 3 秒全队回复 95 生命。</p>
+   <p>主动治疗在友军生命低于 75% 时施放。伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
         ]
       case 'map':
         return ['远征路线', routeView()]
@@ -836,7 +835,7 @@ const Adventure = (() => {
     if (!deployed().length) return '上阵部队阵亡 · 请从候补补员'
     if (foes[0]?.boss && !foes[0].fight)
       return ['半血战吼 · 全军加速', '半血月盾 · 全军护盾', '半血暴走 · 熔火加速'][chapter]
-    if (progress() === 1 && party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三名合成一名'
+    if (party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三名合成一名'
     if (limit <= deployed().length && Adventure.shield()) return '开战护盾 +' + Adventure.shield()
     return ''
   }

@@ -2,9 +2,9 @@
 // 地图、驻军、招募分开取样。查看节点或退出游戏不会让奖励改变。
 const Road = (() => {
   const levels = [
-    { name: '旅人', hp: 0.68, atk: 0.7, loss: 12, note: '初次远征 · 敌人较弱，战败扣 12 生命' },
-    { name: '远征', hp: 0.86, atk: 0.85, loss: 20, note: '标准挑战 · 战败扣 20 生命' },
-    { name: '炼狱', hp: 0.98, atk: 0.96, loss: 28, note: '强敌与精锐 · 战败扣 28 生命' },
+    { name: '旅人', hp: 0.65, atk: 0.67, loss: 12, note: '初次远征 · 敌人较弱，战败扣 12 生命' },
+    { name: '远征', hp: 0.76, atk: 0.77, loss: 20, note: '标准挑战 · 战败扣 20 生命' },
+    { name: '炼狱', hp: 0.86, atk: 0.85, loss: 28, note: '强敌与精锐 · 战败扣 28 生命' },
   ]
   const types = {
     fight: ['遭遇', 'sword'],
@@ -290,7 +290,7 @@ const Road = (() => {
   function canPromote(u) {
     return u.pos >= 0 && !!roster[u.key].hero && (u.merit || 0) >= 4
   }
-  function offers(node, team, army, c) {
+  function offers(node, team, army) {
     const r = random(node.seed ^ 0x7fa171),
       cards = []
     function pick(pool) {
@@ -300,22 +300,15 @@ const Road = (() => {
     const owned = team.map((u) => u.key)
     const roots = army.lines.map((l) => l[0])
     const pool = factions.flatMap((f) => f.lines.map((l) => l[0]))
-    const bases = owned.filter((k) => roster[k].next)
-    const pairs = bases.filter((k) => owned.filter((t) => t === k).length === 2)
     const elite = node.kind === 'elite',
       boss = node.kind === 'boss'
     const heroes = team
       .filter((u) => canPromote(u) && !owned.includes(roster[u.key].hero))
       .map((u) => roster[u.key].hero)
-    // 第一张帮助凑齐材料，第二张拓展本族，第三张至多一个高星位。
-    pick(pairs.length && r() < 0.55 ? pairs : bases.length ? bases : roots)
+    // 至少一个本族选项，其他位置从全族随机抽取。已有对子不改变抽取概率。
     pick(roots)
-    if (heroes.length && (boss || (elite && r() < 0.58) || (c === 2 && r() < 0.09))) pick(heroes)
-    else if (r() < [0.06, 0.1, 0.14][c] + (elite || boss ? 0.14 : 0)) {
-      const lines = r() < 0.7 ? army.lines : factions.flatMap((f) => f.lines)
-      pick(lines.flatMap((l) => l.slice(1, 3)).filter((k) => !owned.includes(k)))
-    }
-    if (cards.length < 3) pick(pool.filter((k) => !roots.includes(k)))
+    pick(pool.filter((k) => !roots.includes(k)))
+    if (heroes.length && (boss || (elite && r() < 0.4))) pick(heroes)
     if (cards.length < 3) pick(pool)
     return shuffled(cards, r)
   }
