@@ -39,6 +39,57 @@ try {
     await ready()
   }
   const click = (key) => page.locator(`[data-do="${key}"]:visible`).last().click({ timeout: 6000 })
+  // 真正派发触控事件，覆盖长按、先横后斜拖、经过翻页箭头和手势取消。
+  const client = await page.context().newCDPSession(page)
+  const touch = (type, x, y) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y }] })
+  const center = async (selector) => {
+    const box = await page.locator(selector).boundingBox({ timeout: 4000 })
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const [sx, sy] = await center('.reserve[data-pos="-2"] .person')
+  await touch('touchStart', sx, sy)
+  await page.waitForTimeout(650)
+  await touch('touchMove', sx - 34, sy - 4)
+  await touch('touchMove', sx - 48, sy - 7)
+  assert.equal(await page.evaluate(() => pick?.id), 5)
+  const [tx, ty] = await center('.cell[data-pos="3"]')
+  await touch('touchMove', tx, ty)
+  await touch('touchEnd')
+  assert.deepEqual(await page.evaluate(() => [
+    byId(5).pos, byId(1).pos, $('bench').scrollLeft, String(getSelection()), overlay.hidden,
+  ]), [3, -2, 0, '', true])
+  const swipe = async (selector, dx) => {
+    const [x, y] = await center(selector)
+    await touch('touchStart', x, y)
+    await touch('touchMove', x + dx, y)
+    await touch('touchEnd')
+  }
+  await swipe('.reserve[data-pos="-5"]', -60)
+  const right = await page.evaluate(() => $('bench').scrollLeft)
+  assert(right > 60)
+  await swipe('.bench-title span', 60)
+  assert.equal(await page.evaluate(() => $('bench').scrollLeft), 0)
+  // 刚翻完页就点单位，不能被浏览器当作停止滚动的手势吞掉。
+  const unit = '.reserve[data-pos="-1"] .person'
+  await page.touchscreen.tap(...await center(unit))
+  await page.locator('[data-do="move:4"]').waitFor({ state: 'visible', timeout: 4000 })
+  await page.keyboard.press('Escape')
+  await touch('touchStart', sx, sy)
+  await touch('touchMove', ...await center('.bench-step:last-child'))
+  await touch('touchCancel')
+  assert.deepEqual(await page.evaluate(() => [
+    $('bench').scrollLeft, byId(1).pos, !!pick, phone.classList.contains('dragging'),
+  ]), [0, -2, false, false])
+  assert(await page.locator(unit).evaluate((button) =>
+    getComputedStyle(button).touchAction === 'none' &&
+    getComputedStyle(button).userSelect === 'none' &&
+    ['selectstart', 'dragstart', 'contextmenu'].every((type) =>
+      !button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
+    )
+  ))
+  console.log('候补长按斜拖、空位与标题翻页、取消拖动、选字拦截和轻触详情通过')
+  await resume(initial)
   // 满员时从面板替换，预览与取消不能改动装备。确认后检查火炬、槽位和存档。
   const loadout = () => page.evaluate(() => party.map((o) => [o.pos, ...o.items]))
   const before = await loadout()
@@ -64,6 +115,11 @@ try {
   packed.party[2].items.fill(null)
   packed.party[3].items = [2, null, 3]
   await resume(packed)
+  const [ix, iy] = await center('.reserve[data-pos="-1"] [data-item="2"]')
+  await touch('touchStart', ix, iy)
+  await touch('touchMove', ix + 32, iy - 3)
+  assert.deepEqual(await page.evaluate(() => [drag?.k, drag?.started, $('bench').scrollLeft]), ['item', true, 0])
+  await touch('touchCancel')
   const source = await page.locator('[data-do="unit:4"]').boundingBox()
   const x = source.x + source.width / 2,
     y = source.y + source.height / 2
@@ -276,7 +332,12 @@ try {
   await page.waitForFunction(() => $('bench').scrollLeft > 60)
   await page.evaluate(() => moveTo(byId(18), 2))
   assert.equal(await page.evaluate(() => byId(18).pos), -8)
-  await page.evaluate(() => moveTo(byId(18), 0))
+  const [lastX, lastY] = await center('.reserve[data-pos="-8"] .person')
+  await touch('touchStart', lastX, lastY)
+  await touch('touchMove', lastX + 28, lastY - 5)
+  assert.equal(await page.evaluate(() => $('bench').scrollLeft), right)
+  await touch('touchMove', ...await center('.cell[data-pos="0"]'))
+  await touch('touchEnd')
   await page.reload()
   await ready()
   assert.deepEqual(await page.evaluate(() => [byId(1).pos, byId(18).pos, wearer(0).id, deployed().length]), [-8, 0, 18, 10])

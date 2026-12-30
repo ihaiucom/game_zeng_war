@@ -346,6 +346,13 @@ main {
   font-size: 3.5cqw;
   touch-action: none;
 }
+#game,
+#game * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
 #hud,
 #dock {
   position: relative;
@@ -821,6 +828,12 @@ main {
   top: 0;
   bottom: auto;
 }
+.bench-title,
+.bench-strip,
+.bench,
+.bench .tiny {
+  touch-action: none;
+}
 .bench-title {
   height: 2.8cqw;
   text-align: center;
@@ -857,21 +870,10 @@ main {
   min-width: 0;
   padding-block: 2cqw 2.4cqw;
   margin-top: -0.6cqw;
-  overflow: auto hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  scroll-snap-type: x mandatory;
-  touch-action: pan-x;
-}
-.bench::-webkit-scrollbar {
-  display: none;
-}
-.bench .person, .bench .tiny {
-  touch-action: pan-x;
+  overflow: hidden;
 }
 .reserve {
   overflow: clip visible;
-  scroll-snap-align: start;
   aspect-ratio: 0.9;
   position: relative;
   min-width: 0;

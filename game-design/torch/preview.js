@@ -1286,7 +1286,11 @@ function act(action) {
   const [k, raw, v, w] = action.split(':'),
     a = Number(raw)
   const u = byId(a)
-  if (k === 'bench') return $('bench').scrollTo({ left: a < 0 ? 0 : $('bench').scrollWidth, behavior: 'smooth' })
+  if (k === 'bench') {
+    const bench = $('bench')
+    bench.scrollLeft = a < 0 ? 0 : bench.scrollWidth
+    return
+  }
   if (k === 'retryAssets') return Torch3D.retry()
   if (k === 'lightMode') return Torch3D.light()
   if (k === 'bonds') return openPanel('bonds')
@@ -1433,6 +1437,14 @@ function act(action) {
 }
 let drag = null,
   blockClick = false
+// 只屏蔽战场内的浏览器长按菜单、选字和原生图片拖动，保留弹窗滚动。
+for (const event of ['selectstart', 'dragstart', 'contextmenu']) {
+  $('game').addEventListener(event, (e) => e.preventDefault())
+}
+// 阻止浏览器在拖动后继续处理惯性滑动、吞掉下一次轻点。手指轻微抖动仍算点击。
+$('dock').addEventListener('touchmove', (e) => {
+  if (drag?.started && e.cancelable && e.target.closest('.bench, .bench-title')) e.preventDefault()
+}, { passive: false })
 document.addEventListener('click', (e) => {
   if (blockClick) {
     blockClick = false
@@ -1452,20 +1464,27 @@ document.addEventListener('keydown', (e) => {
   overlay.hidden ? act('cancel') : act('back')
 })
 phone.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || e.button !== 0 || drag) return
   blockClick = false
-  if (!overlay.hidden || mode !== 'prep' || !e.isPrimary || e.button !== 0) return
+  if (!overlay.hidden) return
   const b = e.target.closest('button')
-  if (!b) return
+  const start = { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+  // 落指位置决定整个手势。只有标题和空白处可以翻页，单位和装备允许任意方向起拖。
+  if (!b && e.target.closest('.bench-title, .bench') && !e.target.closest('.reserve-body')) {
+    drag = { ...start, k: 'bench' }
+    return
+  }
+  if (!b || mode !== 'prep') return
   const [k, v] = b.dataset.do.split(':'),
     id = +v
   if (pick && (k === 'cell' || (k === 'unit' && !byId(id).enemy))) {
-    drag = { k: 'unit', id: pick.id, x: e.clientX, y: e.clientY, fromPanel: true }
+    drag = { ...start, k: 'unit', id: pick.id, fromPanel: true }
     return
   }
   if (k === 'item' && wearer(id)?.enemy) return
   if (k === 'item' && !b.classList.contains('bag-item') && !b.classList.contains('tiny')) return
   if (k !== 'item' && (k !== 'unit' || byId(id).enemy)) return
-  drag = { k, id, x: e.clientX, y: e.clientY, swipe: e.pointerType === 'touch' && !!b.closest('.bench') }
+  drag = { ...start, k, id }
 })
 function getDrop(e) {
   const hits = document.elementsFromPoint(e.clientX, e.clientY)
@@ -1499,25 +1518,24 @@ field.addEventListener('pointermove', (e) => {
   if (!e.target.closest('.ally,.cell[data-pos]')) previewRange(-1)
 })
 document.addEventListener('pointermove', (e) => {
-  if (!drag || !e.isPrimary) return
+  if (drag?.pointerId !== e.pointerId) return
   const d = drag
   if (!d.started && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return
   if (!d.started) {
-    // 触屏横划保留给候补滚动，向战场拖动再接管指针。
-    if (d.swipe && Math.abs(e.clientX - d.x) > Math.abs(e.clientY - d.y)) {
-      drag = null
-      return
-    }
     d.started = true
     phone.setPointerCapture(e.pointerId)
+    if (d.k === 'bench') return
     pick = d.k === 'unit' ? byId(d.id) : null
     if (!d.fromPanel) selection()
     if (!pick) ghost.innerHTML = icon(gear[d.id].icon, true)
     phone.classList.add('dragging')
   }
+  if (d.k === 'bench') return
   followPointer(e.clientX, e.clientY)
-  const edge = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bench-step')
-  if (edge) $('bench').scrollLeft = edge === $('bench').previousElementSibling ? 0 : $('bench').scrollWidth
+  if (e.pointerType === 'mouse') {
+    const edge = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bench-step')
+    if (edge) act(edge.dataset.do)
+  }
   const drop = getDrop(e)
   if (drop.node !== d.over) {
     d.over?.classList.remove('over')
@@ -1528,10 +1546,18 @@ document.addEventListener('pointermove', (e) => {
 })
 function finishDrag(e, cancel = false) {
   const d = drag
+  if (e.pointerId != null && d?.pointerId !== e.pointerId) return
   drag = null
   if (!d?.started) return
   blockClick = true
   setTimeout(() => (blockClick = false), 100)
+  if (d.k === 'bench') {
+    const dx = e.clientX - d.x
+    if (!cancel && Math.abs(dx) >= 24 && Math.abs(dx) > Math.abs(e.clientY - d.y)) {
+      act(dx < 0 ? 'bench:1' : 'bench:-1')
+    }
+    return
+  }
   phone.classList.remove('dragging')
   const { unit: u, pos } = cancel ? {} : getDrop(e)
   document.querySelector('.over')?.classList.remove('over')
