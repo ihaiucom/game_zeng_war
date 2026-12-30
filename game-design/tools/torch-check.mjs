@@ -536,6 +536,22 @@ console.log(
 // 以上用例覆盖旧档。以下切换到正式成长规则，直接调用游戏内招募、成长和选敌。
 sim.Adventure.modern = () => true
 const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
+// 固定阵容、装备和路线，对比各层主力的实战属性。首领有独立编队，只比较难度档。
+for (let c = 0; c < 3; c++) {
+  const previous = []
+  for (let row = 0; row < Road.floors; row++) {
+    const kind = row === Road.floors - 1 ? 'boss' : 'fight'
+    const node = { kind, row, formation: 0, seed: 18 }
+    let easier
+    for (let d = 0; d < Road.levels.length; d++) {
+      const { hp, atk } = stats(Training.enemies(node, c, d)[0])
+      assert(hp > 0 && atk > 0)
+      if (easier) assert(hp > easier.hp && atk > easier.atk)
+      if (row && kind === 'fight') assert(hp > previous[d].hp && atk >= previous[d].atk)
+      previous[d] = easier = { hp, atk }
+    }
+  }
+}
 {
   const healing = new Set(['hmpr', 'nfsp', 'odoc', 'edoc', 'Udea', 'Ekee', 'Oshd', 'Hpal'])
   for (const f of factions) {

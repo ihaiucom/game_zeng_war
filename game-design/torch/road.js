@@ -245,6 +245,13 @@ const Road = (() => {
     ['esen', 'edry'],
     ['uske', 'ugho', 'ugar', 'ohun', 'unec', 'uske'],
   ]
+  // 各章第 1～10 层的驻军强度。生命按系数增长，攻击取平方根，避免多人集火瞬杀。
+  // 第一战保留整队空间。第 10 层另有首领生命加成、专属装备和护卫。
+  const wavePressure = [
+    [0.9, 1.14, 1.24, 1.31, 1.36, 1.42, 1.46, 1.53, 1.58, 1.45],
+    [1.09, 1.15, 1.19, 1.22, 1.27, 1.31, 1.35, 1.4, 1.42, 1.31],
+    [1.22, 1.28, 1.34, 1.41, 1.44, 1.47, 1.49, 1.52, 1.57, 1.42],
+  ]
   // 每行是一章，列为第 1～9 层。第 10 层使用独立的首领编队。
   const waveSize = {
     fight: [
@@ -308,6 +315,9 @@ const Road = (() => {
       inventory.splice(inventory.indexOf(relic), 1)
       inventory.unshift(relic)
     }
+    const pressure = wavePressure[c][row] * (elite ? (c === 0 && row >= 4 ? 1.17 : 1.12) : 1)
+    const attackScale =
+      (0.87 + row * 0.016 + c * 0.021) * Math.sqrt(pressure) * d.atk * (node.lane === 2 ? 1.08 : 1)
     return keys.map((key, i) => {
       const ranged = roster[key].range > 1
       const cells = ranged ? back : front
@@ -317,21 +327,13 @@ const Road = (() => {
       const level = 1 + c * 2 + Math.floor(row / 4) + (!i && (elite || boss) ? 1 : 0)
       const items = i < 1 + c + Number(elite || boss) && inventory.length ? [inventory.shift()] : []
       if (!i && boss) items.push(14)
-      // 前两层留出整队时间。第三章不再将首领强度重置到普通敌人的水平。
-      const curve = [
-        [0.9, 1.02, 1.11, 1.17, 1.22, 1.29, 1.33, 1.42, 1.47, 1.36],
-        [1.07, 1.12, 1.15, 1.18, 1.23, 1.26, 1.3, 1.35, 1.36, 1.28],
-        [1.17, 1.22, 1.27, 1.33, 1.35, 1.37, 1.38, 1.41, 1.45, 1.34],
-      ][c][row]
-      const pressure = curve * (elite ? (c === 0 && row >= 4 ? 1.17 : 1.12) : 1)
       const factor = pressure * (boss && i === 0 ? 1.4 : 1)
       return {
         ...unit(100 + i, key, pos, items, true),
         level,
         guard: i >= coreSize,
         lifeScale: factor * d.hp,
-        attackScale:
-          (0.87 + row * 0.016 + c * 0.021) * Math.sqrt(pressure) * d.atk * (node.lane === 2 ? 1.08 : 1),
+        attackScale,
         leader: i === 0 && (boss || elite),
         boss: i === 0 && boss,
       }
