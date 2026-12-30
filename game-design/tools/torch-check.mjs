@@ -536,53 +536,36 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
         assert(!healing.has(enemy.key))
     }
   }
-  const senior = { ...Training.student(80, 'hfoo', -1), level: 6, xp: 80 }
-  const junior = Training.student(81, 'hfoo', 3)
-  const idle = Training.student(82, 'hfoo', -2)
-  const independent = Training.student(83, 'hrif', 10)
-  Training.train([senior, junior, idle, independent])
-  assert.deepEqual([senior.xp, junior.xp, idle.xp, independent.xp], [80, 40, 0, 10])
-  Training.train([senior, junior])
-  assert.equal(junior.xp, 80)
-  assert.equal(Training.catchUp(junior, [senior, junior]), 0)
-  const ahead = { ...senior, pos: 3 }
-  const behind = { ...junior, pos: 2, level: 5, xp: 60 }
-  Training.train([ahead, behind])
-  assert.deepEqual([ahead.xp, behind.xp], [90, 80])
-  // 仅上阵幸存者单独积累经验。相同兵种在候补时保持原级。
-  const troops = Array.from({ length: 6 }, (_, i) => Training.student(i + 1, 'hfoo', i < 2 ? i : -i, [i]))
-  Training.train(troops)
-  assert.deepEqual(
-    troops.map((o) => o.xp),
-    [10, 10, 0, 0, 0, 0]
+  // 同兵种一次胜利只计一次。单纯候补、阵亡和敌方都不能为兵种赚经验。
+  const pool = {}
+  const troops = Array.from({ length: 6 }, (_, i) =>
+    Training.student(i + 1, 'hfoo', i < 2 ? i : -i, pool, [i])
   )
+  const idle = Training.student(81, 'hrif', -1, pool)
+  const dead = { ...Training.student(82, 'hrif', 3, pool), life: 0 }
+  const enemy = { ...Training.student(83, 'hrif', 4, pool), enemy: true }
+  const changes = Training.train([...troops, idle, dead, enemy], pool)
+  assert.deepEqual([...changes], [roster.hfoo.name + ' Lv.2'])
+  assert.deepEqual(pool, { hfoo: 10 })
+  assert(troops.every((o) => o.xp === 10 && o.level === 2))
+  assert.equal(idle.xp, 0)
   assert(!Training.canFuse(troops[0], troops))
-  Training.train(troops)
-  assert.equal(Training.student(50, 'hfoo', -1).level, 1)
-  assert.equal(troops[0].level, 3)
-  // 主单位 Lv.3 即可使用刚招募的 Lv.1 材料，反过来不能发起。
-  const veteran = { ...troops[0] }
-  const recruit = troops[2]
-  const pair = [veteran, recruit]
-  assert(Training.canFuse(veteran, pair))
-  assert(!Training.canFuse(recruit, pair))
-  assert(!Training.merge(recruit, pair))
-  assert(Training.merge(veteran, pair))
-  assert.deepEqual([veteran.rank, veteran.level, veteran.xp], [2, 3, 20])
-  for (let i = 2; i < 6; i++) troops[i].pos = i
-  Training.train(troops)
-  Training.train(troops)
-  assert.deepEqual(
-    troops.map((o) => o.level),
-    [4, 4, 3, 3, 3, 3]
-  )
-  assert(Training.canFuse(troops[0], [troops[0], troops[2]]))
+  Training.train(troops, pool)
+  assert(Training.canFuse(troops[0], troops))
+  assert.equal(Training.student(50, 'hfoo', -1, pool).level, 3)
+  assert.equal(Training.student(51, 'hrif', -1, pool).level, 1)
+  // 失去所有该兵种后重招仍能恢复经验，新远征则重置。
+  Training.train([idle], pool)
+  assert.equal(Training.student(52, 'hfoo', -1, pool).xp, 20)
+  assert.equal(Training.student(53, 'hfoo', -1).level, 1)
+  Training.train(troops, pool)
+  Training.train(troops, pool)
+  assert(troops.every((o) => o.level === 4 && o.xp === 40))
   assert(!Training.merge(troops[0], [troops[0], troops[0]]))
   assert(!Training.merge(troops[0], [troops[0], { ...troops[1], key: 'hrif' }]))
   assert(!Training.merge(troops[0], [troops[0], { ...troops[1], rank: 2 }]))
   assert(!Training.merge(troops[2], troops.slice(2, 5)))
   troops[0].life = 0.6
-  troops[1].xp = 50
   const stars = []
   for (let j = 0; j < 6; j += 2) {
     const set = troops.slice(j, j + 2)
@@ -595,12 +578,12 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
   assert.equal(leader.xp, 40)
   assert.deepEqual([...leader.items], [0, 1, null])
   assert.deepEqual(stars.map((o) => o.rank), [2, 2, 2])
-  assert.deepEqual(stars.map((o) => o.level), [4, 3, 3])
+  assert.deepEqual(stars.map((o) => o.level), [4, 4, 4])
   assert(!Training.merge(leader, stars.slice(0, 2)))
   assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], rank: 1 }]))
   assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], key: 'hrif' }]))
   assert(Training.canFuse(leader, stars))
-  // 二星跨级合成时任意一名都能发起，保留该单位的等级和经验。
+  // 升星不影响兵种共享进度。
   for (const main of stars) {
     assert(Training.canFuse(main, stars))
     const copy = { ...main }
@@ -624,7 +607,18 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
   assert(!Training.retrain(leader, 'hspt'))
   assert.equal(Training.keyOf(leader), 'hfoo')
   assert.equal(leader.xp, 40)
-  for (let i = 0; i < 15; i++) Training.train([leader])
+  const reserve = Training.student(91, 'hfoo', -1, pool)
+  const promoted = { ...leader, id: 92, key: 'Hpal', pos: 4 }
+  Training.train([leader, promoted, reserve], pool)
+  assert.equal(pool.hfoo, 50)
+  assert.equal(reserve.xp, 50)
+  assert.equal(promoted.xp, 50)
+  leader.pos = -2
+  Training.train([leader, promoted, reserve], pool)
+  assert.equal(leader.level, 5)
+  assert.equal(reserve.level, 5)
+  leader.pos = 0
+  for (let i = 0; i < 15; i++) Training.train([leader], pool)
   assert.equal(leader.xp, 180)
   assert.equal(leader.level, 10)
   const hero = Training.draw({ kind: 'elite', seed: 6 }, [leader], factions[0], 2, 0).find((k) =>
@@ -707,6 +701,7 @@ console.log('成长、双向选敌、打断与护符回归通过 · 71 种实战
 
 function journey(f, seed, d, lane, trace = false) {
   const roots = Training.bases(f)
+  const pool = {}
   let army = Training.start(f, seed)
   let serial = 10,
     gold = 60,
@@ -732,7 +727,7 @@ function journey(f, seed, d, lane, trace = false) {
             if (!army.includes(u) || rank(u) !== tier || !Training.canFuse(u, army)) continue
             const same = [
               u,
-              ...army.filter((o) => o !== u && Training.matching(u, o)).sort((a, b) => a.xp - b.xp),
+              ...army.filter((o) => o !== u && Training.matching(u, o)),
             ].slice(0, Training.required(u))
             assert(Training.merge(u, same))
             army = army.filter((o) => o === u || !same.includes(o))
@@ -790,7 +785,7 @@ function journey(f, seed, d, lane, trace = false) {
         report.victory = won
         if (c === 0) assert(report.units.every((o) => o.healed === 0))
         army = settleWounds(army, report)
-        if (won) Training.train(army)
+        if (won) Training.train(army, pool)
         fallen += size - army.length
         if (!won) return { steps: c * 10 + n.row, fallen, heroes }
         gold += Road.bounty(n)
@@ -812,7 +807,7 @@ function journey(f, seed, d, lane, trace = false) {
           heroes++
         } else {
           if (army.length >= team.length + 6) army.pop()
-          army.push(Training.student(serial++, k, -1))
+          army.push(Training.student(serial++, k, -1, pool))
         }
       } else if (n.kind === 'camp') {
         if (army.some((o) => o.life < 0.65)) army.forEach((o) => restoreLife(o, 1))

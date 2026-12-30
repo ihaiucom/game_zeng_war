@@ -1,5 +1,5 @@
 'use strict'
-// 新远征按单位记录经验。初版存档和短流程演示保留分支合成。
+// 新远征按基础兵种共享经验。初版存档和短流程演示保留分支合成。
 const Training = (() => {
   // 转职选项、Lv.2 / Lv.3 / Lv.5 / Lv.10、二星和三星强化。
   const lines = {
@@ -122,49 +122,45 @@ const Training = (() => {
   const level = (xp) => thresholds.filter((v) => v <= xp).length
   const keyOf = (u) => u.trainingKey || origin[u.key] || u.key
   const required = (u) => (rank(u) === 1 ? 2 : 3)
-  function student(id, key, pos, items = []) {
+  // 经验只保存在本局的兵种表里。单位上的数值供战斗与界面读取。
+  function progress(u, pool) {
+    const xp = pool[keyOf(u)] ?? 0
+    return { xp, level: level(xp) }
+  }
+  function student(id, key, pos, pool = {}, items = []) {
     return {
       ...unit(id, key, pos, items),
       rank: heroes.has(key) || origin[key] ? 3 : 1,
-      xp: 0,
-      level: 1,
+      ...progress({ key }, pool),
     }
   }
   function start(army, seed) {
     const allies = factions.filter((f) => f.id !== army.id)
     const other = allies[Math.floor(Road.random(seed ^ 0x53cb14)() * allies.length)]
     return [...bases(army), ...bases(other).slice(0, 2)].map((key, i) =>
-      student(i + 1, key, [3, roster[key].range === 1 ? 1 : 13, 16, -1, -2][i], [[0, 1], [2], [3]][i])
+      student(i + 1, key, [3, roster[key].range === 1 ? 1 : 13, 16, -1, -2][i], {}, [[0, 1], [2], [3]][i])
     )
   }
-  // 胜利结算前先算好所有经验，避免先结算者提高后结算者的追赶上限。
-  function catchUp(u, team) {
-    const mentor = team.reduce(
-      (best, o) =>
-        o.key === u.key && !o.enemy && o.life > 0 && o.level > u.level ? Math.max(best, o.xp) : best,
-      0
+  // 胜利时按存活的上阵兵种去重，转职兵和英雄的经验归入原兵种。
+  function train(team, pool) {
+    const active = new Set(
+      team.filter((u) => !u.enemy && u.pos != null && u.pos >= 0 && u.life > 0).map(keyOf)
     )
-    return Math.min(30, Math.max(0, mentor - u.xp - 10))
-  }
-  // 调用方先结算伤亡。候补只提供追赶参照，自己不升级。
-  function train(team) {
     const changes = []
-    const rewards = team.filter((u) => u.pos >= 0 && !u.enemy && u.life > 0).map((u) => [u, catchUp(u, team)])
-    for (const [u, bonus] of rewards) {
-      const previous = u.level
-      u.xp = Math.min(thresholds.at(-1), u.xp + 10 + bonus)
-      u.level = level(u.xp)
-      if (u.level > previous) {
-        const duplicate = team.some((o) => o !== u && o.key === u.key)
-        const place = duplicate ? ['前', '中', '后'][Math.floor(u.pos / 6)] + ((u.pos % 6) + 1) + ' ' : ''
-        changes.push(place + roster[u.key].name + ' Lv.' + u.level + (bonus ? '（追赶 +' + bonus + '）' : ''))
-      }
+    for (const key of active) {
+      const previous = pool[key] ?? 0
+      pool[key] = Math.min(thresholds.at(-1), previous + 10)
+      const next = level(pool[key])
+      if (next > level(previous)) changes.push(roster[key].name + ' Lv.' + next)
+    }
+    for (const u of team) {
+      if (!u.enemy) Object.assign(u, progress(u, pool))
     }
     return changes
   }
-  const fusionRule =
-    '同兵种可跨级升星。两名一星合二星，仅主单位需达 Lv.3。三名二星合三星。保留主单位的等级和经验。'
-  // 等级门槛只检查发起升二星的主单位，场上和候补的材料都不限等级。
+  const growthRule =
+    '同兵种共享等级和经验。每战获胜，有上阵单位存活的兵种各得 10 经验，多人上阵只计一次。候补和新招募的同兵种同步升级。'
+  const fusionRule = '同兵种达到 Lv.3 后，两名一星合二星。三名二星合三星。升星不消耗经验。'
   const matching = (a, b) => !b.enemy && a.key === b.key && rank(a) === rank(b)
   const canInitiate = (u) => rank(u) === 2 || (rank(u) === 1 && u.level >= 3)
   function canFuse(u, list) {
@@ -331,8 +327,8 @@ const Training = (() => {
     const bar = book
       ? ''
       : `<header><b>Lv.${lv} · ${title(u)}</b><span>${u.enemy ? '敌军技能' : lv === 10 ? '满级' : xp + ' / ' + next + ' 经验'}</span></header>${!u.enemy && lv < 10 ? `<progress max="${next - thresholds[lv - 1]}" value="${Math.max(0, xp - thresholds[lv - 1])}"></progress>` : ''}`
-    if (!data) return `<div class="training">${bar}<small>保留转职或晋升前的个人经验</small></div>`
-    const bonus = book || u.enemy ? 0 : catchUp(u, party)
+    if (!data)
+      return `<div class="training">${bar}<small>与${roster[keyOf(u)].name}共享等级和经验</small></div>`
     const others = book || u.enemy || r === 3 ? [] : party.filter((o) => o.id !== u.id && matching(u, o))
     const desc = [
       [2, data[1]],
@@ -341,25 +337,21 @@ const Training = (() => {
       [6, '坚韧 · 护甲与魔抗各 +4'],
       [10, data[4]],
     ]
-    return `<div class="training">${bar}${book ? `<b>上阵获胜并存活 +10 经验，追赶最多另加 30<br>${fusionRule}</b>` : bonus ? `<small>上阵存活获胜预计 +${10 + bonus} 经验，含追赶 +${bonus}</small>` : ''}
+    return `<div class="training">${bar}${book ? `<b>${growthRule}<br>${fusionRule}</b>` : u.enemy ? '' : '<small>同兵种共享等级 · 每场胜利最多 +10 经验</small>'}
     ${desc.map(([n, text]) => `<p class="${lv >= n || book ? 'known' : ''}"><b>Lv.${n}</b>${text}</p>`).join('')}
     ${[2, 3].map((n) => `<p class="${r >= n || book ? 'known' : ''}"><b>${'★'.repeat(n)}</b>${data[n + 3]}</p>`).join('')}
-    ${book || u.enemy ? '' : `<small>${r === 3 ? '第二章起可花 90 金转职，也可保留原兵种' : (r === 1 ? '升二星 · 主单位 Lv.3，材料不限等级' : '升三星 · 同兵种二星，不限等级') + ' · ' + fusionProgress(u)}</small>`}${others.length ? `<small>其他同星${title(u)}　${others.map((o) => where(o) + ' Lv.' + o.level).join('、')}</small>` : ''}</div>`
+    ${book || u.enemy ? '' : `<small>${r === 3 ? '第二章起可花 90 金转职，也可保留原兵种' : (r === 1 ? '升二星 · 兵种 Lv.3 起' : '升三星 · 同兵种二星') + ' · ' + fusionProgress(u)}</small>`}${others.length ? `<small>其他同星${title(u)}　${others.map(where).join('、')}</small>` : ''}</div>`
   }
   function fuseTip(u) {
     const group = inputs(u),
       materials = group.slice(1),
-      highest = materials.at(-1),
-      warning = highest?.level > u.level
-        ? `<p class="note"><b>将消耗 Lv.${highest.level} 的${title(highest)}。要保留它的等级，请从${where(highest)}发起升星。</b></p>`
-        : '',
       { kept, extra } = inheritance(u),
       next = { ...u }
     merge(next, [next, ...materials])
     return `<div class="source">${group.map((o) => model(o.key)).join('')}<span>Lv.${u.level} ${title(u)}<small>${stars(u)} ×${group.length} → ${stars(next)}</small></span></div>
     <h4>${lines[u.key][next.rank + 3]}</h4>${attrGrid(stats(next), stats(u))}
-    <p class="note">主单位 · ${where(u)} · 保留 Lv.${u.level}（${u.xp} 经验）<br>合成后生命 ${Math.round(next.life * 100)}%<br>${kept.length ? '继承 ' + kept.map((i) => gear[i].name).join('、') : '未穿戴装备'}${extra.length ? '，' + extra.map((i) => gear[i].name).join('、') + ' 退回背包' : ''}</p>
-    <p class="note">消耗 ${materials.map((o) => where(o) + ' · Lv.' + o.level).join('、')}<br>上阵人数 ${deployed().length} → ${deployed().length - materials.filter((o) => o.pos >= 0).length}</p>${warning}
+    <p class="note">主单位 · ${where(u)} · 共享 Lv.${u.level}（${u.xp} 经验）<br>合成后生命 ${Math.round(next.life * 100)}%<br>${kept.length ? '继承 ' + kept.map((i) => gear[i].name).join('、') : '未穿戴装备'}${extra.length ? '，' + extra.map((i) => gear[i].name).join('、') + ' 退回背包' : ''}</p>
+    <p class="note">消耗 ${materials.map(where).join('、')}<br>上阵人数 ${deployed().length} → ${deployed().length - materials.filter((o) => o.pos >= 0).length}</p>
     <div class="actions">${btn('back', '返回', 'action')}${btn('evolve:' + u.id + ':' + u.key, '确认升至 ' + next.rank + ' 星', 'action green')}</div>`
   }
   function retrainTip(u) {
@@ -403,7 +395,8 @@ const Training = (() => {
     student,
     start,
     train,
-    catchUp,
+    progress,
+    growthRule,
     fusionRule,
     matching,
     canInitiate,

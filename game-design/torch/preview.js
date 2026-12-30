@@ -704,7 +704,6 @@ function fusionProgress(u) {
 }
 function inputs(u) {
   const materials = copies(u).filter((o) => o !== u)
-  if (Training.modern()) materials.sort((a, b) => a.xp - b.xp)
   return [u, ...materials].slice(0, fusionCount(u))
 }
 function inheritance(u) {
@@ -996,7 +995,7 @@ function rewardTip() {
           : copies(u).length,
         source = deployed().find((o) => eligibleHero(o, k))
       return `<section>${btn('inspect:' + k, model(k) + stars(u) + `<b>${title(u)}</b><small>${jobs[k] || t.job || t.role} · ${t.role}</small>`, 'offer')}
- <div class="offer-skill">${icon(t.icon)}${Training.modern() && t.level === 1 && Training.lines[k] ? 'Lv.2 ' + roster[k].skill : t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : Training.modern() ? 'Lv.1 · 同星 ' + count + ' 名' : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
+ <div class="offer-skill">${icon(t.icon)}${Training.modern() && t.level === 1 && Training.lines[k] ? 'Lv.2 ' + roster[k].skill : t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : Training.modern() ? 'Lv.' + t.level + ' · 同星 ' + count + ' 名' : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
     })
     .join('')}</div><div class="actions">${btn('take:skip', '跳过', 'action')}</div>`
 }

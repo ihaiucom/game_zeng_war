@@ -30,8 +30,9 @@ try {
   const ready = () => page.waitForFunction(() => Torch3D.active && !Torch3D.pending, {}, { timeout: 20000 })
   await ready()
   const initial = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
-  assert.equal(initial.version, 4)
-  assert(initial.party.every((u) => u.xp === 0 && u.level === 1))
+  assert.equal(initial.version, 5)
+  assert.deepEqual(initial.run.xp, {})
+  assert(initial.party.every((u) => !('xp' in u) && u.level === 1))
   const resume = async (data) => {
     await page.evaluate((s) => localStorage.setItem('torch.run.v1', JSON.stringify(s)), data)
     await page.reload()
@@ -89,35 +90,34 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => bag()), [3])
   console.log('面板与拖动换人、火炬继承、溢出入包、换位及存档通过')
-  // 由 Lv.3 发起，优先消耗 Lv.1 而非 Lv.2，保留发起者的经验。
+  // v4 按兵种取最高进度，候补经验高于主力也不丢失。跨星级共享，装备和伤势仍按单位保存。
   const pair = structuredClone(initial)
+  pair.version = 4
+  delete pair.run.xp
+  pair.run.individualXP = true
   pair.party = [3, -1, -2].map((pos, i) => ({
     ...initial.party[0],
     pos,
     id: i + 1,
-    xp: [30, 10, 0][i],
-    level: 1,
-    life: [0.6, 0.4, 1][i],
+    xp: [0, 30, 10][i],
+    level: [1, 3, 2][i],
+    life: [0.6, 1, 0.4][i],
     items: [
       [0, 1, null],
-      [null, null, null],
       [2, 3, null],
+      [null, null, null],
     ][i],
   }))
   await resume(pair)
-  assert.deepEqual(await page.evaluate(() => party.map((o) => [o.level, ready(o)])), [
-    [3, true],
-    [2, false],
-    [1, false],
+  assert.deepEqual(await page.evaluate(() => party.map((o) => [o.level, o.xp, ready(o)])), [
+    [3, 30, true],
+    [3, 30, true],
+    [3, 30, true],
   ])
-  await click('unit:2')
-  assert(await page.locator('[data-do="upgrade:2"]').isDisabled())
-  assert.equal(await page.locator('[data-do="upgrade:2"]').innerText(), 'Lv.3 可发起')
-  await click('dismiss')
   await click('unit:1')
+  assert.match(await page.locator('#overlay').innerText(), /同兵种共享等级/)
   await click('upgrade:1')
   assert.match(await page.locator('#overlay').innerText(), /×2/)
-  assert.match(await page.locator('#overlay').innerText(), /消耗 .*Lv\.1/)
   await click('evolve:1:hfoo')
   await page.waitForFunction(() => party.length === 2 && mode === 'prep')
   await page.reload()
@@ -126,13 +126,30 @@ try {
     await page.evaluate(() => party.map((o) => [o.id, o.level, o.rank, o.xp, o.life, o.items])),
     [
       [1, 3, 2, 30, 0.8, [0, 1, 2]],
-      [2, 2, 1, 10, 0.4, [null, null, null]],
+      [3, 3, 1, 30, 0.4, [null, null, null]],
     ]
   )
   assert.deepEqual(await page.evaluate(() => bag()), [3])
+  // 战后卡片、招募结果、刷新后等级一致。队里暂时没有该兵种也应保留经验。
+  const reward = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
+  assert.equal(reward.version, 5)
+  assert.deepEqual(reward.run.xp, { hfoo: 30 })
+  assert(!('individualXP' in reward.run))
+  reward.run.phase = 'reward'
+  reward.run.xp.hrif = 60
+  reward.choices = ['hfoo', 'hrif', 'hsor']
+  await resume(reward)
+  assert.deepEqual(await page.locator('.offers p').allTextContents(), [
+    'Lv.3 · 同星 1 名', 'Lv.5 · 同星 0 名', 'Lv.1 · 同星 0 名',
+  ])
+  await click('take:hrif')
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => party.map((o) => [o.key, o.level, o.xp])), [
+    ['hfoo', 3, 30], ['hfoo', 3, 30], ['hrif', 5, 60],
+  ])
   const merged = structuredClone(initial)
   merged.version = 3
-  delete merged.run.individualXP
   merged.run.xp = { hfoo: 80 }
   merged.chapter = 1
   merged.coins = 200
@@ -152,10 +169,8 @@ try {
   await resume(merged)
   assert.deepEqual(await page.evaluate(() => party.map((o) => o.xp)), [80, 80, 80, 80])
   const migrated = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
-  assert.equal(migrated.version, 4)
-  assert(!migrated.run.xp)
-  migrated.party[0].xp = 30
-  migrated.party[1].xp = 60
+  assert.equal(migrated.version, 5)
+  assert.deepEqual(migrated.run.xp, { hfoo: 80 })
   await resume(migrated)
   assert.deepEqual(await page.evaluate(() => party.map((o) => [fusionProgress(o), ready(o)])), [
     ['3/3', true],
@@ -164,11 +179,10 @@ try {
     ['1/2', false],
   ])
   assert.equal(await page.locator('.upmark').count(), 3)
-  assert.equal(await page.evaluate(() => suggestedFusion().id), 3)
+  assert.equal(await page.evaluate(() => suggestedFusion().id), 1)
   await click('unit:1')
   await click('upgrade:1')
-  assert.match(await page.locator('#overlay').innerText(), /保留 Lv\.3（30 经验）/)
-  assert.match(await page.locator('#overlay').innerText(), /将消耗 Lv\.6 的盾卫/)
+  assert.match(await page.locator('#overlay').innerText(), /共享 Lv\.6（80 经验）/)
   await click('evolve:1:hfoo')
   await page.waitForFunction(() => party.length === 2 && mode === 'prep')
   await page.reload()
@@ -176,7 +190,7 @@ try {
   assert.deepEqual(
     await page.evaluate(() => party.map((o) => [o.key, o.level, o.rank, o.items, Math.round(o.life * 100)])),
     [
-      ['hfoo', 3, 3, [0, 1, 2], 70],
+      ['hfoo', 6, 3, [0, 1, 2], 70],
       ['hfoo', 6, 1, [null, null, null], 100],
     ]
   )
@@ -187,8 +201,18 @@ try {
   await ready()
   assert.deepEqual(
     await page.evaluate(() => [party[0].key, party[0].level, party[0].xp, party[0].trainingKey, coins]),
-    ['hspt', 3, 30, 'hfoo', 110]
+    ['hspt', 6, 80, 'hfoo', 110]
   )
+  const career = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
+  career.version = 4
+  delete career.run.xp
+  career.run.individualXP = true
+  career.party[0].xp = 110
+  career.party[1].xp = 20
+  await resume(career)
+  assert.deepEqual(await page.evaluate(() => party.map((o) => [o.key, o.level, o.xp])), [
+    ['hspt', 7, 110], ['hfoo', 7, 110],
+  ])
   const legacy = structuredClone(merged)
   legacy.version = 2
   delete legacy.run.xp
@@ -203,7 +227,7 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => [Training.modern(), party[0].key]), [false, 'hkni'])
   await resume(initial)
-  console.log('独立等级、跨级二合一与三合一、保留伤势和装备、转职、v2/v3 读档通过')
+  console.log('共享等级、新兵继承、二合一与三合一、保留伤势和装备、转职、v2/v3/v4/v5 读档通过')
   const fixture = await page.evaluate(() => {
     const s = JSON.parse(localStorage['torch.run.v1'])
     s.chapter = 1
@@ -215,11 +239,11 @@ try {
       const next = nodes[trail.at(-1)].next
       trail.push(next.find((k) => nodes[k].col === 0) ?? next[0])
     }
+    s.run.xp = { hfoo: 80, hrif: 80, oshm: 80, hsor: 80, otbk: 80 }
     s.party = ['Hpal', 'Hmkg', 'ospw', 'hmpr', 'otbk'].map((key, i) => ({
       id: i + 1,
       key,
       rank: key === 'otbk' ? 2 : 3,
-      xp: 80,
       trainingKey: ['hfoo', 'hrif', 'oshm', 'hsor', 'otbk'][i],
       pos: [2, 1, 9, 10, 15][i],
       items: [null, null, null],
@@ -259,7 +283,12 @@ try {
         if (party.find((o) => o.key === 'otbk')?.fight?.effects.has('rage')) rage++
         if (Torch3D.degraded) throw Error('战场意外降级')
       }
-      return { phase: JSON.parse(localStorage['torch.run.v1']).run.phase, rage, frames }
+      const saved = JSON.parse(localStorage['torch.run.v1'])
+      for (const key of Object.keys(saved.run.xp)) {
+        const survivor = party.find((u) => Training.keyOf(u) === key)
+        if (saved.run.xp[key] !== (survivor ? 90 : 80)) throw Error('兵种结算异常 ' + key)
+      }
+      return { phase: saved.run.phase, rage, frames }
     }, missing)
     console.log('第二章 8/10', variant, missing ? '旧包' : '新包', result)
     assert(result.rage > 12 && result.frames < 2200)
