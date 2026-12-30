@@ -13,7 +13,8 @@ const Adventure = (() => {
     )
   }
   const SAVE = 'torch.run.v1',
-    LOG = 'torch.results.v1'
+    LOG = 'torch.results.v1',
+    THREE_STAR = 'torch.threeStarCount'
   const over = () => run && ['win', 'lose'].includes(run.phase)
   let run = null,
     route = [],
@@ -32,6 +33,7 @@ const Adventure = (() => {
       return fallback
     }
   }
+  Training.threeStarCount = read(THREE_STAR, 2)
   let records = read(LOG, [])
   if (!Array.isArray(records)) records = []
   function store(key, data) {
@@ -484,7 +486,7 @@ const Adventure = (() => {
    <h3>${draft.bond.name}</h3>
    <div class="genesis">${draft.bond.tag}</div>
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
-   <p>${Road.levels[difficulty].note}<br>同兵种共享等级 · 两名合二星，三名合三星</p>
+   <p>${Road.levels[difficulty].note}<br>同兵种共享等级 · 两名合二星，${Training.threeStarCount === 2 ? '两' : '三'}名合三星</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
    <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
    </div></div>`
@@ -623,6 +625,13 @@ const Adventure = (() => {
       nextStage()
     } else if (current().next.includes(+id)) enter(+id)
   }
+  function fusionOptions() {
+    if (!modern()) return ''
+    return `<div class="camera-choice" role="group" aria-label="升三星所需同兵种二星单位数">
+      <span>升三星 · 同兵种二星</span>${[2, 3]
+        .map((n) => btn('threeStar:' + n, n + ' 个', '', `aria-pressed="${Training.threeStarCount === n}"`))
+        .join('')}</div>`
+  }
   function guideBody() {
     const n = current()
     const actions =
@@ -632,7 +641,7 @@ const Adventure = (() => {
     return `<div class="exp-controls"><b>${faction.name} · ${Road.levels[run.difficulty].name}　${format()}</b><p>${n.name} · ${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p>
    <p>本章 ${chapterWins(advance || run.phase === 'reward' || run.phase === 'win')} 胜　上阵 ${deployed().length}/${limit}　候补 ${party.length - deployed().length}/${Road.benchSize}</p>
    <p>${buffs()}</p><div class="actions">${actions}</div>
-   ${modelOptions()}${iconOptions()}
+   ${fusionOptions()}${modelOptions()}${iconOptions()}
    <div class="camera-choice"><span>战场视角</span>${btn('view:30', '斜俯视 30°', '', `aria-pressed="${camera.tilted}"`)}${btn('view:flat', '正俯视', '', `aria-pressed="${!camera.tilted}"`)}</div>
    <div class="actions">${btn('rules', '玩法说明', 'action') + btn('records', '远征战绩', 'action') + btn('launch', '新远征', 'action')}</div>
    <small>${modern() ? '成长战役' : '旧版存档 · 新远征启用成长规则'} · ${storageOK ? '本机自动保存 · 撤退保留伤亡' : '存档不可用'}　#${run.seed}</small></div>`
@@ -821,6 +830,16 @@ const Adventure = (() => {
       return false
     }
     switch (k) {
+      case 'threeStar': {
+        if (!modern() || !['menu', 'stop'].includes(panel) || !['2', '3'].includes(raw)) break
+        if (Training.threeStarCount === +raw) break
+        Training.threeStarCount = +raw
+        store(THREE_STAR, Training.threeStarCount)
+        if (mode === 'battle') renderGuide()
+        else render()
+        drawPanel()
+        break
+      }
       case 'treat': {
         const u = party.find((o) => o.id === +raw)
         if (!u || !mayEdit() || u.life >= 1 || run.treated.includes(u.id) || coins < triageCost(u)) break
@@ -966,6 +985,7 @@ const Adventure = (() => {
     recruitUnit,
     boot,
     lobbyButton,
+    fusionOptions,
     treatment,
     handle,
     side,

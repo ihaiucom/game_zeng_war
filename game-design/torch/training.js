@@ -121,7 +121,9 @@ const Training = (() => {
   const rank = (u) => u.rank ?? (modern() && lines[u.key] ? 1 : roster[u.key].stars || 1)
   const level = (xp) => thresholds.filter((v) => v <= xp).length
   const keyOf = (u) => u.trainingKey || origin[u.key] || u.key
-  const required = (u) => (rank(u) === 1 ? 2 : 3)
+  // 数量包含保留的主单位。升二星始终二合一，只有升三星可调。
+  let threeStarCount = 2
+  const required = (u) => (rank(u) === 1 ? 2 : threeStarCount)
   // 经验只保存在本局的兵种表里。单位上的数值供战斗与界面读取。
   function progress(u, pool) {
     const xp = pool[keyOf(u)] ?? 0
@@ -160,7 +162,8 @@ const Training = (() => {
   }
   const growthRule =
     '同兵种共享等级和经验。每战获胜，有上阵单位存活的兵种各得 10 经验，多人上阵只计一次。候补和新招募的同兵种同步升级。'
-  const fusionRule = '同兵种达到 Lv.3 后，两名一星合二星。三名二星合三星。升星不消耗经验。'
+  const fusionRule = () =>
+    `同兵种达到 Lv.3 后，两名一星合二星。${threeStarCount === 2 ? '两' : '三'}名二星合三星。升星不消耗经验。`
   const matching = (a, b) => !b.enemy && a.key === b.key && rank(a) === rank(b)
   const canInitiate = (u) => rank(u) === 2 || (rank(u) === 1 && u.level >= 3)
   function canFuse(u, list) {
@@ -348,7 +351,7 @@ const Training = (() => {
       [6, '坚韧 · 护甲与魔抗各 +4'],
       [10, data[4]],
     ]
-    return `<div class="training">${bar}${book ? `<b>${growthRule}<br>${fusionRule}</b>` : u.enemy ? '' : '<small>同兵种共享等级 · 每场胜利最多 +10 经验</small>'}
+    return `<div class="training">${bar}${book ? `<b>${growthRule}<br>${fusionRule()}</b>` : u.enemy ? '' : '<small>同兵种共享等级 · 每场胜利最多 +10 经验</small>'}
     ${desc.map(([n, text]) => `<p class="${lv >= n || book ? 'known' : ''}"><b>Lv.${n}</b>${text}</p>`).join('')}
     ${[2, 3].map((n) => `<p class="${r >= n || book ? 'known' : ''}"><b>${'★'.repeat(n)}</b>${data[n + 3]}</p>`).join('')}
     ${book || u.enemy ? '' : `<small>${r === 3 ? '第二章起可花 90 金转职，也可保留原兵种' : (r === 1 ? '升二星 · 兵种 Lv.3 起' : '升三星 · 同兵种二星') + ' · ' + fusionProgress(u)}</small>`}${others.length ? `<small>其他同星${title(u)}　${others.map(where).join('、')}</small>` : ''}</div>`
@@ -403,13 +406,21 @@ const Training = (() => {
     rank,
     level,
     keyOf,
+    get threeStarCount() {
+      return threeStarCount
+    },
+    set threeStarCount(value) {
+      threeStarCount = value === 3 ? 3 : 2
+    },
     required,
     student,
     start,
     train,
     progress,
     growthRule,
-    fusionRule,
+    get fusionRule() {
+      return fusionRule()
+    },
     matching,
     canInitiate,
     canFuse,

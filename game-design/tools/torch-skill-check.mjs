@@ -235,6 +235,7 @@ try {
   merged.run.xp = { hfoo: 80 }
   merged.chapter = 1
   merged.coins = 200
+  merged.kit.push(4)
   merged.party = [3, -1, -2, -3].map((pos, i) => ({
     id: i + 1,
     key: 'hfoo',
@@ -244,7 +245,7 @@ try {
     items: [
       [0, 1, null],
       [2, 3, null],
-      [null, null, null],
+      [4, null, null],
       [null, null, null],
     ][i],
   }))
@@ -253,6 +254,44 @@ try {
   const migrated = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
   assert.equal(migrated.version, 5)
   assert.deepEqual(migrated.run.xp, { hfoo: 80 })
+  // 默认只取两名二星，第三人不参与装备和生命合并。
+  assert.equal(await page.evaluate(() => fusionProgress(byId(1))), '2/2')
+  await click('menu')
+  const selectedCost = () => page.locator('[data-do^="threeStar:"][aria-pressed="true"]').getAttribute('data-do')
+  assert.equal(await selectedCost(), 'threeStar:2')
+  await click('dismiss')
+  await click('unit:1')
+  await click('upgrade:1')
+  assert.match(await page.locator('#overlay').innerText(), /×2/)
+  await click('evolve:1:hfoo')
+  await page.waitForFunction(() => party.length === 3 && mode === 'prep')
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => party.map((u) => [u.id, u.rank, Math.round(u.life * 100), u.items])), [
+    [1, 3, 85, [0, 1, 2]], [3, 2, 40, [4, null, null]], [4, 1, 100, [null, null, null]],
+  ])
+  assert.deepEqual(await page.evaluate(() => bag()), [3])
+  const twoOnly = structuredClone(migrated)
+  twoOnly.party = twoOnly.party.slice(0, 2)
+  await resume(twoOnly)
+  assert.equal(await page.locator('.upmark').count(), 2)
+  await click('menu')
+  await click('threeStar:3')
+  assert.equal(await selectedCost(), 'threeStar:3')
+  assert.equal(await page.locator('.upmark').count(), 0)
+  await click('rules')
+  assert.match(await page.locator('#overlay').innerText(), /三名二星合三星/)
+  await click('dismiss')
+  await click('unit:1')
+  assert(await page.locator('#overlay [data-do="upgrade:1"]').isDisabled())
+  assert.match(await page.locator('#overlay').innerText(), /2\/3/)
+  await click('dismiss')
+  await click('menu')
+  await click('threeStar:2')
+  assert.equal(await selectedCost(), 'threeStar:2')
+  assert.equal(await page.locator('.upmark').count(), 2)
+  await click('threeStar:3')
+  // 选项独立于战役存档，刷新后继续采用三合一。
   await resume(migrated)
   assert.deepEqual(await page.evaluate(() => party.map((o) => [fusionProgress(o), ready(o)])), [
     ['3/3', true],
@@ -264,6 +303,7 @@ try {
   assert.equal(await page.evaluate(() => suggestedFusion().id), 1)
   await click('unit:1')
   await click('upgrade:1')
+  assert.match(await page.locator('#overlay').innerText(), /×3/)
   assert.match(await page.locator('#overlay').innerText(), /共享 Lv\.6（80 经验）/)
   await click('evolve:1:hfoo')
   await page.waitForFunction(() => party.length === 2 && mode === 'prep')
@@ -276,6 +316,7 @@ try {
       ['hfoo', 6, 1, [null, null, null], 100],
     ]
   )
+  assert.deepEqual(await page.evaluate(() => bag()), [3, 4])
   await click('unit:1')
   await click('career:1')
   await click('retrain:1:hspt')
@@ -301,6 +342,9 @@ try {
   for (const o of legacy.party) delete o.rank
   await resume(legacy)
   assert.equal(await page.evaluate(() => Training.modern()), false)
+  await click('menu')
+  assert.equal(await page.locator('[data-do^="threeStar:"]').count(), 0)
+  await click('dismiss')
   await click('unit:1')
   await click('upgrade:1')
   await click('evolve:1:hkni')
@@ -309,6 +353,16 @@ try {
   await ready()
   assert.deepEqual(await page.evaluate(() => [Training.modern(), party[0].key]), [false, 'hkni'])
   await resume(initial)
+  await click('fight')
+  await page.waitForFunction(() => mode === 'battle')
+  await click('menu')
+  assert.equal(await selectedCost(), 'threeStar:3')
+  await click('threeStar:2')
+  assert.equal(await selectedCost(), 'threeStar:2')
+  await click('back')
+  assert.equal(await page.evaluate(() => mode), 'battle')
+  await resume(initial)
+  assert.equal(await page.evaluate(() => Training.threeStarCount), 2)
   console.log('共享等级、新兵继承、二合一与三合一、保留伤势和装备、转职、v2/v3/v4/v5 读档通过')
   // 由已完成节点恢复人口。当前奖励未领时先预告，跳过招募也解锁，重载不重复。
   const atNode = (c, victory, boss = false) => page.evaluate(([initial, chapter, count, boss]) => {

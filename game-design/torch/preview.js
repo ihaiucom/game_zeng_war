@@ -591,6 +591,7 @@ function drawPanel() {
   } else if (k === 'stop') {
     heading = '战斗暂停'
     body =
+      Adventure.fusionOptions() +
       modelOptions() +
       iconOptions() +
       btn('back', '继续战斗', 'action green') +
