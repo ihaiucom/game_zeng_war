@@ -21,9 +21,8 @@ const Adventure = (() => {
     difficulty = 1,
     focus,
     storageOK = true
-  const modern = () => enabled && (!run || !!run.xp)
-  const recruitUnit = (id, key, pos) =>
-    modern() ? Training.student(id, key, pos, run?.xp || {}) : unit(id, key, pos)
+  const modern = () => enabled && (!run || run.individualXP === true)
+  const recruitUnit = (id, key, pos) => (modern() ? Training.student(id, key, pos) : unit(id, key, pos))
   const enemies = (...args) => (modern() ? Training.enemies(...args) : Road.enemies(...args))
   function read(key, fallback) {
     try {
@@ -50,7 +49,7 @@ const Adventure = (() => {
   const members = () =>
     party
       .filter((u) => !u.fight || u.fight.hp > 0)
-      .map(({ id, key, pos, items, life = 1, merit = 0, fight, rank, level, trainingKey }) => ({
+      .map(({ id, key, pos, items, life = 1, merit = 0, fight, rank, level, xp, trainingKey }) => ({
         id,
         key,
         pos,
@@ -58,6 +57,7 @@ const Adventure = (() => {
         merit,
         rank,
         level,
+        xp,
         trainingKey,
         life: fight ? Math.min(life, fight.hp / fight.max) : life,
       }))
@@ -96,7 +96,7 @@ const Adventure = (() => {
     const troops = members()
     const lost = !troops.length
     store(SAVE, {
-      version: modern() ? 3 : 2,
+      version: modern() ? 4 : 2,
       run: lost ? { ...run, phase: 'lose' } : run,
       faction: faction.id,
       chapter,
@@ -136,7 +136,7 @@ const Adventure = (() => {
     if (panel) openPanel(panel)
   }
   function load(data) {
-    if (![1, 2, 3].includes(data?.version)) return false
+    if (![1, 2, 3, 4].includes(data?.version)) return false
     const army = factions.find((f) => f.id === data.faction)
     const a = data.run
     if (
@@ -152,14 +152,11 @@ const Adventure = (() => {
     )
       return false
     const units = data.party
-    if (
-      data.version === 3 &&
-      (!a.xp ||
-        typeof a.xp !== 'object' ||
-        Object.values(a.xp).some((v) => !Number.isInteger(v) || v < 0 || v > 180) ||
-        units.some((u) => u.rank != null && ![1, 2, 3].includes(u.rank)))
-    )
+    const validXP = (v) => Number.isInteger(v) && v >= 0 && v <= Training.thresholds.at(-1)
+    if (data.version === 3 && (!a.xp || typeof a.xp !== 'object' || !Object.values(a.xp).every(validXP)))
       return false
+    if (data.version === 4 && !units.every((u) => validXP(u.xp))) return false
+    if (data.version >= 3 && units.some((u) => u.rank != null && ![1, 2, 3].includes(u.rank))) return false
     if (
       !units.every(
         (u) =>
@@ -196,18 +193,24 @@ const Adventure = (() => {
     faction = draft = army
     difficulty = a.difficulty
     chapter = data.chapter
-    party = units.map((u) => ({
-      ...unit(u.id, u.key, u.pos, u.items),
-      ...(a.xp
-        ? {
-            rank: u.rank ?? (Training.lines[u.key] ? 1 : 3),
-            trainingKey: u.trainingKey,
-            level: Training.level(a.xp, Training.keyOf(u)),
-          }
-        : {}),
-      life: u.life > 0 && u.life <= 1 ? u.life : 1,
-      merit: u.merit ?? (a.phase === 'reward' && data.choices?.includes(roster[u.key].hero) ? 4 : 0),
-    }))
+    // 旧成长存档先拆分兵种经验。转职兵、英雄沿用原兵种进度，之后每人各自升级。
+    run.individualXP = data.version >= 3
+    party = units.map((u) => {
+      const restored = unit(u.id, u.key, u.pos, u.items)
+      if (modern()) {
+        const xp = data.version === 3 ? (a.xp[Training.keyOf(u)] ?? 0) : u.xp
+        Object.assign(restored, {
+          rank: u.rank ?? (Training.lines[u.key] ? 1 : 3),
+          trainingKey: u.trainingKey,
+          xp,
+          level: Training.level(xp),
+        })
+      }
+      restored.life = u.life > 0 && u.life <= 1 ? u.life : 1
+      restored.merit = u.merit ?? (a.phase === 'reward' && data.choices?.includes(roster[u.key].hero) ? 4 : 0)
+      return restored
+    })
+    delete run.xp
     ;({ kit, limit, hp, coins, serial, choices } = data)
     setPhase(a.phase)
     foes = ['prep', 'fail'].includes(a.phase) ? enemies(current(), chapter, run.difficulty) : []
@@ -248,7 +251,7 @@ const Adventure = (() => {
     $('toast').hidden = true
     faction = draft
     run = {
-      xp: {},
+      individualXP: true,
       seed: seed ?? Math.floor(Math.random() * 4294967296),
       difficulty,
       trail: [],
@@ -330,7 +333,7 @@ const Adventure = (() => {
       return
     }
     run.wins++
-    if (modern()) report.growth = Training.train(party, run.xp)
+    if (modern()) report.growth = Training.train(party)
     const n = current()
     if (n.kind === 'elite') run.elite++
     coins += Road.bounty(n)
@@ -446,7 +449,7 @@ const Adventure = (() => {
    <h3>${draft.bond.name}</h3>
    <div class="genesis">${draft.bond.tag}</div>
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
-   <p>${Road.levels[difficulty].note}<br>同兵种共享经验 · 三合一升星 · 第二章开放治疗</p>
+   <p>${Road.levels[difficulty].note}<br>同兵种同级 · 两名合二星，三名合三星</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
    <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
    </div></div>`
@@ -597,7 +600,7 @@ const Adventure = (() => {
    <div class="chapter-links">${chapters.map((ch, i) => `<div class="${ch.id} ${run && chapter === i ? 'active' : ''}"><span>第${ch.num}章</span><strong>${ch.title}</strong></div>`).join('')}</div>
    ${run ? `<p>${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p><p>${buffs()}</p>` : ''}
    <h3>行军要领</h3>
-   <div class="orders"><p><b>升星</b>　${modern() ? '同兵种共享战斗经验。Lv.3 起三名一星兵合二星，Lv.6 起三名二星合三星。' : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
+   <div class="orders"><p><b>升星</b>　${modern() ? '新兵 Lv.1，独立升级。升星要求同兵种、同等级。Lv.3 起两名一星合二星，三名二星合三星。保留发起者的经验进度。' : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
    <p><b>布阵</b>　拖动候补上阵，金色格子是射程。点敌人查看技能、装备与首击目标。</p>
    <p><b>持炬</b>　交给先锋加护盾，远攻首轮连射，支援${modern() ? '在第 3 秒为两名伤兵加盾' : '在第 3 秒为全队恢复生命'}。</p></div>
    ${
@@ -659,7 +662,7 @@ const Adventure = (() => {
    <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补替换场上单位时，候补会接手对方的装备，自带装备放入空槽，多出的退回背包。场上换位时装备跟人走。</p>
    <p>绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>${modern() ? '每胜一场，存活上阵的兵种获得 10 经验，同兵种共享。三名同等级同星同种合成，二星要求 Lv.3，三星要求 Lv.6。第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
+   <p>${modern() ? '每名新兵从 Lv.1 开始。上阵存活获胜各得 10 经验，候补不获经验。若有更高等级的同兵种，每战额外获得最多 30 追赶经验，最多追至老兵战前进度。升星要求同兵种、同等级。Lv.3 起两名一星合二星，三名二星合三星。保留发起者的经验进度。第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
    <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬${Training.torchText('支援')}。</p>
    <p>${modern() ? '第一章无战斗回血。第二章开放治疗转职，相同目标在两秒内连续受疗，后续效果降至 60%、35%。' : '主动治疗在友军生命低于 75% 时施放。'}伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
@@ -696,6 +699,7 @@ const Adventure = (() => {
                 model(u.key) +
                   '<div><b>' +
                   ownerText(u) +
+                  (modern() ? ' · Lv.' + u.level : '') +
                   '</b>' +
                   u.items
                     .filter((i) => i !== null)
@@ -716,7 +720,7 @@ const Adventure = (() => {
             .map((u) =>
               btn(
                 'replaceWith:' + u.id,
-                `${model(u.key)}<span>${where(u)}　${title(u)} ${stars(u)}</span>${u.items
+                `${model(u.key)}<span>${where(u)}　${title(u)} ${stars(u)}${modern() ? ' Lv.' + u.level : ''}</span>${u.items
                   .filter((i) => i !== null)
                   .map((i) => icon(gear[i].icon, true))
                   .join('')}`,
@@ -874,7 +878,13 @@ const Adventure = (() => {
   function hint() {
     if (!run || run.phase !== 'prep') return ''
     if (!deployed().length) return '上阵部队阵亡 · 请从候补补员'
-    if (modern() && party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三合一'
+    if (modern()) {
+      const u = suggestedFusion()
+      if (u)
+        return (
+          '点 Lv.' + u.level + ' ' + title(u) + '升星 · ' + (Training.required(u) === 2 ? '二合一' : '三合一')
+        )
+    }
     if (foes[0]?.boss && !foes[0].fight)
       return ['半血战吼 · 全军加速', '半血月盾 · 全军护盾', '半血暴走 · 熔火加速'][chapter]
     if (party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三名合成一名'
@@ -893,7 +903,6 @@ const Adventure = (() => {
     enabled,
     modern,
     recruitUnit,
-    xp: (key) => run?.xp?.[key] || 0,
     boot,
     lobbyButton,
     treatment,

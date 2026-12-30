@@ -518,7 +518,6 @@ console.log(
 sim.Adventure.modern = () => true
 const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
 {
-  const xp = {}
   const healing = new Set(['hmpr', 'nfsp', 'odoc', 'edoc', 'Udea', 'Ekee', 'Oshd', 'Hpal'])
   for (const f of factions) {
     const initial = Training.start(f, 63)
@@ -537,34 +536,97 @@ const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
         assert(!healing.has(enemy.key))
     }
   }
-  const troops = Array.from({ length: 9 }, (_, i) =>
-    Training.student(i + 1, 'hfoo', i < 2 ? i : -1, xp, [i === 0 ? 0 : 1])
+  const senior = { ...Training.student(80, 'hfoo', -1), level: 6, xp: 80 }
+  const junior = Training.student(81, 'hfoo', 3)
+  const idle = Training.student(82, 'hfoo', -2)
+  const independent = Training.student(83, 'hrif', 10)
+  Training.train([senior, junior, idle, independent])
+  assert.deepEqual([senior.xp, junior.xp, idle.xp, independent.xp], [80, 40, 0, 10])
+  Training.train([senior, junior])
+  assert.equal(junior.xp, 80)
+  assert.equal(Training.catchUp(junior, [senior, junior]), 0)
+  const ahead = { ...senior, pos: 3 }
+  const behind = { ...junior, pos: 2, level: 5, xp: 60 }
+  Training.train([ahead, behind])
+  assert.deepEqual([ahead.xp, behind.xp], [90, 80])
+  // 仅上阵幸存者单独积累经验。相同兵种在候补时保持原级。
+  const troops = Array.from({ length: 6 }, (_, i) => Training.student(i + 1, 'hfoo', i < 2 ? i : -i, [i]))
+  Training.train(troops)
+  assert.deepEqual(
+    troops.map((o) => o.xp),
+    [10, 10, 0, 0, 0, 0]
   )
-  Training.train(troops, xp)
-  assert.equal(xp.hfoo, 10)
-  assert(troops.every((o) => o.level === 2))
   assert(!Training.canFuse(troops[0], troops))
-  Training.train(troops, xp)
-  assert.equal(Training.student(50, 'hfoo', -1, xp).level, 3)
+  Training.train(troops)
+  assert.equal(Training.student(50, 'hfoo', -1).level, 1)
+  assert.equal(troops[0].level, 3)
+  for (let i = 2; i < 6; i++) troops[i].pos = i
+  Training.train(troops)
+  Training.train(troops)
+  assert.deepEqual(
+    troops.map((o) => o.level),
+    [4, 4, 3, 3, 3, 3]
+  )
+  assert(!Training.merge(troops[0], [troops[0], troops[2]]))
+  assert(!Training.merge(troops[0], [troops[0], troops[0]]))
+  assert(!Training.merge(troops[0], [troops[0], { ...troops[1], key: 'hrif' }]))
+  assert(!Training.merge(troops[0], [troops[0], { ...troops[1], rank: 2 }]))
+  assert(!Training.merge(troops[2], troops.slice(2, 5)))
+  troops[0].life = 0.6
+  troops[1].xp = 50
   const stars = []
-  for (let j = 0; j < 9; j += 3) {
-    const set = troops.slice(j, j + 3)
-    assert(!Training.canFuse(set[0], [set[0], set[1], { ...set[2], level: 2 }]))
-    assert(!Training.canFuse(set[0], [set[0], set[1], { ...set[2], rank: 2 }]))
+  for (let j = 0; j < 6; j += 2) {
+    const set = troops.slice(j, j + 2)
     assert(Training.merge(set[0], set))
     assert.equal(set[0].rank, 2)
     stars.push(set[0])
   }
   const leader = stars[0]
-  assert(!Training.merge(leader, stars))
-  for (let i = 0; i < 6; i++) Training.train(stars, xp)
-  assert.equal(leader.level, 6)
+  assert.equal(leader.life, 0.8)
+  assert.equal(leader.xp, 40)
+  assert.deepEqual([...leader.items], [0, 1, null])
+  // 两名 Lv.3 和一名 Lv.4 的二星不能合成。老兵进候补，另两名追平后才能合。
+  for (const main of stars) {
+    assert(!Training.canFuse(main, stars))
+    assert(!Training.merge(main, stars))
+  }
+  assert.deepEqual(stars.map((o) => o.rank), [2, 2, 2])
+  leader.pos = -1
+  Training.train(stars)
+  leader.pos = 0
+  Training.train([stars[1]])
+  assert.deepEqual(stars.map((o) => o.xp), [40, 50, 40])
+  assert.deepEqual(stars.map((o) => o.level), [4, 4, 4])
+  assert(!Training.merge(leader, stars.slice(0, 2)))
+  assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], rank: 1 }]))
+  assert(!Training.merge(leader, [leader, stars[1], { ...stars[2], key: 'hrif' }]))
+  assert(Training.canFuse(leader, stars))
+  // 同级但经验进度不同，保留发起者的进度。
+  for (const main of stars) {
+    const copy = { ...main }
+    assert(
+      Training.merge(
+        copy,
+        stars.map((o) => (o === main ? copy : o))
+      )
+    )
+    assert.equal(copy.rank, 3)
+    assert.equal(copy.level, main.level)
+    assert.equal(copy.xp, main.xp)
+  }
   assert(Training.merge(leader, stars))
   assert.equal(leader.rank, 3)
+  assert.equal(leader.xp, 40)
+  assert.equal(leader.level, 4)
+  assert(!Training.canFuse(leader, stars))
   assert(!Training.retrain(leader, 'hmpr'))
   assert(Training.retrain(leader, 'hkni'))
   assert(!Training.retrain(leader, 'hspt'))
   assert.equal(Training.keyOf(leader), 'hfoo')
+  assert.equal(leader.xp, 40)
+  for (let i = 0; i < 15; i++) Training.train([leader])
+  assert.equal(leader.xp, 180)
+  assert.equal(leader.level, 10)
   const hero = Training.draw({ kind: 'elite', seed: 6 }, [leader], factions[0], 2, 0).find((k) =>
     Training.heroes.has(k)
   )
@@ -644,7 +706,6 @@ for (const key of Object.keys(roster)) {
 console.log('成长、双向选敌、打断与护符回归通过 · 71 种实战')
 
 function journey(f, seed, d, lane, trace = false) {
-  const xp = {}
   const roots = Training.bases(f)
   let army = Training.start(f, seed)
   let serial = 10,
@@ -667,9 +728,12 @@ function journey(f, seed, d, lane, trace = false) {
       const enemy = Training.enemies(n, c, d)
       if (enemy.length) {
         for (let tier = 1; tier <= 2; tier++)
-          for (const u of [...army]) {
+          for (const u of [...army].sort((a, b) => b.xp - a.xp)) {
             if (!army.includes(u) || rank(u) !== tier || !Training.canFuse(u, army)) continue
-            const same = [u, ...army.filter((o) => o !== u && Training.matching(u, o))].slice(0, 3)
+            const same = [
+              u,
+              ...army.filter((o) => o !== u && Training.matching(u, o)).sort((a, b) => a.xp - b.xp),
+            ].slice(0, Training.required(u))
             assert(Training.merge(u, same))
             army = army.filter((o) => o === u || !same.includes(o))
           }
@@ -726,7 +790,7 @@ function journey(f, seed, d, lane, trace = false) {
         report.victory = won
         if (c === 0) assert(report.units.every((o) => o.healed === 0))
         army = settleWounds(army, report)
-        if (won) Training.train(army, xp)
+        if (won) Training.train(army)
         fallen += size - army.length
         if (!won) return { steps: c * 10 + n.row, fallen, heroes }
         gold += Road.bounty(n)
@@ -748,7 +812,7 @@ function journey(f, seed, d, lane, trace = false) {
           heroes++
         } else {
           if (army.length >= team.length + 6) army.pop()
-          army.push(Training.student(serial++, k, -1, xp))
+          army.push(Training.student(serial++, k, -1))
         }
       } else if (n.kind === 'camp') {
         if (army.some((o) => o.life < 0.65)) army.forEach((o) => restoreLife(o, 1))

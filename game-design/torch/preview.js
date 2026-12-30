@@ -122,7 +122,7 @@ function bondNote(f, compact = false) {
 function bondBar(hint) {
   const groups = formationBonds(deployed()).filter((b) => b.tier)
   if (!groups.length) return (hint ? hint + '　' : '') + btn('bonds', '阵营羁绊 ' + sym('next'), 'team-bonds')
-  const up = party.find(ready)
+  const up = suggestedFusion()
   return (
     (hint && groups.length < 3
       ? up && hint.includes('升星')
@@ -413,7 +413,7 @@ function pawn(u) {
  <i class="stand-in"><span>${sym(roster[key].range === 1 ? 'armor' : 'atk')}</span><img alt="" data-fallback="${unitArt(key)}"></i>${worn(u)}</div>`
 }
 function reserve(u) {
-  return `<div class="reserve-body" data-unit="${u.id}" style="${proportions(u)}">${btn('unit:' + u.id, model(u.key) + (u.life < 1 ? `<span class="wound-meter"><i style="width:${100 * u.life}%"></i></span>` : '') + (Training.rank(u) > 1 ? stars(u) : '') + (ready(u) ? '<span class="upmark">' + sym('up') + '</span>' : ''), 'person', `aria-label="${ownerText(u)}"`)}${worn(u)}</div>`
+  return `<div class="reserve-body" data-unit="${u.id}" style="${proportions(u)}">${btn('unit:' + u.id, model(u.key) + (u.life < 1 ? `<span class="wound-meter"><i style="width:${100 * u.life}%"></i></span>` : '') + (Training.modern() ? `<span class="reserve-rank">Lv.${u.level}<b>${'★'.repeat(Training.rank(u))}</b></span>` : Training.rank(u) > 1 ? stars(u) : '') + (ready(u) ? '<span class="upmark">' + sym('up') + '</span>' : ''), 'person', `aria-label="${ownerText(u)}"`)}${worn(u)}</div>`
 }
 function worn(u) {
   return `<div class="worn">${u.items
@@ -580,7 +580,8 @@ function ordered() {
 function unitLabel(u) {
   return btn(
     'unit:' + u.id,
-    model(u.key) + `<span>${title(u)}<small>${where(u)} · ${roster[u.key].role}</small></span>`,
+    model(u.key) +
+      `<span>${title(u)}<small>${where(u)}${Training.modern() ? ' · Lv.' + u.level : ''} · ${roster[u.key].role}</small></span>`,
     'unit-label'
   )
 }
@@ -686,12 +687,25 @@ function unitTip(u, inspect) {
  ${
    active
      ? `<div class="actions">${btn('move:' + u.id, u.pos < 0 ? (deployed().length >= limit ? '互换上阵' : '上阵') : '换位', 'action')}${u.pos >= 0 ? btn('rest:' + u.id, '下阵', 'action') : ''}
- ${Training.modern() && Training.lines[u.key] && u.rank === 3 ? btn('career:' + u.id, chapter === 0 ? '第二章可转职' : '转职', 'action green', chapter === 0 ? 'disabled' : '') : (Training.modern() ? Training.lines[u.key] && u.rank < 3 : t.next) ? btn('upgrade:' + u.id, '升星 ' + Math.min(3, copies(u).length) + '/3', 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
+ ${Training.modern() && Training.lines[u.key] && u.rank === 3 ? btn('career:' + u.id, chapter === 0 ? '第二章可转职' : '转职', 'action green', chapter === 0 ? 'disabled' : '') : (Training.modern() ? Training.lines[u.key] && u.rank < 3 : t.next) ? btn('upgrade:' + u.id, '升星 ' + fusionProgress(u), 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
      : ''
  }`
 }
+// 升星快捷入口与提示文案指向同一名主单位。
+function suggestedFusion() {
+  return Training.modern() ? party.filter(ready).sort((a, b) => b.xp - a.xp)[0] : party.find(ready)
+}
+function fusionCount(u) {
+  return Training.modern() ? Training.required(u) : 3
+}
+function fusionProgress(u) {
+  const n = fusionCount(u)
+  return Math.min(n, copies(u).length) + '/' + n
+}
 function inputs(u) {
-  return [u, ...copies(u).filter((o) => o !== u)].slice(0, 3)
+  const materials = copies(u).filter((o) => o !== u)
+  if (Training.modern()) materials.sort((a, b) => a.xp - b.xp)
+  return [u, ...materials].slice(0, fusionCount(u))
 }
 function inheritance(u) {
   const worn = inputs(u).flatMap((o) => o.items.filter((i) => i !== null))
@@ -757,11 +771,15 @@ function evolve(u, key) {
   const tok = ++runToken
   setTimeout(() => {
     if (tok !== runToken) return
-    party = party.filter((o) => !consumed.includes(o))
-    const life = [u, ...consumed].reduce((sum, o) => sum + (o.life ?? 1), 0) / 3
-    if (Training.modern()) Training.merge(u, [u, ...consumed])
-    else Object.assign(u, unit(u.id, key, u.pos, kept), { life })
+    const group = [u, ...consumed]
     mode = 'prep'
+    if (Training.modern()) {
+      if (!Training.merge(u, group)) return render()
+    } else {
+      const life = group.reduce((sum, o) => sum + (o.life ?? 1), 0) / group.length
+      Object.assign(u, unit(u.id, key, u.pos, kept), { life })
+    }
+    party = party.filter((o) => !consumed.includes(o))
     render()
     const location = document.querySelector(`[data-unit="${u.id}"] .person`)
     Sfx.play('levelup', 0.68)
@@ -973,10 +991,12 @@ function rewardTip() {
     .map((k) => {
       const u = Adventure.recruitUnit(0, k, null),
         t = stats(u),
-        count = copies(u).length,
+        count = Training.modern()
+          ? party.filter((o) => o.key === k && o.rank === 1).length
+          : copies(u).length,
         source = deployed().find((o) => eligibleHero(o, k))
       return `<section>${btn('inspect:' + k, model(k) + stars(u) + `<b>${title(u)}</b><small>${jobs[k] || t.job || t.role} · ${t.role}</small>`, 'offer')}
- <div class="offer-skill">${icon(t.icon)}${Training.modern() && t.level === 1 && Training.lines[k] ? 'Lv.2 ' + roster[k].skill : t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : Training.modern() ? 'Lv.' + u.level + ' · ' + (count >= 2 && u.level >= 3 ? '选后可合成' : '已有 ' + Math.min(count, 3) + '/3') : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
+ <div class="offer-skill">${icon(t.icon)}${Training.modern() && t.level === 1 && Training.lines[k] ? 'Lv.2 ' + roster[k].skill : t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : Training.modern() ? 'Lv.1 · 同星 ' + count + ' 名' : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
     })
     .join('')}</div><div class="actions">${btn('take:skip', '跳过', 'action')}</div>`
 }

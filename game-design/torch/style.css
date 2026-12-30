@@ -874,6 +874,28 @@ main {
   font-size: 2.65cqw;
   filter: drop-shadow(0 0.15cqw 0.25cqw #281704);
 }
+.reserve-rank {
+  position: absolute;
+  right: 0;
+  bottom: -0.7cqw;
+  display: flex;
+  align-items: center;
+  gap: 0.45cqw;
+  color: #fff6de;
+  font:
+    bold 2.4cqw/1.25 Arial,
+    sans-serif;
+  background: #211c13e6;
+  border-radius: 0.85cqw;
+  padding: 0.2cqw 0.7cqw;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.reserve-rank b {
+  color: #ffc959;
+  font-size: 2.12cqw;
+  letter-spacing: -0.16cqw;
+}
 .reserve .upmark {
   right: -6%;
   top: -8%;
@@ -1773,6 +1795,7 @@ main {
 }
 .offers p {
   font-size: 2.88cqw;
+  margin-top: auto;
   margin-bottom: 2.1cqw;
   color: var(--jade);
 }
@@ -1781,7 +1804,8 @@ main {
   gap: 0.8cqw;
   align-items: center;
   justify-content: center;
-  margin: 2cqw 0;
+  margin: 2cqw -1.4cqw;
+  text-wrap: balance;
   font-size: 2.9cqw;
 }
 .offer-skill .icon {
@@ -2527,6 +2551,7 @@ main {
   color: #796441;
 }
 .offers .action.green {
+  margin-top: auto;
   margin-inline: 0.6cqw;
   min-height: 10cqw;
 }

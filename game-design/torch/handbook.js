@@ -133,7 +133,7 @@ const Handbook = (() => {
       (choice !== '' && list[Number(String(choice).replace('@', ''))]) ||
       list.find((x) => x.j === chapter) ||
       list[0]
-    const unitData = enemy ? stats(sample.u) : modern ? baseStats(Training.student(0, key, null, {})) : t
+    const unitData = enemy ? stats(sample.u) : modern ? baseStats(Training.student(0, key, null)) : t
     const motion = [
       ['stand', '待机'],
       ['walk', '移动'],

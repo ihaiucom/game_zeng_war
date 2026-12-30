@@ -348,7 +348,7 @@ const statNames = {
 function remaining(u, max = stats(u).hp) {
   return Math.max(1, Math.round(max * (u.life ?? 1)))
 }
-// 伤势按生命比例记录，换装不能刷血。升星合并三名材料的平均伤势。
+// 伤势按生命比例记录，换装不能刷血。升星取所有合成单位的平均生命比例。
 function settleWounds(team, report) {
   const fought = new Map(report.units.map((x) => [x.id, x]))
   return team.filter((u) => {
