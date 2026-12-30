@@ -9,10 +9,12 @@ function nearest(p, list) {
 }
 const harm = (raw, r) => Math.round((raw * 100) / (100 + r))
 function intent(u) {
-  const v = nearest(point(u), deployed())
+  const plan = Adventure.modern?.() ? Tactics.intent(u, deployed()) : null
+  const v = plan ? plan.v : nearest(point(u), deployed())
   return v
     ? {
         v,
+        plan,
         hit:
           harm(stats(u).atk * (u.key === 'nwld' ? 2 : 1), stats(v).armor) +
           harm(stats(u).opening || 0, stats(v).armor) +
@@ -22,10 +24,32 @@ function intent(u) {
 }
 function intentLabel(u) {
   const a = intent(u)
+  if (a?.plan) {
+    const { plan, defender } = a.plan
+    const label = a.plan.revealed
+      ? '显形'
+      : defender
+        ? '被拦'
+        : plan?.kind === '沉默'
+          ? '沉默'
+          : plan?.kind === '灼魂锁链'
+            ? '锁链'
+            : Tactics.raids.has(u.key)
+              ? '突袭'
+              : Tactics.profile(u).tag
+    return `<span class="intent intel">${label} ${a.hit}</span>`
+  }
   return a ? `<span class="intent">${sym('atk')}${a.hit}</span>` : ''
 }
 function intentText(u) {
   const a = intent(u)
+  if (a?.plan) {
+    const { plan, target, defender } = a.plan
+    return `<div class="forecast">预计首击　<b>${ownerText(a.v)}</b> · ${a.hit} 伤害
+      ${defender ? `<p>${title(defender)}将为${title(target)}拦截</p>` : ''}
+      ${plan ? `<p>技能意图 · ${plan.kind} → ${ownerText(plan.o)}${plan.kind === '沉默' && plan.o.items.includes(28) ? ' · 护符可抵消' : ''}</p>` : ''}
+      <small>按当前站位预估，接敌和施法时重新判断。</small></div>`
+  }
   return `<div class="forecast">${a ? `首击目标　<b>${ownerText(a.v)}</b><p>预计首击伤害 ${a.hit} · 已扣护甲，护盾优先抵消</p>` : '上阵后可预览首击目标'}</div>`
 }
 function startBattle() {
@@ -53,6 +77,362 @@ function startBattle() {
   const bonds = formationBonds(team).filter((b) => b.tier)
   const activeBond = (id) => bonds.find((b) => b.id === id)
   const procs = {}
+  // 所有预告、打断和持续效果共用战斗时钟，暂停面板不会消耗时间。
+  const modern = !!Adventure.modern?.(),
+    events = []
+  function note(text) {
+    if (events.length >= 8) events.shift()
+    events.push(t.toFixed(1) + ' 秒　' + text)
+  }
+  function reduced(g, id, duration) {
+    if (!modern) return duration
+    const records = (g.resists ??= {})
+    if (!records[id] || records[id].end <= t) records[id] = { hits: 0, end: t + 5 }
+    const times = records[id].hits++
+    if (times >= 2) {
+      show(g, '抵抗', 'shield')
+      return 0
+    }
+    return duration * (times ? 0.5 : 1) * (g.boss ? 0.5 : 1)
+  }
+  function release(f) {
+    const a = f.castingSpell?.o.fight
+    if (a?.reservedControl === f) a.reservedControl = null
+    if (a?.reservedHeal === f) a.reservedHeal = null
+    f.castingSpell = null
+    unmark(f, 'windup')
+  }
+  function interrupt(g) {
+    if (!modern || (!g.castingSpell && !g.channel)) return
+    g.castLabel?.remove()
+    if (g.channel?.o?.fight.boundTo === g) {
+      const bound = g.channel.o.fight
+      if (bound.effects.get('control')?.art === 'shackle') {
+        bound.stun = t
+        unmark(bound, 'control')
+        bound.el.classList.remove('stunned')
+      }
+      bound.boundTo = null
+    }
+    if (g.castingSpell) {
+      const refund = Math.floor((g.cost || 0) / 2)
+      g.spent -= refund
+      g.mp = Math.min(100, g.mp + refund)
+      g.skillReady = t + 2
+      mark(g, 'casting', g.icon, '打断 · 冷却', '重新准备技能', 2, { cooling: true })
+      release(g)
+    }
+    g.channel = null
+    unmark(g, 'channel')
+    note(g.name + '的' + g.skill + '被打断')
+    show(g, '打断', 'heavy')
+    g.animUntil = t
+  }
+  function stop(g, id, name, duration, image, art) {
+    if (g.hp <= 0 || g.invincible > t) return
+    if (id === 'silence' && g.ward) {
+      g.ward = false
+      show(g, '免疫', 'shield')
+      fx('shield', g, 0.8, 138, -40)
+      note(g.name + '的禁咒护符抵消沉默')
+      return
+    }
+    if (id !== 'wound') duration = reduced(g, id, duration)
+    if (!duration) return
+    if (id === 'silence') interrupt(g)
+    mark(
+      g,
+      id,
+      image,
+      name,
+      { root: '无法移动', disarm: '无法普攻', wound: '受到的治疗降低 40%', silence: '无法施放主动法术' }[id],
+      duration,
+      { harmful: true, art }
+    )
+    show(g, name, 'heavy')
+    if (id === 'silence' || id === 'disarm') note(g.name + '被' + name)
+  }
+  function cleanse(o, id = Tactics.canClean(o)) {
+    if (!id) return false
+    const g = o.fight,
+      tag = g.effects.get(id)
+    if (!tag || g.airborne) return false
+    if (id === 'control') {
+      g.stun = t
+      g.el.classList.remove('frozen', 'stunned')
+      if (g.boundTo?.channel?.o === o) interrupt(g.boundTo)
+    }
+    unmark(g, id)
+    fx('bloom', g, 0.7, 148, -35)
+    show(g, '净化', 'heal')
+    note(g.name + '解除了' + tag.label)
+    return true
+  }
+  function dispel(g) {
+    const id = ['blood', 'unholy', 'renew', 'link', 'frostArmor'].find((k) => g.effects.has(k))
+    if (!id) return false
+    note(g.name + '的' + g.effects.get(id).label + '被驱散')
+    unmark(g, id)
+    show(g, '驱散', 'heavy')
+    fx('feedback', g, 0.6, 142, -34)
+    return true
+  }
+  function cast(u) {
+    const f = u.fight,
+      k = u.key
+    if (
+      !modern ||
+      (!f.cost && k !== 'nfel') ||
+      f.mp < (f.cost || 0) ||
+      t < f.skillReady ||
+      f.effects.has('silence') ||
+      f.channel ||
+      f.castingSpell ||
+      f.checkAt > t
+    )
+      return false
+    f.checkAt = t + 0.2
+    const plan = Tactics.spell(u, alive(!u.enemy), alive(u.enemy), chapter)
+    if (!plan) return false
+    const { o, kind } = plan,
+      g = o.fight,
+      isHeal = kind === '治疗'
+    if (k === 'ndqn' && kind !== '沉默') {
+      f.hold ??= t
+      if (t - f.hold < 1) return false
+    }
+    f.hold = null
+    const delay = kind === '沉默' || k === 'hdhw' ? 0.2 : isHeal || kind === '净化' ? 0.4 : 0.65
+    const name =
+      kind === '沉默'
+        ? '寂静咒'
+        : kind === '净化' || kind === '灼魂锁链'
+          ? kind
+          : k === 'uban'
+            ? '诅咒'
+            : f.skill
+    f.castingSpell = plan
+    if (isHeal) g.reservedHeal = f
+    if (Tactics.control.has(k)) g.reservedControl = f
+    f.mp -= f.cost || 0
+    f.spent += f.cost || 0
+    f.casts++
+    f.casting = true
+    f.swingAt = t
+    f.animUntil = t + Math.max(0.75, delay)
+    f.cd = t + 1.54 / f.haste
+    f.el.classList.remove('walk')
+    f.el.classList.add('attack')
+    skillCast(u, name)
+    f.castLabel?.classList.add('casting-now')
+    f.castLabel?.style.setProperty('--read', delay + 's')
+    mark(f, 'windup', f.icon, '施法 · ' + name, '目标 ' + g.name, delay, { cooling: true })
+    const cd = k === 'nfel' || k === 'uban' || kind === '净化' ? 5 : k === 'ndqn' ? 6 : f.cooldown
+    later(delay, () => {
+      if (plan !== f.castingSpell) return
+      f.castLabel?.classList.remove('casting-now')
+      release(f)
+      if (f.hp <= 0 || finished) return
+      if (g.hp <= 0 || (g.invincible > t && o.enemy !== u.enemy)) {
+        f.mp = Math.min(100, f.mp + (f.cost || 0))
+        f.spent -= f.cost || 0
+        f.skillReady = t + 0.35
+        return
+      }
+      f.skillReady = t + cd
+      mark(f, 'casting', f.icon, name + ' · 冷却', '技能冷却中', cd, { cooling: true })
+      if (kind === '净化') {
+        cleanse(o)
+        return
+      }
+      if (kind === '沉默') {
+        fx('feedback', g, 0.9, 168, -35)
+        Sfx.play('manaburn', 0.44)
+        if (!Tactics.magicSafe(o)) stop(g, 'silence', '沉默', 1.6, f.icon, 'curse')
+        return
+      }
+      if (k === 'hmpr' || k === 'nfsp') {
+        heal(o, spellValue(f, k === 'hmpr' ? 90 : 80), f)
+        return
+      }
+      if (k === 'nhrw') {
+        mark(g, 'faerie', f.icon, f.skill, '护甲 −18', 6, { armor: -18, art: 'faerie', harmful: true })
+        Sfx.play('faeriefire', 0.5)
+        return
+      }
+      if (k === 'hsor') {
+        if (f.level >= 5) dispel(g)
+        const debuff = (a) =>
+          mark(a, 'slow', f.icon, f.skill, '攻速 −25% · 移速 −40%', f.stars >= 2 ? 5 : 3, {
+            speed: -0.25,
+            move: -0.4,
+            harmful: true,
+            art: 'slow',
+          })
+        debuff(g)
+        fx('frost', g, 0.7, 130, -42)
+        if (f.level >= 3) sunder(g, 10)
+        if (f.level === 10) stun(g, true, 1)
+        if (f.stars === 3)
+          for (const a of alive(!u.enemy)) if (a !== o && cellDistance(a.fight, g) <= 1.5) debuff(a.fight)
+        return
+      }
+      if (k === 'oshm' || k === 'nsth') {
+        const boost = (a) => {
+          const duration = k === 'oshm' && f.stars >= 2 ? 7 : 5
+          if (k === 'oshm' && f.level >= 5) cleanse(a, a.fight.effects.has('disarm') ? 'disarm' : 'slow')
+          mark(a.fight, 'blood', f.icon, f.skill, '攻速 +35% · 移速 +20%', duration, {
+            speed: 0.35,
+            move: 0.2,
+            art: 'blood',
+          })
+          a.fight.el.classList.add('enlarged')
+          if (k === 'oshm' && f.level >= 3) {
+            a.fight.shield += f.stars === 3 ? 135 : 45
+            health(a.fight)
+          }
+        }
+        boost(o)
+        Sfx.play('bloodlust', 0.52)
+        const extra = alive(u.enemy).find(
+          (a) => a !== o && !a.fight.effects.has('blood') && cellDistance(f, a.fight) <= 3
+        )
+        if (extra && k === 'oshm' && f.level === 10) boost(extra)
+        return
+      }
+      if (k === 'unec') {
+        if (f.level >= 5) cleanse(o, g.effects.has('curse') ? 'curse' : 'disarm')
+        if (f.stars === 3) {
+          g.shield += 130
+          health(g)
+        }
+        mark(
+          g,
+          'unholy',
+          f.icon,
+          f.skill,
+          f.level === 10 ? '攻速 +50%' : '攻速 +50% · 每秒消耗 8 生命',
+          f.stars >= 2 ? 6 : 4,
+          { speed: 0.5, art: 'unholy', free: f.level === 10 }
+        )
+        return
+      }
+      const span = { Hamg: 1.36, hdhw: 1.8, Ekee: 1.36, Emoo: 1.3 }[k]
+      if (span) {
+        f.channel = plan
+        mark(f, 'channel', f.icon, '引导 · ' + name, '被控制或沉默将中止', span)
+        f.animUntil = t + span
+        later(span, () => {
+          if (f.channel === plan) f.channel = null
+        })
+      }
+      if (k === 'hdhw') g.boundTo = f
+      if (k === 'Edem') {
+        const mage = alive(!u.enemy)
+          .filter((a) => a.fight.mp > 0 && cellDistance(a.fight, f) <= 2.5)
+          .sort((a, b) => b.fight.mp - a.fight.mp)[0]
+        if (mage) {
+          mage.fight.mp = Math.max(0, mage.fight.mp - 25)
+          fx('manaBurn', mage.fight, 0.7, 152, -35)
+        }
+      }
+      resolveRule(u, o, f.rule, plan)
+    })
+    return true
+  }
+  function retarget(u) {
+    const f = u.fight,
+      opponents = alive(!u.enemy),
+      friends = alive(u.enemy)
+    let target = Tactics.aims(u, opponents, friends)
+    if (
+      target &&
+      !f.num &&
+      !f.attempted &&
+      !f.revealed &&
+      Tactics.raids.has(u.key) &&
+      !f.effects.has('taunted')
+    ) {
+      f.attempted = true
+      const guard = Tactics.guard(target, opponents)
+      if (guard) {
+        guard.fight.blocks = (guard.fight.blocks || 0) + 1
+        f.intercept = guard
+        note(guard.fight.name + '拦住' + f.name + '，保护' + target.fight.name)
+        show(guard.fight, '拦截', 'shield')
+        fx('shield', guard.fight, 1, 145, -42)
+        if (guard.key === 'esen' && guard.level >= 5) stop(f, 'root', '束缚', 1.2, guard.fight.icon, 'web')
+        if (guard.key === 'hfoo' && guard.level === 10 && guard.fight.blocks === 1)
+          for (const a of opponents) {
+            a.fight.shield += 60
+            health(a.fight)
+          }
+        target = guard
+      }
+    }
+    if (f.intercept && !f.num && f.intercept.fight.hp > 0 && !f.effects.has('taunted')) target = f.intercept
+    f.target = target
+    f.lock = t + 1.2
+  }
+  function counter(u) {
+    const f = u.fight
+    if (f.level < 5 || !['hfoo', 'ogru'].includes(u.key) || f.counter > t || f.effects.has('disarm')) return
+    const near = alive(!u.enemy).filter((o) => cellDistance(f, o.fight) <= 1.1)
+    const target = near.find((o) => o.fight.castingSpell || o.fight.channel)
+    if (!target) return
+    f.counter = t + 6
+    f.casts++
+    showCast(u, f.icon, u.key === 'hfoo' ? '盾击' : '肩撞')
+    if (u.key === 'ogru' && f.stars === 3) {
+      f.shield += 120
+      health(f)
+    }
+    for (const a of u.key === 'hfoo' && f.stars === 3 ? near : [target]) {
+      fx('dust', a.fight, 0.5, 155, 0)
+      stun(a.fight, false, f.stars >= 2 ? 0.7 : 0.3)
+    }
+  }
+  function technique(u, v, n) {
+    const f = u.fight,
+      g = v.fight,
+      k = u.key
+    if (f.level < 2) return
+    const allies = alive(u.enemy)
+    if (k === 'ogru' && f.level >= 3 && n === 1) {
+      stun(g, false, 0.6)
+      if (f.stars >= 2) hurt(v, 75, 'normal', true, f)
+    }
+    if (k === 'unec' && f.level >= 3 && n % 3 === 0) sunder(g, 10)
+    if (k === 'otbk' && f.level === 10 && f.effects.has('rage')) {
+      const second = nearest(
+        f,
+        alive(!u.enemy).filter((o) => o !== v && inReach(f, o.fight, f.range))
+      )
+      if (second) hurt(second, f.atk * 0.55, 'normal', true, f)
+    }
+    if (k === 'nhea' && f.level >= 5 && !f.bound && Tactics.raids.has(v.key)) {
+      f.bound = true
+      stop(g, 'root', '束缚', 1.2, f.icon, 'web')
+    }
+    if (((k === 'hrif' && n % 6 === 0) || (k === 'nhea' && n % 4 === 0)) && f.level === 10) {
+      showCast(u, f.icon, '齐射')
+      for (const o of alive(!u.enemy)) {
+        launch(k, f, o.fight, 0.28)
+        later(0.28, () => hurt(o, f.atk * (k === 'hrif' ? 0.65 : 0.45), 'normal', true, f))
+      }
+    }
+    if (k === 'ugho' && f.level >= 3 && n % 2 === 0) {
+      for (const a of alive(!u.enemy))
+        if (a === v || (f.stars === 3 && cellDistance(g, a.fight) <= 1.5))
+          stop(a.fight, 'wound', '重伤', f.stars >= 2 ? 5 : 3, f.icon)
+    }
+    if (k === 'ugho' && f.level === 10 && g.hp <= 0)
+      for (const a of allies) {
+        a.fight.shield += 65
+        health(a.fight)
+      }
+  }
+
   let rage = 0
   function proc(b, u) {
     procs[b.name] = (procs[b.name] || 0) + 1
@@ -112,10 +492,10 @@ function startBattle() {
       if (f.castLabel === label) f.castLabel = null
     })
   }
-  function skillCast(u) {
+  function skillCast(u, name) {
     const f = u.fight
     slow = Math.max(slow, t + 0.3)
-    showCast(u, f.icon, f.skill)
+    showCast(u, f.icon, name || f.skill)
     Sfx.speak(u.key, 'cast')
     // 具体施法者与目标效果交由各技能处理。
   }
@@ -160,6 +540,11 @@ function startBattle() {
   }
   function unmark(f, id) {
     if (f.effects.delete(id)) {
+      if (id === 'taunted') f.lock = 0
+      if (modern && id === 'rage' && f.key === 'otbk' && f.level >= 5) {
+        f.shield += 75
+        health(f)
+      }
       if (id === 'blood' || id === 'rage')
         f.el.classList.toggle('enlarged', f.effects.has('blood') || f.effects.has('rage'))
       recalc(f)
@@ -238,7 +623,7 @@ function startBattle() {
     if (f.cost) f.mp = Math.min(100, f.mp + dt * f.manaRegen)
     if (f.second <= t) {
       f.second++
-      if (f.effects.has('Udea')) heal(u, 9)
+      if (!modern && f.effects.has('Udea')) heal(u, 9)
       if (f.effects.has('stone')) heal(u, 80, f)
       if (u.key === 'ninf')
         for (const v of alive(!u.enemy))
@@ -249,8 +634,8 @@ function startBattle() {
             })
             hurt(v, 28, 'magic', false, f)
           }
-      if (f.effects.has('unholy')) {
-        f.hp = Math.max(1, f.hp - 9)
+      if (f.effects.has('unholy') && !f.effects.get('unholy').free) {
+        f.hp = Math.max(1, f.hp - (modern ? 8 : 9))
         health(f)
       }
     }
@@ -282,14 +667,35 @@ function startBattle() {
       }
   }
   function health(f) {
+    if (modern) f.shield = Math.min(f.shield, Math.round(f.max * 0.35))
     if (f.shield > 0 && !f.effects.has('shield')) mark(f, 'shield', 22, '护盾', '优先抵消伤害，耗尽后失效')
     if (f.shield <= 0) unmark(f, 'shield')
     f.el.querySelector('.bar i').style.width = Math.max(0, (f.hp / f.max) * 100) + '%'
     f.el.querySelector('.bar em').style.width = Math.min(100, (f.shield / f.max) * 100) + '%'
   }
-  function heal(u, n, origin) {
+  function heal(u, n, origin, source) {
     const f = u.fight
-    if (f.hp <= 0) return
+    if (f.hp <= 0 || (modern && (chapter === 0 || finished || f.hp >= f.max))) return
+    if (modern) {
+      if (!source || !source.multipliers?.has(f)) {
+        if (!(f.healWindow > t)) {
+          f.healWindow = t + 2
+          f.healCount = 0
+        }
+        const scale = [1, 0.6, 0.35][Math.min(2, f.healCount++)]
+        if (source) {
+          source.multipliers ??= new Map()
+          source.multipliers.set(f, scale)
+        }
+        n *= scale
+      } else n *= source.multipliers.get(f)
+      if (f.effects.has('wound')) {
+        const loss = Math.min(f.max - f.hp, Math.round(n)) - Math.min(f.max - f.hp, Math.round(n * 0.6))
+        if (loss) note(f.name + '重伤，治疗减少 ' + loss)
+        n *= 0.6
+      }
+      n = Math.round(n)
+    }
     const value = Math.min(f.max - f.hp, n)
     if (origin) origin.healed += value
     f.hp += value
@@ -324,6 +730,10 @@ function startBattle() {
   function fall(u) {
     const f = u.fight
     f.hp = 0
+    if (modern) {
+      release(f)
+      f.channel = null
+    }
     f.target = null
     f.dash = null
     if (f.airborne) {
@@ -377,8 +787,10 @@ function startBattle() {
     }
     let amount = harm(raw, kind === 'magic' ? g.res : kind === 'normal' ? g.armor : 0)
     if (!shared) {
-      if (g.effects.has('rage')) amount = Math.round(amount * 1.4)
-      if (g.effects.has('defend') && source?.range > 1 && kind === 'normal') amount = Math.round(amount * 0.6)
+      if (g.effects.has('rage'))
+        amount = Math.round(amount * (modern && g.key === 'otbk' && g.stars === 3 ? 1.1 : 1.4))
+      if (g.effects.has('defend') && source?.range > 1 && kind === 'normal')
+        amount = Math.round(amount * (modern ? 0.7 : 0.6))
       if (g.effects.has('link')) {
         const others = alive(v.enemy).filter((o) => o !== v && o.fight.effects.has('link'))
         if (others.length) {
@@ -415,6 +827,31 @@ function startBattle() {
     if (source) source.damage += actual
     g.taken += actual
     g.hp -= amount - absorb
+    if (modern && g.hp > 0) {
+      if (actual > 0 && g.effects.get('control')?.art === 'sleep') cleanse(v, 'control')
+      if (absorb && g.shield === 0 && v.key === 'uske' && g.level >= 3 && !g.broken) {
+        g.broken = true
+        const victims = alive(!v.enemy),
+          first = nearest(g, victims)
+        for (const a of victims)
+          if (a === first || (g.stars === 3 && cellDistance(a.fight, g) <= 2))
+            stop(a.fight, 'disarm', '缴械', 1.2, g.icon)
+        const ally = alive(v.enemy)
+          .filter((o) => o !== v)
+          .sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
+        if (g.level >= 5 && ally) {
+          ally.fight.shield += 90
+          health(ally.fight)
+        }
+      }
+      if (g.level === 10 && g.hp < g.max * 0.5 && !g.finalStand) {
+        g.finalStand = true
+        if (v.key === 'uske') g.shield += 150
+        if (v.key === 'ogru')
+          for (const a of alive(v.enemy))
+            mark(a.fight, 'roar', g.icon, '战吼', '攻速 +25%', 4, { speed: 0.25 })
+      }
+    }
     show(
       g,
       (absorb === amount ? '挡 ' : '−') + (amount - absorb || absorb),
@@ -448,7 +885,10 @@ function startBattle() {
           f.souls = (f.souls || 0) + 1
           mark(f, 'souls', 35, '亡魂收割', '本场攻击 +' + f.souls * 9)
         }
-        heal(host, souls.power, f)
+        if (modern) {
+          f.shield += souls.tier === 2 ? 110 : 70
+          health(f)
+        } else heal(host, souls.power, f)
         Sfx.play('deathcoil', 0.43, 0.95, 280)
       }
     }
@@ -462,7 +902,9 @@ function startBattle() {
     art = freeze ? 'chill' : 'daze'
   ) {
     if (g.hp <= 0) return
-    if (g.stun > t + duration) return
+    if (modern && label !== '击飞' && !g.landing) duration = reduced(g, 'control', duration)
+    if (!duration || g.stun > t + duration) return
+    interrupt(g)
     g.stun = t + duration
     mark(g, 'control', image, label, '无法行动', duration, { harmful: true, art })
     g.el.setAttribute('data-control', label)
@@ -474,6 +916,17 @@ function startBattle() {
   }
   function knockUp(g, source, skill) {
     if (g.hp <= 0 || g.invincible > t) return
+    if (modern) {
+      const d = reduced(g, 'control', 1)
+      if (!d) return
+      skill = {
+        ...skill,
+        air: skill.air * d,
+        stun: skill.stun * d,
+        height: skill.height * d,
+        push: g.boss ? 0 : skill.push,
+      }
+    }
     const d = cellDistance(g, source) || 1
     g.airborne = {
       skill,
@@ -499,7 +952,9 @@ function startBattle() {
     camera.update(g.el, g)
     if (p < 1) return
     g.airborne = null
+    g.landing = true
     stun(g, false, skill.stun, '眩晕', skill.icon, skill.art)
+    g.landing = false
     fx('dust', { x: g.x, y: g.y }, 0.56, 180, 0)
     Sfx.play('rockheavybashmetal', 0.33, 0.87, 175)
   }
@@ -508,6 +963,8 @@ function startBattle() {
       el = document.querySelector(`#army [data-unit="${u.id}"]`)
     u.fight = {
       ...st,
+      boss: u.boss,
+      ward: u.items.includes(28),
       ...point(u),
       max: st.hp,
       hp: remaining(u, st.hp),
@@ -544,7 +1001,17 @@ function startBattle() {
       mark(f, 'sunderBlade', f.icon, f.skill, '对中甲目标伤害 +15%', 0, { art: 'sunderBlade' })
     if (u.key === 'nban') mark(f, 'hide', f.icon, f.skill, '首次出手时现身')
   }
-  for (const u of all) u.fight.target = nearest(u.fight, u.enemy ? team : foes)
+  if (modern) {
+    for (const u of all)
+      if (u.key === 'nhea' && u.level >= 3)
+        for (const a of alive(!u.enemy))
+          if (a.fight.effects.has('hide') && inReach(u.fight, a.fight, 3)) {
+            unmark(a.fight, 'hide')
+            a.fight.revealed = true
+            note('侦察箭发现' + a.fight.name)
+          }
+    for (const u of all) retarget(u)
+  } else for (const u of all) u.fight.target = nearest(u.fight, u.enemy ? team : foes)
   if (boon()) Sfx.play('divineshield', 0.52)
   if (boon())
     for (const u of team) {
@@ -616,20 +1083,28 @@ function startBattle() {
     })
   }
   function berserk(f) {
-    mark(f, 'rage', f.icon, f.skill, '攻速 +50% · 受到伤害 +40%', 3, { speed: 0.5, art: 'rage' })
+    mark(
+      f,
+      'rage',
+      f.icon,
+      f.skill,
+      '攻速 +50% · 受到伤害 +' + (modern && f.key === 'otbk' && f.stars === 3 ? 10 : 40) + '%',
+      3,
+      { speed: 0.5, attack: modern && f.key === 'otbk' && f.level >= 3 ? 0.1 : 0, art: 'rage' }
+    )
     f.el.classList.add('enlarged')
   }
-  function resolveRule(u, v, r) {
+  function resolveRule(u, v, r, plan) {
     const f = u.fight,
       g = v.fight,
       side = alive(u.enemy),
       enemies = alive(!u.enemy)
-    const weak = side.reduce(
-      (best, o) => (o.fight.hp / o.fight.max < best.fight.hp / best.fight.max ? o : best),
-      u
-    )
+    const weak =
+      plan && v.enemy === u.enemy
+        ? v
+        : side.reduce((best, o) => (o.fight.hp / o.fight.max < best.fight.hp / best.fight.max ? o : best), u)
     const scale = (value) => spellValue(f, value)
-    const n = scale(r.power)
+    const n = scale(modern ? ({ Ekee: 28, odoc: 35, Udea: 120 }[u.key] ?? r.power) : r.power)
     const hit = (v, amount, kind, heavy) => hurt(v, amount, kind, heavy, f)
     Sfx.play(r.sound, 0.52, 1, 160)
     const spell = (target, size = 156) => fx(r.effect, target, 0.91, size, -38)
@@ -657,12 +1132,13 @@ function startBattle() {
         mark(weak.fight, 'immune', 'AHds', '圣盾术', '免疫全部伤害', healing.immunity)
         fx('shield', weak.fight, healing.immunity, 205, -35)
         fx('heal', weak.fight, 1.32, 220, -53)
-        heal(weak, scale(healing.Hpal), f)
+        heal(weak, scale(modern ? 130 : healing.Hpal), f)
         return
       case 'Hamg': {
         const at = { x: g.x, y: g.y }
         for (const delay of [0, 0.52, 1.04])
           later(delay, () => {
+            if (plan && f.channel !== plan) return
             fx('blizzard', at, 1.02, 312, -50)
             later(0.29, () => {
               for (const o of near(at, 1.7)) {
@@ -677,10 +1153,10 @@ function startBattle() {
         return
       }
       case 'hspt': {
-        const burned = Math.min(20, Math.floor(g.mp))
+        const burned = Math.min(modern ? 15 : 20, Math.floor(g.mp))
         g.mp -= burned
         if (burned) hit(v, burned, 'magic', true)
-        f.shield += 35
+        f.shield += modern ? burned : 35
         health(f)
         fx('feedback', g, 1, 150, -35)
         return
@@ -688,14 +1164,17 @@ function startBattle() {
       case 'hdhw':
         stun(g, false, 1.8, '魔法枷锁', 'Amls', 'shackle')
         fx('CLPB', g, 1.8, 26, -42, f)
-        for (const i of [0, 0.6, 1.2]) later(i, () => hit(v, scale(68), 'magic', true))
+        for (const i of [0, 0.6, 1.2])
+          later(i, () => {
+            if (!plan || f.channel === plan) hit(v, scale(68), 'magic', true)
+          })
         return
       case 'oshm':
       case 'nsth':
         grantBlood(u)
         return
       case 'nnsw': {
-        const a = side.slice().sort((a, b) => a.fight.armor - b.fight.armor)[0].fight
+        const a = plan ? g : side.slice().sort((a, b) => a.fight.armor - b.fight.armor)[0].fight
         mark(a, 'frostArmor', f.icon, f.skill, '护甲 +20 · 减速近战攻击者', 6, {
           art: 'frostArmor',
           armor: 20,
@@ -703,9 +1182,10 @@ function startBattle() {
         return
       }
       case 'nfel': {
-        const amount = Math.min(100, Math.floor(g.mp))
+        const amount = Math.min(modern ? 30 : 100, Math.floor(g.mp))
         g.mp -= amount
         fx('CLPB', g, 0.48, 33, -40, f)
+        if (modern && amount) note(g.name + '被燃烧 ' + amount + ' 魔法')
         fx('manaBurn', g, 0.8, 198, -38)
         if (amount) hit(v, amount, 'magic', true)
         return
@@ -720,7 +1200,10 @@ function startBattle() {
         const net = u.key === 'orai'
         const dur = net ? 1.8 : 1.4
         if (net || !Torch3D.active) fx(r.effect, g, dur, 194, -27)
-        stun(g, false, dur, f.skill, f.icon, net ? null : 'web')
+        if (modern) {
+          stop(g, 'root', '束缚', dur, f.icon, net ? null : 'web')
+          if (net) stop(g, 'disarm', '缴械', 1.4, f.icon)
+        } else stun(g, false, dur, f.skill, f.icon, net ? null : 'web')
         if (net) hit(v, 80, 'normal', true)
         else sunder(g, 10)
         return
@@ -729,7 +1212,12 @@ function startBattle() {
         berserk(f)
         return
       case 'ospw':
-        for (const o of side) {
+        for (const o of modern
+          ? side
+              .slice()
+              .sort((a, b) => cellDistance(a.fight, g) - cellDistance(b.fight, g))
+              .slice(0, 3)
+          : side) {
           const a = o.fight
           mark(a, 'link', f.icon, f.skill, '分摊 30% 伤害', 4, { art: 'link' })
           fx('linkZap', a, 1, 155, -42)
@@ -740,23 +1228,27 @@ function startBattle() {
         return
       case 'Oshd': {
         const pool = side
-          .filter((o) => o.fight.hp < o.fight.max)
+          .filter((o) => o.fight.hp < o.fight.max && (!modern || cellDistance(o.fight, g) <= 2))
           .sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)
           .slice(0, 3)
         pool.forEach((o, i) =>
           later(0.32 * i, () => {
             fx('HWPB', o.fight, 0.52, 46, -35, i ? pool[i - 1].fight : f)
-            heal(o, scale(healing.Oshd * 0.8 ** i), f)
+            heal(o, scale(modern ? 110 * 0.7 ** i : healing.Oshd * 0.8 ** i), f, plan)
           })
         )
         return
       }
       case 'ugho':
         mark(f, 'frenzy', f.icon, f.skill, '攻速 +25%', 2.6, { speed: 0.25 })
+        if (modern) return
         break
       case 'uabo':
         mark(f, 'plague', f.icon, f.skill, '周围敌人受到感染', 3, { art: 'plague' })
-        for (const o of near(f, 1.6)) dot(o, 44, 3, f.skill)
+        for (const o of near(f, 1.6)) {
+          dot(o, 44, 3, f.skill)
+          if (modern) stop(o.fight, 'wound', '重伤', 3, f.icon)
+        }
         return
       case 'uban':
       case 'nmsc':
@@ -764,7 +1256,7 @@ function startBattle() {
         return
       case 'Udre':
         if (enemies.length) {
-          const enemy = strongest(enemies).fight
+          const enemy = modern ? g : strongest(enemies).fight
           stun(enemy, false, 2.4, f.skill, f.icon, 'sleep')
         }
         return
@@ -793,12 +1285,22 @@ function startBattle() {
       }
       case 'emtg':
         for (const o of near(f, 2)) {
-          mark(o.fight, 'taunted', f.icon, '嘲讽', '强制攻击山岭巨人', 2.5, { harmful: true })
+          mark(o.fight, 'taunted', f.icon, '嘲讽', '强制攻击山岭巨人', modern ? 1.8 : 2.5, {
+            harmful: true,
+            source: u,
+          })
           o.fight.target = u
         }
         break
       case 'owyv':
       case 'edry':
+        if (modern) {
+          if (u.key === 'owyv' || f.stars === 3) stop(g, 'wound', '重伤', 3, f.icon)
+          if (u.key === 'edry' && f.level >= 3 && !dispel(g) && f.level >= 5) {
+            const ally = side.find(Tactics.canClean)
+            if (ally) cleanse(ally)
+          }
+        }
         if (u.key === 'edry')
           mark(g, 'slow', 'Aslo', '减速', '攻速 −25% · 移速 −50%', 3, {
             speed: -0.25,
@@ -809,12 +1311,12 @@ function startBattle() {
         dot(v, u.key === 'edry' ? 32 : 52, u.key === 'owyv' ? venomSeconds : 3, f.skill)
         return
       case 'edoc': {
-        const amount = scale(healing.edoc)
+        const amount = scale(modern ? 35 : healing.edoc)
         mark(weak.fight, 'renew', f.icon, f.skill, '每秒恢复 ' + amount + ' 生命', 4, { art: 'renew' })
         const renewal = weak.fight.effects.get('renew')
         for (const delay of [0.5, 1.5, 2.5, 3.5])
           later(delay, () => {
-            if (weak.fight.effects.get('renew') === renewal) heal(weak, amount, f)
+            if (weak.fight.effects.get('renew') === renewal) heal(weak, amount, f, plan)
           })
         return
       }
@@ -844,7 +1346,7 @@ function startBattle() {
         return
     }
     if (u.key === 'Udea') {
-      const restore = weak.fight.hp < weak.fight.max * 0.7
+      const restore = modern ? plan?.kind === '治疗' : weak.fight.hp < weak.fight.max * 0.7
       const receiver = restore ? weak.fight : g
       const flight = receiver === f ? 0 : 0.34
       if (flight) fx('soul', receiver, flight, 165, -45, f)
@@ -869,7 +1371,7 @@ function startBattle() {
       fx('ward', post, 1.65, 162, -18)
       for (const delay of [0, 0.85])
         later(delay, () => {
-          for (const o of alive(u.enemy)) if (cellDistance(o.fight, post) <= 1.5) heal(o, n, f)
+          for (const o of alive(u.enemy)) if (cellDistance(o.fight, post) <= 1.5) heal(o, n, f, plan)
         })
       return
     }
@@ -914,9 +1416,9 @@ function startBattle() {
       const lightning = u.key === 'Ofar'
       let prev = lightning ? f : g
       const pool = enemies.filter((o) => o !== v)
-      for (let i = 0; i < (lightning ? 3 : 2); i++) {
+      for (let i = 0; i < (lightning ? 3 : modern && f.stars < 2 ? 1 : 2); i++) {
         const dest = lightning && !i ? v : nearest(prev, pool)
-        if (!dest) break
+        if (!dest || (modern && (!lightning || i > 0) && cellDistance(dest.fight, prev) > 2)) break
         const origin = prev
         prev = dest.fight
         if (pool.includes(dest)) pool.splice(pool.indexOf(dest), 1)
@@ -924,7 +1426,15 @@ function startBattle() {
           fx(lightning ? 'CLPB' : 'weaponesen', dest.fight, 0.29, lightning ? 42 : 142, -41, origin)
           later(0.22, () => {
             if (lightning) spell(dest.fight, 118)
-            else fx('rifle', dest.fight, 0.34, 98, -40)
+            else if (
+              modern &&
+              f.stars === 3 &&
+              !(f.counter > t) &&
+              (dest.fight.castingSpell || dest.fight.channel)
+            ) {
+              interrupt(dest.fight)
+              f.counter = t + 6
+            } else fx('rifle', dest.fight, 0.34, 98, -40)
             hit(dest, lightning ? n * 0.75 ** i : n, lightning ? 'magic' : 'normal', true)
           })
         })
@@ -937,6 +1447,7 @@ function startBattle() {
           for (const delay of [0, 0.7, 1.4])
             later(delay, () => {
               if (o.fight.hp > 0) {
+                if (modern) stop(o.fight, 'wound', '重伤', 3, f.icon)
                 mark(o.fight, 'plagueHit', f.icon, f.skill, '感染瘟疫', 0.9, {
                   art: 'disease',
                   harmful: true,
@@ -949,6 +1460,7 @@ function startBattle() {
     if (u.key === 'Emoo') {
       enemies.forEach((o, i) =>
         later(i * 0.14, () => {
+          if (plan && f.channel !== plan) return
           fx('moonfall', o.fight, 1.06, 238, -55)
           later(0.4, () => {
             fx('bolt', o.fight, 0.56, 134, -29)
@@ -962,10 +1474,11 @@ function startBattle() {
       fx('tranquility', f, 2.1, 445, -42)
       for (const delay of springWaves)
         later(delay, () => {
-          if (f.hp > 0)
+          if (f.hp > 0 && (!plan || f.channel === plan))
             alive(u.enemy).forEach((o) => {
+              if (modern && cellDistance(o.fight, f) > 3) return
               fx('calm', o.fight, 0.85, 188, -44)
-              heal(o, n, f)
+              heal(o, n, f, plan)
             })
         })
       return
@@ -974,7 +1487,7 @@ function startBattle() {
       case 'guard':
       case 'oath':
         for (const a of r.kind === 'guard' ? [u] : side) {
-          a.fight.shield += n
+          a.fight.shield += modern && u.key === 'uske' ? 95 + (f.stars >= 2 ? 85 : 0) : n
           health(a.fight)
           spell(a.fight)
         }
@@ -1101,7 +1614,10 @@ function startBattle() {
       g = v.fight
     if (n === 1 && f.opening) hurt(v, f.opening, 'normal', true, f)
     if (f.arcane) hurt(v, f.arcane, 'magic', true, f)
-    if (f.leech && f.hp < f.max) heal(u, f.leech, f)
+    if (f.leech && f.hp < f.max && (!modern || !(f.leechAt > t))) {
+      heal(u, f.leech, f)
+      f.leechAt = t + 1
+    }
     if (f.shred && g.hp > 0) sunder(g, f.shred)
     if (n % 3 !== 0) return
     if (f.slow && g.hp > 0) {
@@ -1115,7 +1631,10 @@ function startBattle() {
     }
     if (f.mend) {
       const weak = alive(u.enemy).sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)[0]
-      if (weak) heal(weak, f.mend, f)
+      if (weak && (!modern || (weak.fight.hp < weak.fight.max * 0.55 && !(weak.fight.mendAt > t)))) {
+        heal(weak, modern ? (u.items.includes(25) ? 85 : u.items.includes(38) ? 60 : 45) : f.mend, f)
+        weak.fight.mendAt = t + 5
+      }
     }
   }
   function strike(u, v) {
@@ -1128,22 +1647,33 @@ function startBattle() {
     const restorative = healingSkills.has(k)
     const canBuff = !['oshm', 'nsth'].includes(k) || alive(u.enemy).some((o) => !o.fight.effects.has('blood'))
     const passive = ['ogru', 'ntrg', 'ninf', 'ugar'].includes(k)
-    const heavy = passive
-      ? false
-      : f.cost
-        ? canBuff &&
-          f.mp >= f.cost &&
-          t >= f.skillReady &&
-          (!restorative || alive(u.enemy).some((a) => a.fight.hp < a.fight.max * healTrigger))
-        : k === 'hspt'
-          ? true
-          : rule
-            ? rule.every
-              ? n % rule.every === 0
-              : n === 1
-            : (n === 1 && ['hfoo', 'hkni', 'nwld'].includes(k)) ||
-              (n % 3 === 0 && ['hsor', 'hrif', 'nggr', 'nogr', 'ohun'].includes(k)) ||
-              (n % 2 === 0 && ['hmpr', 'nfsp', 'nhrw', 'nhea'].includes(k))
+    const heavy =
+      modern && (f.cost || k === 'nfel' || (Training.lines[k] && f.level < 2))
+        ? false
+        : modern && k === 'hrif'
+          ? n % (f.stars === 3 ? 2 : 3) === 0
+          : modern && k === 'otbk'
+            ? n % (f.stars >= 2 ? 2 : 3) === 0
+            : modern && k === 'edry'
+              ? n % (f.level === 10 ? 1 : f.stars >= 2 ? 2 : 3) === 0
+              : modern && k === 'esen' && f.level === 10
+                ? true
+                : passive
+                  ? false
+                  : f.cost
+                    ? canBuff &&
+                      f.mp >= f.cost &&
+                      t >= f.skillReady &&
+                      (!restorative || alive(u.enemy).some((a) => a.fight.hp < a.fight.max * healTrigger))
+                    : k === 'hspt'
+                      ? true
+                      : rule
+                        ? rule.every
+                          ? n % rule.every === 0
+                          : n === 1
+                        : (n === 1 && ['hfoo', 'hkni', 'nwld'].includes(k)) ||
+                          (n % 3 === 0 && ['hsor', 'hrif', 'nggr', 'nogr', 'ohun'].includes(k)) ||
+                          (n % 2 === 0 && ['hmpr', 'nfsp', 'nhrw', 'nhea'].includes(k))
     if (f.effects.has('hide')) unmark(f, 'hide')
     f.casting = heavy
     f.swingAt = t
@@ -1167,9 +1697,9 @@ function startBattle() {
       show(g, '未命中', 'shield')
       return
     }
-    if (k === 'hfoo' && n === 1) {
-      mark(f, 'defend', 'Adef', '举盾防御', '远程普攻伤害 −40%', 4)
-      f.shield += 140
+    if (k === 'hfoo' && n === 1 && (!modern || f.level >= 2)) {
+      mark(f, 'defend', 'Adef', '举盾防御', modern ? '远程普攻伤害 −30%' : '远程普攻伤害 −40%', 4)
+      f.shield += modern ? 85 : 140
       health(f)
       fx('guard', f, 0.8, 162)
       Sfx.play('defend', 0.57)
@@ -1228,7 +1758,13 @@ function startBattle() {
       })
     }
     later(ice ? 0.58 : ranged ? windup + flight : meleeHit, () => {
-      if (f.hp <= 0 || f.stun > t || f.effects.has('stone')) return
+      if (
+        f.hp <= 0 ||
+        f.stun > t ||
+        f.effects.has('stone') ||
+        (modern && (finished || f.effects.has('disarm')))
+      )
+        return
       const victims = alive(!u.enemy)
       const connected = g.hp > 0
       if (ice) {
@@ -1265,15 +1801,20 @@ function startBattle() {
           n === 1 && k === 'hkni'
             ? 3
             : k === 'hrif' && heavy
-              ? 2
+              ? modern && f.stars === 1
+                ? 1.5
+                : 2
               : k === 'nwld' && (n === 1 || n % 5 === 0)
                 ? 2
                 : 1
-        const before = g.hp
+        const before = g.hp,
+          hadShield = g.shield > 0
         if (!aid)
           hit(
             v,
-            f.atk * mult * (k === 'hkni' && g.armor >= 10 && g.armor <= 24 ? 1.15 : 1),
+            (f.atk * mult * (modern && k === 'ugho' && f.level >= 5 && g.effects.has('wound') ? 1.25 : 1) +
+              (modern && k === 'hrif' && heavy && hadShield && f.level >= 3 ? 70 : 0)) *
+              (k === 'hkni' && g.armor >= 10 && g.armor <= 24 ? 1.15 : 1),
             k === 'hrif' && heavy
               ? 'true'
               : ['hsor', 'nfsp', 'hmpr', 'nhrw'].includes(k)
@@ -1281,6 +1822,13 @@ function startBattle() {
                 : 'normal',
             mult > 1
           )
+        if (modern && connected && !aid) {
+          technique(u, v, n)
+          if (k === 'hrif' && f.level >= 5 && hadShield && !g.shield && g.hp > 0) {
+            launch(k, f, g, 0.26)
+            later(0.26, () => hit(v, f.atk * 0.65))
+          }
+        }
         if (!ranged && connected && !aid) {
           if (g.effects.has('spikes') && before > g.hp) {
             fx('thorns', g, 0.34, 165, -32)
@@ -1320,7 +1868,7 @@ function startBattle() {
         if (k === 'nhrw' && heavy) Sfx.play('faeriefire', 0.53)
         if (k === 'nhrw' && heavy)
           mark(g, 'faerie', f.icon, f.skill, '护甲 −18', 6, { armor: -18, art: 'faerie', harmful: true })
-        if (k === 'nhea') {
+        if (k === 'nhea' && (!modern || f.level >= 2)) {
           const extra = nearest(
             f,
             victims.filter((o) => o !== v && inReach(f, o.fight, f.range))
@@ -1329,7 +1877,8 @@ function startBattle() {
             launch(k, f, extra.fight, 0.28)
             later(0.28, () => {
               impact(k, extra.fight)
-              hit(extra, f.atk * 0.65)
+              hit(extra, f.atk * (modern && f.stars < 2 ? 0.45 : 0.65))
+              if (modern && f.stars === 3) sunder(extra.fight, 10)
             })
           }
         }
@@ -1350,7 +1899,7 @@ function startBattle() {
       }
       if (connected) {
         if (f.cost) f.mp = Math.min(100, f.mp + 8)
-        if (f.effects.has('Udre')) heal(u, Math.round(f.atk * 0.18), f)
+        if (f.effects.has('Udre')) heal(u, Math.round(f.atk * (modern ? 0.1 : 0.18)), f)
         bondHit(u, v)
         itemHit(u, v, n)
       }
@@ -1378,7 +1927,10 @@ function startBattle() {
     for (const u of all) if (u.fight.airborne) updateFlight(u.fight)
     for (let i = actions.length - 1; i >= 0; i--) if (actions[i].time <= t) actions.splice(i, 1)[0].f()
     if (t >= pulse && !finished) {
-      if (chapter === 1) {
+      if (modern && chapter === 1 && pulse === 6) {
+        for (const u of all) if (u.fight.hp < u.fight.max * 0.5) heal(u, Math.round(u.fight.max * 0.04))
+      }
+      if (!modern && chapter === 1) {
         for (const u of all) if (u.fight.hp < u.fight.max * 0.7) heal(u, Math.round(u.fight.max * 0.03))
       }
       const eruption = chapter === 2 && foes.some((u) => u.boss && u.fight.raged && u.fight.hp > 0)
@@ -1388,7 +1940,17 @@ function startBattle() {
           Sfx.play('fireball', 0.36)
           hurt(o, eruption ? 58 : 38, 'true')
         })
-      if (pulse === 3 && buff === '支援') alive(false).forEach((o) => heal(o, 95))
+      if (pulse === 3 && buff === '支援') {
+        if (modern)
+          for (const o of alive(false)
+            .sort((a, b) => a.fight.hp / a.fight.max - b.fight.hp / b.fight.max)
+            .slice(0, 2)) {
+            o.fight.shield += 55
+            health(o.fight)
+            fx('shield', o.fight, 0.9, 132, -50)
+          }
+        else alive(false).forEach((o) => heal(o, 95))
+      }
       pulse += eruption ? 2 : 3
     }
     for (const u of all) {
@@ -1408,22 +1970,59 @@ function startBattle() {
         camera.update(f.el, f)
         if (p === 1) f.dash = null
       }
+      if (modern) counter(u)
       if (f.animUntil > t) continue
+      if (modern && cast(u)) continue
       f.el.classList.remove('attack')
-      if (!f.target || f.target.fight.hp <= 0) f.target = nearest(f, alive(!u.enemy))
+      if (modern) {
+        if (!f.target || f.target.fight.hp <= 0 || f.lock <= t) retarget(u)
+      } else if (!f.target || f.target.fight.hp <= 0) f.target = nearest(f, alive(!u.enemy))
       if (!f.target) continue
       const g = f.target.fight
       const canStrike = inReach(f, g, attackRange(f, f.num))
       f.el.style.setProperty('--dir', g.x > f.x ? 1 : -1)
-      if (!canStrike && t > 0.58) {
-        const speed = u.key === 'hkni' && !f.num ? 55 : u.key === 'nwld' ? 32 : 20
-        const a = Math.min(1, (speed * f.move * dt) / dist(g, f))
-        f.x += (g.x - f.x) * a
-        f.y += (g.y - f.y) * a
+      if (!canStrike && t > 0.58 && !f.effects.has('root')) {
+        const speed =
+          modern && f.intercept && !f.num ? 25 : u.key === 'hkni' && !f.num ? 55 : u.key === 'nwld' ? 32 : 20
+        let dest = g
+        // 突袭从最近的外侧空隙绕行，不能直穿挡路者。
+        if (
+          modern &&
+          !f.num &&
+          Tactics.raids.has(u.key) &&
+          !f.intercept &&
+          !f.revealed &&
+          !f.effects.has('taunted')
+        ) {
+          const wall = alive(!u.enemy).find(
+            (o) =>
+              o !== f.target &&
+              Math.abs(o.fight.x - f.x) < 10 &&
+              (o.fight.y - f.y) * (g.y - o.fight.y) > 0 &&
+              Math.abs(o.fight.y - f.y) < 17
+          )
+          if (wall) {
+            const x = f.x + (f.x < 50 ? -1 : 1) * 13
+            if (
+              x < 7 ||
+              x > 93 ||
+              alive(!u.enemy).some(
+                (o) => Math.abs(o.fight.x - x) < 9 && Math.abs(o.fight.y - wall.fight.y) < 10
+              )
+            ) {
+              f.target = wall
+              f.intercept = wall
+              dest = wall.fight
+            } else dest = { x, y: f.y }
+          }
+        }
+        const a = Math.min(1, (speed * f.move * dt) / dist(dest, f))
+        f.x += (dest.x - f.x) * a
+        f.y += (dest.y - f.y) * a
         f.el.classList.add('walk')
       } else {
         f.el.classList.remove('walk')
-        if (t >= f.cd && canStrike) strike(u, f.target)
+        if (t >= f.cd && canStrike && !f.effects.has('disarm')) strike(u, f.target)
       }
       // 相邻单位略微让开，避免血条与技能反馈完全重合。
       for (const other of alive(u.enemy)) {
@@ -1440,6 +2039,7 @@ function startBattle() {
       const won = !alive(true).length && alive(false).length > 0
       const report = {
         procs,
+        events,
         duration: Math.round(t),
         timedOut: finished >= 65,
         units: team

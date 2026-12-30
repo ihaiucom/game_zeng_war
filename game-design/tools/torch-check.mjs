@@ -50,7 +50,8 @@ const sim = vm.createContext({
   },
   requestAnimationFrame: (f) => (sim.frame = f),
 })
-for (const script of ['roster', 'factions', 'road']) vm.runInContext(source(script), sim)
+for (const script of ['roster', 'factions', 'road', 'training', 'tactics'])
+  vm.runInContext(source(script), sim)
 sim.WarFX.weapons = vm.runInContext('(()=>{' + source('warfx') + '\nreturn WarFX.weapons})()', sim)
 vm.runInContext(
   `let party,foes,mode,pick,chapter,advance=false,runToken=0
@@ -513,10 +514,139 @@ console.log(
   Object.keys(assets.missiles).length,
   '组投射物映射'
 )
+// 以上用例覆盖旧档。以下切换到正式成长规则，直接调用游戏内招募、成长和选敌。
+sim.Adventure.modern = () => true
+const { Training, Tactics } = vm.runInContext('({Training,Tactics})', sim)
+{
+  const xp = {}
+  const healing = new Set(['hmpr', 'nfsp', 'odoc', 'edoc', 'Udea', 'Ekee', 'Oshd', 'Hpal'])
+  for (const f of factions) {
+    const initial = Training.start(f, 63)
+    assert.equal(new Set(initial.map((o) => o.key)).size, 5)
+    assert(!initial.some((o) => healing.has(o.key)))
+    for (let i = 0; i < 200; i++) {
+      const n = { kind: 'fight', seed: i * 13711 }
+      const cards = Training.draw(n, initial, f, 0, 0)
+      assert.equal(new Set(cards).size, 3)
+      assert(cards.every((k) => Training.lines[k] && !healing.has(k)))
+      for (const enemy of Training.enemies(
+        { kind: 'fight', formation: i % 7, row: i % 9, seed: n.seed },
+        0,
+        1
+      ))
+        assert(!healing.has(enemy.key))
+    }
+  }
+  const troops = Array.from({ length: 9 }, (_, i) =>
+    Training.student(i + 1, 'hfoo', i < 2 ? i : -1, xp, [i === 0 ? 0 : 1])
+  )
+  Training.train(troops, xp)
+  assert.equal(xp.hfoo, 10)
+  assert(troops.every((o) => o.level === 2))
+  assert(!Training.canFuse(troops[0], troops))
+  Training.train(troops, xp)
+  assert.equal(Training.student(50, 'hfoo', -1, xp).level, 3)
+  const stars = []
+  for (let j = 0; j < 9; j += 3) {
+    const set = troops.slice(j, j + 3)
+    assert(!Training.canFuse(set[0], [set[0], set[1], { ...set[2], level: 2 }]))
+    assert(!Training.canFuse(set[0], [set[0], set[1], { ...set[2], rank: 2 }]))
+    assert(Training.merge(set[0], set))
+    assert.equal(set[0].rank, 2)
+    stars.push(set[0])
+  }
+  const leader = stars[0]
+  assert(!Training.merge(leader, stars))
+  for (let i = 0; i < 6; i++) Training.train(stars, xp)
+  assert.equal(leader.level, 6)
+  assert(Training.merge(leader, stars))
+  assert.equal(leader.rank, 3)
+  assert(!Training.retrain(leader, 'hmpr'))
+  assert(Training.retrain(leader, 'hkni'))
+  assert(!Training.retrain(leader, 'hspt'))
+  assert.equal(Training.keyOf(leader), 'hfoo')
+  const hero = Training.draw({ kind: 'elite', seed: 6 }, [leader], factions[0], 2, 0).find((k) =>
+    Training.heroes.has(k)
+  )
+  assert(Training.canLead(leader, hero))
+  assert(
+    !Training.draw({ kind: 'elite', seed: 6 }, [leader], factions[0], 2, 1).some((k) =>
+      Training.heroes.has(k)
+    )
+  )
+  assert(!gear.some((g, i) => (g.mend || g.leech) && Training.limitGear(i, 0)))
+}
+function trained(id, k, pos, lv = 8, rank = 3) {
+  return { ...unit(id, k, pos), level: lv, rank }
+}
+{
+  const shield = trained(1, 'hfoo', 10),
+    rifle = trained(2, 'hrif', 16)
+  assert.equal(Tactics.guard(rifle, [shield, rifle]), shield)
+  shield.pos = 0
+  assert.equal(Tactics.guard(rifle, [shield, rifle]), undefined)
+  const mage = trained(3, 'Hamg', 15),
+    foe = { ...trained(102, 'ndqn', 15), enemy: true }
+  assert.equal(Tactics.spell(foe, [shield, mage], [foe], 2, true).kind, '沉默')
+  mage.pos = 17
+  assert.notEqual(Tactics.spell(foe, [shield, mage], [foe], 2, true)?.o, mage)
+  shield.pos = 3
+  assert.equal(Tactics.spell(foe, [shield], [foe], 2).kind, '灼魂锁链')
+  const scout = trained(4, 'nhea', 15, 3, 1)
+  const thief = { ...dummy(103, 15), key: 'nban' }
+  assert(Tactics.intent(thief, [scout, mage]).revealed)
+  probe([scout, mage], [thief], () => thief.fight.revealed)
+  assert(!thief.fight.effects.has('hide'))
+  for (const level of [2, 3]) {
+    const brute = trained(1, 'ogru', 3, level, 1)
+    const victim = dummy(101, 15)
+    probe([brute], [victim], () => victim.fight.taken > 0)
+    assert.equal(victim.fight.effects.has('control'), level === 3)
+  }
+}
+for (const key of Object.keys(roster)) {
+  const u = trained(1, key, 3),
+    a = trained(2, 'ogru', 2)
+  u.life = 0.42
+  a.life = 0.38
+  const enemies = [dummy(101, 14), dummy(102, 15)]
+  assert(Tactics.profile(u).tag, key)
+  probe(
+    [u, a],
+    enemies,
+    () => {
+      for (const v of [u, a, ...enemies]) {
+        const f = v.fight
+        assert(Number.isFinite(f.hp + f.mp + f.atk + f.shield + f.spent) && f.mp >= 0 && f.mp <= 100, key)
+      }
+      return u.fight.now > 9
+    },
+    1
+  )
+}
+{
+  for (const protectedMage of [false, true]) {
+    const a = trained(1, 'Hamg', 3)
+    if (protectedMage) a.items[0] = 28
+    const demon = { ...dummy(101, 15), key: 'ndqn' }
+    let started = false
+    probe([a], [demon], () => {
+      if (!started) {
+        started = true
+        a.fight.mp = demon.fight.mp = 100
+        a.fight.checkAt = demon.fight.checkAt = 0
+      }
+      return protectedMage ? !a.fight.ward : a.fight.effects.has('silence') && !a.fight.castingSpell
+    })
+    assert.equal(a.fight.effects.has('silence'), !protectedMage)
+  }
+}
+console.log('成长、双向选敌、打断与护符回归通过 · 71 种实战')
+
 function journey(f, seed, d, lane, trace = false) {
-  const lines = f.lines
-  const roots = lines.map((l) => l[0])
-  let army = campaignParty(f, seed)
+  const xp = {}
+  const roots = Training.bases(f)
+  let army = Training.start(f, seed)
   let serial = 10,
     gold = 60,
     limit = 3,
@@ -527,22 +657,22 @@ function journey(f, seed, d, lane, trace = false) {
     fallen = 0,
     heroes = 0
   const inventory = [0, 1, 2, 3]
-  const rank = (o) => roster[o.key].stars
+  const rank = Training.rank
   const ranged = (o) => roster[o.key].range > 1
-  const count = (k) => army.filter((o) => o.key === k).length
+  const count = (k) => army.filter((o) => o.key === k && o.rank === 1).length
   for (let c = 0; c < 3; c++) {
     const route = Road.build(seed, c)
     let n = route[0]
     while (n) {
-      const enemy = Road.enemies(n, c, d)
+      const enemy = Training.enemies(n, c, d)
       if (enemy.length) {
-        for (const u of [...army]) {
-          if (!army.includes(u) || !roster[u.key].next || count(u.key) < 3) continue
-          const same = army.filter((o) => o.key === u.key).slice(0, 3)
-          u.life = same.reduce((sum, o) => sum + o.life, 0) / 3
-          u.key = roster[u.key].next[u.key === 'esen' ? 1 : 0]
-          army = army.filter((o) => !same.slice(1).includes(o))
-        }
+        for (let tier = 1; tier <= 2; tier++)
+          for (const u of [...army]) {
+            if (!army.includes(u) || rank(u) !== tier || !Training.canFuse(u, army)) continue
+            const same = [u, ...army.filter((o) => o !== u && Training.matching(u, o))].slice(0, 3)
+            assert(Training.merge(u, same))
+            army = army.filter((o) => o === u || !same.includes(o))
+          }
         army.sort((a, b) => rank(b) - rank(a) || b.life - a.life)
         const tanks = army.filter((o) => !ranged(o)),
           others = army.filter((o) => ranged(o))
@@ -594,32 +724,38 @@ function journey(f, seed, d, lane, trace = false) {
           console.log(c + 1, n.row + 1, n.kind, report.units.map((o) => o.key + ' ' + o.left).join(' '), gold)
         const size = army.length
         report.victory = won
+        if (c === 0) assert(report.units.every((o) => o.healed === 0))
         army = settleWounds(army, report)
+        if (won) Training.train(army, xp)
         fallen += size - army.length
         if (!won) return { steps: c * 10 + n.row, fallen, heroes }
         gold += Road.bounty(n)
         shield = 0
         if ([1, 4, 9].includes(++wins)) limit++
         if (c === 2 && n.kind === 'boss') break
-        const choices = Road.offers(n, army, f)
+        const choices = Training.draw(n, army, f, c, heroes)
         const value = (k) =>
-          roster[k].stars * 5 + (count(k) === 2 ? 4 : count(k) === 1 ? 2 : 0) + (roots.includes(k) ? 0.5 : 0)
+          (Training.heroes.has(k) ? 100 : 0) +
+          (count(k) >= 2 ? 7 : count(k) === 1 ? 4 : 0) +
+          (roots.includes(k) ? 0.5 : 0) +
+          army.filter((o) => o.key === k && o.rank === 2).length * 2
         const k = choices.sort((a, b) => value(b) - value(a))[0]
-        if (roster[k].stars === 3) {
-          const src = army.find((o) => Road.canPromote(o) && roster[o.key].hero === k)
+        if (Training.heroes.has(k)) {
+          const src = army.find((o) => Training.canLead(o, k))
           assert.ok(src)
+          src.trainingKey = Training.keyOf(src)
           src.key = k
           heroes++
         } else {
           if (army.length >= team.length + 6) army.pop()
-          army.push(unit(serial++, k, -1))
+          army.push(Training.student(serial++, k, -1, xp))
         }
       } else if (n.kind === 'camp') {
         if (army.some((o) => o.life < 0.65)) army.forEach((o) => restoreLife(o, 1))
         else if (n.row === 2)
           inventory.push(
             Road.shuffled(
-              lootPool.filter((k) => !inventory.includes(k)),
+              lootPool.filter((k) => !inventory.includes(k) && Training.limitGear(k, c)),
               Road.random(n.seed)
             )[0]
           )
@@ -640,7 +776,7 @@ function journey(f, seed, d, lane, trace = false) {
         }
       } else {
         const k = Road.shuffled(
-          lootPool.filter((k) => !inventory.includes(k)),
+          lootPool.filter((k) => !inventory.includes(k) && Training.limitGear(k, c)),
           Road.random(n.seed)
         )[0]
         const price = n.kind === 'cache' ? 0 : gear[k].quality === 'legend' ? 150 : 95

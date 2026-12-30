@@ -313,11 +313,11 @@ const Road = (() => {
     return shuffled(cards, r)
   }
   // 图鉴和地图预览复用战斗的阵型生成器，展示标准难度的实际配装样本。
-  function catalog(c) {
+  function catalog(c, spawn = enemies) {
     const units = [],
       seen = new Set()
     function group(kind, row, formation, seed) {
-      for (const u of enemies({ kind, row, formation, seed }, c, 1)) {
+      for (const u of spawn({ kind, row, formation, seed }, c, 1)) {
         const label = u.key + '-' + (u.leader ? kind : 'fight')
         if (seen.has(label)) continue
         seen.add(label)

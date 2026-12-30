@@ -27,7 +27,9 @@ const scripts = new Set([
   'road.js',
   'roster.js',
   'skirmish.js',
+  'tactics.js',
   'terrain.js',
+  'training.js',
   'warfx.js',
 ])
 

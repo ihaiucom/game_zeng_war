@@ -117,7 +117,7 @@ function btn(action, label, cls = '', attrs = '') {
 }
 function bondNote(f, compact = false) {
   const b = f.bond
-  return `<div class="bond-note ${f.id}">${icon(b.image)}<span><b>${b.name} · 2 / 4 人</b>${compact ? b.tag : b.text(b.values.join(' / '))}</span></div>`
+  return `<div class="bond-note ${f.id}">${icon(b.image)}<span><b>${b.name} · 2 / 4 人</b>${compact ? b.tag : Training.modern() && b.name === '亡魂收割' ? '每次阵亡，生命比例最低的不死族获得 70 / 110 护盾和 9 攻击，攻击最多叠四层。' : b.text(b.values.join(' / '))}</span></div>`
 }
 function bondBar(hint) {
   const groups = formationBonds(deployed()).filter((b) => b.tier)
@@ -151,7 +151,7 @@ function bondsTip() {
       .map(
         (b) => `<div class="tactic ${b.id} ${b.tier ? 'lit' : ''}">
   <header>${icon(b.image)}<strong>${b.race} · ${b.name}</strong><b>${b.members.length} 人 · ${['未激活', '已激活', '已强化'][b.tier]}</b></header>
-  <p>${b.text(b.values.join(' / '))}</p>
+  <p>${Training.modern() && b.name === '亡魂收割' ? '每次阵亡，生命比例最低的不死族获得 70 / 110 护盾和 9 攻击，攻击最多叠四层。' : b.text(b.values.join(' / '))}</p>
   ${b.members.length ? '<div>' + b.members.map((o) => model(o.key)).join('') + '</div>' : ''}</div>`
       )
       .join('') +
@@ -159,7 +159,7 @@ function bondsTip() {
   )
 }
 function stars(u) {
-  return `<span class="stars">${sym('star').repeat(roster[u.key].stars)}</span>`
+  return `<span class="stars">${sym('star').repeat(Training.rank(u))}</span>`
 }
 let chapter,
   party,
@@ -181,8 +181,9 @@ const deployed = () => party.filter((u) => u.pos >= 0)
 const wearer = (i) => [...party, ...foes].find((u) => u.items.includes(i))
 const bag = () => kit.filter((i) => !wearer(i))
 const title = (u) => roster[u.key].name
-const copies = (u) => party.filter((o) => o.key === u.key)
-const ready = (u) => !u.enemy && roster[u.key].next && copies(u).length >= 3
+const copies = (u) => party.filter((o) => (Training.modern() ? Training.matching(u, o) : o.key === u.key))
+const ready = (u) =>
+  Training.modern() ? Training.canFuse(u, party) : !u.enemy && roster[u.key].next && copies(u).length >= 3
 const where = (u) =>
   u.enemy
     ? '敌方 Lv.' + u.level
@@ -288,7 +289,11 @@ function render() {
   phone.className = mode
   const who = wearer(0)
   const effect =
-    who && who.pos >= 0 ? torch[roster[who.key].role] : who ? '候补持有 · 尚未生效' : '未佩戴 · 点击分配'
+    who && who.pos >= 0
+      ? Training.torchText(roster[who.key].role)
+      : who
+        ? '候补持有 · 尚未生效'
+        : '未佩戴 · 点击分配'
   $('hud').innerHTML = `<div class="top">
  ${btn('map', '<img src="art/leader.webp" alt="远征队长"><b>Lv.' + limit + '</b>', 'avatar')}
  <div class="heading">
@@ -380,13 +385,14 @@ function unitBodyHeight(u, compact) {
   return height * (compact ? 0.835 : 1)
 }
 function growth(u) {
+  if (Training.modern()) return 1 + 0.09 * (Training.rank(u) - 1) + 0.009 * ((u.level || 1) - 1)
   return u.enemy ? 1 + 0.025 * Math.min(4, u.level - 1) : 1 + 0.22 * (roster[u.key].stars - 1)
 }
 function proportions(u) {
   const rank = growth(u)
   if (u.enemy) return `--growth:${rank}`
   const [h, cx, feet] = (classicModels() ? classicBounds : bounds)[u.key] || [0.55, 0.5, 0.78]
-  const size = (roster[u.key].stars === 1 ? 72 : 94) / h
+  const size = (Training.rank(u) === 1 ? 72 : 94) / h
   return `--growth:${rank};--size:${(0.57 * rank) / h};--center:${-cx * 100}%;--feet:${100 * (1 - feet)}%;--portrait:${size}%;--base:${4 - (1 - feet) * size}%`
 }
 function pawn(u) {
@@ -398,16 +404,16 @@ function pawn(u) {
    'unit:' + id,
    `<i class="shadow"></i><i class="sprite ${key}" style="${Torch3D.supported ? '' : 'background-image:url(' + unitArt(key, '-moves') + ')'}"></i>
  <span class="bar"><i style="width:${100 * (u.life ?? 1)}%"></i><em></em></span>
- ${roster[key].cost ? `<span class="mana-line" style="--cost:${roster[key].cost}%"><i style="transform:scaleX(${Math.min(1, stats(u).mana / 100)})"></i></span>` : ''}
+ ${stats(u).cost ? `<span class="mana-line" style="--cost:${stats(u).cost}%"><i style="transform:scaleX(${Math.min(1, stats(u).mana / 100)})"></i></span>` : ''}
  <span class="effects"></span>
- ${enemy ? `<span class="foe-lv">Lv.${u.level}</span>` : ''}${enemy && mode === 'prep' ? intentLabel(u) : !enemy ? `<span class="name${deployed().some((v) => v !== u && Math.abs(v.pos - u.pos) === 1 && Math.floor(v.pos / 6) === Math.floor(u.pos / 6)) ? ' packed' : ''}">${stars(u)}${title(u)}</span>` : ''}${ready(u) && mode === 'prep' ? '<span class="upmark">' + sym('up') + '</span>' : ''}`,
+ ${enemy ? `<span class="foe-lv">Lv.${u.level}${Training.modern() ? ' ' + '★'.repeat(Training.rank(u)) : ''}</span>` : Training.modern() && mode === 'prep' ? `<span class="ally-level">Lv.${u.level}</span>` : ''}${enemy && mode === 'prep' ? intentLabel(u) : !enemy ? `<span class="name${deployed().some((v) => v !== u && Math.abs(v.pos - u.pos) === 1 && Math.floor(v.pos / 6) === Math.floor(u.pos / 6)) ? ' packed' : ''}">${stars(u)}${title(u)}</span>` : ''}${ready(u) && mode === 'prep' ? '<span class="upmark">' + sym('up') + '</span>' : ''}`,
    'person',
    `aria-label="${ownerText(u)}"`
  )}
  <i class="stand-in"><span>${sym(roster[key].range === 1 ? 'armor' : 'atk')}</span><img alt="" data-fallback="${unitArt(key)}"></i>${worn(u)}</div>`
 }
 function reserve(u) {
-  return `<div class="reserve-body" data-unit="${u.id}" style="${proportions(u)}">${btn('unit:' + u.id, model(u.key) + (u.life < 1 ? `<span class="wound-meter"><i style="width:${100 * u.life}%"></i></span>` : '') + (roster[u.key].stars > 1 ? stars(u) : '') + (ready(u) ? '<span class="upmark">' + sym('up') + '</span>' : ''), 'person', `aria-label="${ownerText(u)}"`)}${worn(u)}</div>`
+  return `<div class="reserve-body" data-unit="${u.id}" style="${proportions(u)}">${btn('unit:' + u.id, model(u.key) + (u.life < 1 ? `<span class="wound-meter"><i style="width:${100 * u.life}%"></i></span>` : '') + (Training.rank(u) > 1 ? stars(u) : '') + (ready(u) ? '<span class="upmark">' + sym('up') + '</span>' : ''), 'person', `aria-label="${ownerText(u)}"`)}${worn(u)}</div>`
 }
 function worn(u) {
   return `<div class="worn">${u.items
@@ -493,14 +499,17 @@ function drawPanel() {
   } else if (k === 'book' || k === 'folio' || k === 'relic' || k === 'reform') {
     ;({ heading, body } = Handbook.page(k, a, b))
   } else if (k === 'unit' || k === 'inspect') {
-    const u = k === 'unit' ? byId(a) : unit(0, a, null)
+    const u = k === 'unit' ? byId(a) : Adventure.recruitUnit(0, a, null)
     heading = k === 'inspect' ? '招募详情' : u.enemy ? '敌方情报' : '单位详情'
     body = unitTip(u, k === 'inspect')
   } else if (k === 'upgrade') {
-    heading = '选择升星方向'
+    heading = Training.modern() ? '合成升星' : '选择升星方向'
     body = upgradeTip(byId(a))
+  } else if (k === 'career') {
+    heading = '选择转职'
+    body = Training.retrainTip(byId(a))
   } else if (k === 'reveal') {
-    heading = '升星成功'
+    heading = Training.modern() && b.key !== byId(a).key ? '转职成功' : '升星成功'
     body = revealTip(byId(a), b)
   } else if (k === 'all') {
     heading = '装备总览'
@@ -641,7 +650,7 @@ function unitTip(u, inspect) {
   return `<div class="showcase">
  ${!inspect ? '<div class="slot-stack"><small>装备</small>' + slots(u) + '</div>' : ''}
  ${model(u.key)}<span class="tag">${status}</span>
- <div class="hero-title">${u.enemy ? '' : stars(u)}${title(u)}</div>
+ <div class="hero-title">${u.enemy && !Training.modern() ? '' : stars(u)}${title(u)}</div>
  </div>
  ${role(t)}<small class="purpose">${roleInfo[t.role]}${hp}</small>
  ${effectsTip(u.fight)}
@@ -649,7 +658,9 @@ function unitTip(u, inspect) {
  ${active ? Adventure.treatment(u) : ''}
  ${attrGrid(t, promotion ? stats(promotion) : inspect ? null : baseStats(u))}
  ${promotion ? '<small class="key">相较 ' + ownerText(promotion) + '，保留原有装备</small>' : u.fight ? '<small class="key">当前战斗属性，已计入装备与临时效果</small>' : !inspect && u.items.some((i) => i !== null) ? '<small class="key">绿色为装备加成，已计入总值</small>' : ''}
- ${skill(t)}
+ ${Training.record(promotion ? { ...promotion, key: u.key, trainingKey: Training.keyOf(promotion) } : u)}
+ ${Training.modern() && Training.lines[u.key] ? (t.cost ? `<p class="cost">耗蓝 ${t.cost} · 冷却 ${t.cooldown} 秒 · 命中回蓝 8</p>` : '') : skill(t)}
+ ${Training.modern() ? Tactics.tip(u) : ''}
  ${
    !u.enemy && t.faction
      ? bondNote(
@@ -669,13 +680,13 @@ function unitTip(u, inspect) {
      : ''
  }
  ${!inspect && !u.enemy && Adventure.enabled ? '<div class="purpose">' + Adventure.buffs() + '</div>' : ''}
- ${t.hero && !u.enemy ? `<div class="purpose">${owned ? '上阵获胜 ' + Math.min(4, u.merit || 0) + '/4' : '上阵获胜 4 场'} · 晋升${roster[t.hero].name}</div>` : ''}
+ ${!Training.modern() && t.hero && !u.enemy ? `<div class="purpose">${owned ? '上阵获胜 ' + Math.min(4, u.merit || 0) + '/4' : '上阵获胜 4 场'} · 晋升${roster[t.hero].name}</div>` : ''}
  ${u.enemy && mode === 'prep' ? intentText(u) : ''}
- ${u.items.includes(0) ? '<div class="passive">' + sym('flame') + '持炬 · ' + torch[t.role] + (u.pos < 0 ? '（待上阵）' : '') + '</div>' : ''}
+ ${u.items.includes(0) ? '<div class="passive">' + sym('flame') + '持炬 · ' + Training.torchText(t.role) + (u.pos < 0 ? '（待上阵）' : '') + '</div>' : ''}
  ${
    active
      ? `<div class="actions">${btn('move:' + u.id, u.pos < 0 ? (deployed().length >= limit ? '互换上阵' : '上阵') : '换位', 'action')}${u.pos >= 0 ? btn('rest:' + u.id, '下阵', 'action') : ''}
- ${t.next ? btn('upgrade:' + u.id, '升星 ' + Math.min(3, copies(u).length) + '/3', 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
+ ${Training.modern() && Training.lines[u.key] && u.rank === 3 ? btn('career:' + u.id, chapter === 0 ? '第二章可转职' : '转职', 'action green', chapter === 0 ? 'disabled' : '') : (Training.modern() ? Training.lines[u.key] && u.rank < 3 : t.next) ? btn('upgrade:' + u.id, '升星 ' + Math.min(3, copies(u).length) + '/3', 'action green', ready(u) ? '' : 'disabled') : ''}</div>`
      : ''
  }`
 }
@@ -687,6 +698,7 @@ function inheritance(u) {
   return { kept: worn.slice(0, 3), extra: worn.slice(3) }
 }
 function upgradeTip(u) {
+  if (Training.modern()) return Training.fuseTip(u)
   const { kept, extra } = inheritance(u)
   return `<div class="source">${inputs(u)
     .map((o) => model(o.key))
@@ -699,14 +711,20 @@ function upgradeTip(u) {
  <div class="mini-model">${model(key)}</div>
  <h4>${stars(evolved)}${t.name}</h4>${role(t)}
  ${attrGrid(t, stats(u))}${skill(t)}
- ${kept.includes(0) ? '<div class="passive">' + sym('flame') + torch[t.role] + '</div>' : ''}
+ ${kept.includes(0) ? '<div class="passive">' + sym('flame') + Training.torchText(t.role) + '</div>' : ''}
  ${btn('evolve:' + u.id + ':' + key, '选' + t.name, 'action green')}</section>`
    })
    .join('')}</div>
  <p class="note">${kept.length ? '继承 ' + kept.map((i) => gear[i].name).join('、') : '尚未穿戴装备'}${extra.length ? '，' + extra.map((i) => gear[i].name).join('、') + ' 退回背包' : ''}。<br>选定后消耗另外两名，继承三人平均生命比例。</p>`
 }
 function evolve(u, key) {
-  if (!ready(u) || !roster[u.key].next.includes(key) || mode !== 'prep') return
+  if (
+    !ready(u) ||
+    (Training.modern() ? u.key !== key : !roster[u.key].next.includes(key)) ||
+    mode !== 'prep' ||
+    !Adventure.mayEdit()
+  )
+    return
   const old = { ...u },
     [_, ...consumed] = inputs(u),
     { kept } = inheritance(u)
@@ -741,7 +759,8 @@ function evolve(u, key) {
     if (tok !== runToken) return
     party = party.filter((o) => !consumed.includes(o))
     const life = [u, ...consumed].reduce((sum, o) => sum + (o.life ?? 1), 0) / 3
-    Object.assign(u, unit(u.id, key, u.pos, kept), { life })
+    if (Training.modern()) Training.merge(u, [u, ...consumed])
+    else Object.assign(u, unit(u.id, key, u.pos, kept), { life })
     mode = 'prep'
     render()
     const location = document.querySelector(`[data-unit="${u.id}"] .person`)
@@ -763,8 +782,8 @@ function evolve(u, key) {
 function revealTip(u, old) {
   const t = stats(u)
   return `<div class="transformation">${model(old.key)}${sym('arrow')}${model(u.key)}</div>
- <h4>${title(old)} → ${title(u)} ${stars(u)}</h4>${role(t)}
- ${attrGrid(t, stats(old))}${skill(t)}
+ <h4>${title(old)} ${stars(old)} → ${title(u)} ${stars(u)}</h4>${role(t)}
+ ${attrGrid(t, stats(old))}${Training.modern() && Training.lines[u.key] ? Training.record(u) : skill(t)}
  <div class="inherited">继承装备 ${slots(u)}</div>
  <div class="actions">${btn('dismiss', '查看战场', 'action')}${btn('move:' + u.id, u.pos < 0 ? '选择上阵位置' : t.role === '先锋' ? '调整前排' : '调整后排', 'action green')}</div>`
 }
@@ -788,13 +807,13 @@ function itemTip(i) {
   const g = gear[i],
     u = wearer(i)
   return `<div class="gear-hero">${itemButton(i, 'large', 'noop')}<div><h4>${g.name}</h4><b>${bonuses(i)}</b></div></div>
- <p class="gear-desc">${g.text}</p>
+ <p class="gear-desc">${Training.gearText(i)}</p>
  ${
    i === 0
      ? Object.entries(torch)
          .map(
            ([role, text]) =>
-             `<div class="passive ${u && roster[u.key].role === role ? 'lit' : ''}">${sym('flame')}${role} · ${text}</div>`
+             `<div class="passive ${u && roster[u.key].role === role ? 'lit' : ''}">${sym('flame')}${role} · ${Training.torchText(role)}</div>`
          )
          .join('')
      : ''
@@ -832,7 +851,7 @@ function targets(i) {
          model(u.key) +
            `<div><b>${ownerText(u)}</b>
  ${u.items.includes(null) ? change(u, i) : '<p>槽位已满，选择一件替换</p>'}
- ${i === 0 ? `<small>${u.pos < 0 ? '上阵后 · ' : ''}${torch[roster[u.key].role]}</small>` : ''}</div>${sym('next')}`,
+ ${i === 0 ? `<small>${u.pos < 0 ? '上阵后 · ' : ''}${Training.torchText(roster[u.key].role)}</small>` : ''}</div>${sym('next')}`,
          'option target'
        )
      )
@@ -952,12 +971,12 @@ function rollChoices() {
 function rewardTip() {
   return `<p class="note">点击模型查看详情 · 仅可选择一名</p><div class="offers">${choices
     .map((k) => {
-      const u = unit(0, k, null),
-        t = roster[k],
+      const u = Adventure.recruitUnit(0, k, null),
+        t = stats(u),
         count = copies(u).length,
         source = deployed().find((o) => eligibleHero(o, k))
-      return `<section>${btn('inspect:' + k, model(k) + stars(u) + `<b>${title(u)}</b><small>${jobs[k]} · ${t.role}</small>`, 'offer')}
- <div class="offer-skill">${icon(t.icon)}${t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
+      return `<section>${btn('inspect:' + k, model(k) + stars(u) + `<b>${title(u)}</b><small>${jobs[k] || t.job || t.role} · ${t.role}</small>`, 'offer')}
+ <div class="offer-skill">${icon(t.icon)}${Training.modern() && t.level === 1 && Training.lines[k] ? 'Lv.2 ' + roster[k].skill : t.skill}</div><p>${source ? (deployed().filter((o) => eligibleHero(o, k)).length > 1 ? '选择晋升对象' : title(source) + '晋升') : Training.modern() ? 'Lv.' + u.level + ' · ' + (count >= 2 && u.level >= 3 ? '选后可合成' : '已有 ' + Math.min(count, 3) + '/3') : count === 2 && t.next ? '选后可升星' : '已有 ' + count + ' 名'}</p>${btn('take:' + k, source ? '晋升' : '选择', 'action green')}</section>`
     })
     .join('')}</div><div class="actions">${btn('take:skip', '跳过', 'action')}</div>`
 }
@@ -978,6 +997,7 @@ function recruit(k, sourceId) {
       const source = sourceId === undefined ? eligible[0] : eligible.find((o) => o.id === sourceId)
       if (!source) return
       change = { ...source }
+      if (Training.modern()) source.trainingKey = Training.keyOf(source)
       source.key = k
       source.merit = 0
       Sfx.play('levelup', 0.68)
@@ -985,7 +1005,7 @@ function recruit(k, sourceId) {
     } else {
       if (!freeBench() && Adventure.enabled) return openPanel('replace', k)
       if (!freeBench()) return notify('候补已满，可跳过本次招募')
-      party.push(unit(serial++, k, freeBench()))
+      party.push(Adventure.recruitUnit(serial++, k, freeBench()))
       Sfx.play('receivegold')
     }
   }
@@ -1044,6 +1064,7 @@ function snapPreview(pos) {
 function previewRange(pos) {
   if (!pick || pos === previewPos) return
   previewPos = pos
+  $('army').querySelector('.intent-trace')?.remove()
   const unit = stats(pick)
   const origin = pos >= 0 ? cellCenter(halfSize + pos) : null
   const reach = attackRange(unit)
@@ -1072,13 +1093,15 @@ function previewRange(pos) {
     $('army').querySelector(`[data-unit="${enemy.id}"]`).classList.toggle('reachable', target)
     if (target) hits++
   }
+  const threat = Training.modern() && origin && !full ? Tactics.drag(pick, pos, target) : ''
   const rangeText = hits ? '可打 ' + hits + ' 人' : '需移动'
   const actionText = target ? '与' + title(target) + '互换' : mustSwap ? '已满，选友军互换' : ''
   $('rangeResult').textContent = origin
-    ? [rangeText, actionText].filter(Boolean).join(' · ')
+    ? [rangeText, threat || actionText].filter(Boolean).join(' · ')
     : actionText || '选己方绿格'
 }
 function selection() {
+  $('army').querySelector('.intent-trace')?.remove()
   const active = !!pick
   if (active) $('toast').hidden = true
   phone.classList.toggle('placing', active)
@@ -1254,6 +1277,37 @@ function act(action) {
       break
     case 'cell':
       if (pick) moveTo(pick, a)
+      break
+    case 'career':
+      if (
+        Training.modern() &&
+        Adventure.mayEdit() &&
+        chapter >= 1 &&
+        u &&
+        !u.enemy &&
+        Training.lines[u.key] &&
+        u.rank === 3
+      )
+        openPanel(k, a)
+      break
+    case 'retrain':
+      if (
+        Training.modern() &&
+        Adventure.mayEdit() &&
+        chapter >= 1 &&
+        coins >= 90 &&
+        historyStack.at(-1)?.[0] === 'career' &&
+        u
+      ) {
+        const old = { ...u }
+        if (!Training.retrain(u, v)) break
+        coins -= 90
+        dismiss()
+        render()
+        Sfx.play('levelup', 0.68)
+        Sfx.speak(u.key)
+        openPanel('reveal', u.id, old)
+      }
       break
     case 'upgrade':
       if (ready(u)) openPanel(k, a)

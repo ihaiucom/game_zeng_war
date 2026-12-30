@@ -356,7 +356,7 @@ function settleWounds(team, report) {
     if (!row) return true
     if (row.left <= 0) return false
     u.life = Math.min(1, row.left / row.max)
-    if (roster[u.key].stars === 2 && report.victory) u.merit = (u.merit || 0) + 1
+    if (!Adventure.modern?.() && roster[u.key].stars === 2 && report.victory) u.merit = (u.merit || 0) + 1
     return true
   })
 }
@@ -364,9 +364,10 @@ function restoreLife(u, amount) {
   u.life = Math.min(1, (u.life ?? 1) + amount)
 }
 function triageCost(u) {
-  return [0, 35, 50, 70][roster[u.key].stars]
+  return [0, 35, 50, 70][Adventure.modern?.() ? Training.rank(u) : roster[u.key].stars]
 }
 function eligibleHero(u, key) {
+  if (Adventure.modern?.()) return Training.canLead(u, key)
   return roster[u.key].hero === key && (!Adventure.enabled || Road.canPromote(u))
 }
 const bonuses = (i) =>
@@ -379,7 +380,9 @@ function baseStats(u) {
   if (u.enemy) {
     t.hp = Math.round((t.hp + 35 * (u.level - 1)) * (u.lifeScale || 1))
     t.atk = Math.round((t.atk + 3 * (u.level - 1)) * (u.attackScale || 1))
-  } else Adventure.addStats(t, u)
+  }
+  if (Adventure.modern?.()) Training.adjust(t, u)
+  if (!u.enemy) Adventure.addStats(t, u)
   return t
 }
 // 固定百分比的增减速、眩晕等不吃法强。法强只影响消耗魔法的数值型技能。

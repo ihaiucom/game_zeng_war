@@ -29,11 +29,77 @@ try {
   await page.locator('[data-do="depart"]:visible').last().click()
   const ready = () => page.waitForFunction(() => Torch3D.active && !Torch3D.pending, {}, { timeout: 20000 })
   await ready()
+  const initial = await page.evaluate(() => JSON.parse(localStorage['torch.run.v1']))
+  assert.equal(initial.version, 3)
+  const resume = async (data) => {
+    await page.evaluate((s) => localStorage.setItem('torch.run.v1', JSON.stringify(s)), data)
+    await page.reload()
+    await ready()
+  }
+  const click = (key) => page.locator(`[data-do="${key}"]:visible`).last().click({ timeout: 6000 })
+  const merged = structuredClone(initial)
+  merged.run.xp = { hfoo: 80 }
+  merged.chapter = 1
+  merged.coins = 200
+  merged.party = [3, -1, -2, -3].map((pos, i) => ({
+    id: i + 1,
+    key: 'hfoo',
+    rank: i === 3 ? 1 : 2,
+    pos,
+    life: [0.7, 1, 0.4, 1][i],
+    items: [
+      [0, 1, null],
+      [2, 3, null],
+      [null, null, null],
+      [null, null, null],
+    ][i],
+  }))
+  await resume(merged)
+  await click('unit:1')
+  await click('upgrade:1')
+  await click('evolve:1:hfoo')
+  await page.waitForFunction(() => party.length === 2 && mode === 'prep')
+  await page.reload()
+  await ready()
+  assert.deepEqual(
+    await page.evaluate(() => party.map((o) => [o.key, o.level, o.rank, o.items, Math.round(o.life * 100)])),
+    [
+      ['hfoo', 6, 3, [0, 1, 2], 70],
+      ['hfoo', 6, 1, [null, null, null], 100],
+    ]
+  )
+  await click('unit:1')
+  await click('career:1')
+  await click('retrain:1:hspt')
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => [party[0].key, party[0].level, party[0].trainingKey, coins]), [
+    'hspt',
+    6,
+    'hfoo',
+    110,
+  ])
+  const legacy = structuredClone(merged)
+  legacy.version = 2
+  delete legacy.run.xp
+  for (const o of legacy.party) delete o.rank
+  await resume(legacy)
+  assert.equal(await page.evaluate(() => Training.modern()), false)
+  await click('unit:1')
+  await click('upgrade:1')
+  await click('evolve:1:hkni')
+  await page.waitForFunction(() => party[0].key === 'hkni' && mode === 'prep')
+  await page.reload()
+  await ready()
+  assert.deepEqual(await page.evaluate(() => [Training.modern(), party[0].key]), [false, 'hkni'])
+  await resume(initial)
+  console.log('同级升星、保留伤势和装备、转职、旧存档读写通过')
   const fixture = await page.evaluate(() => {
     const s = JSON.parse(localStorage['torch.run.v1'])
     s.chapter = 1
     s.limit = 6
     s.run.seed = 4
+    s.run.xp = { hfoo: 80, hrif: 80, oshm: 80, hsor: 80, otbk: 80 }
     const nodes = Road.build(s.run.seed, s.chapter, s.run.oldRoad)
     const trail = (s.run.trail = [0])
     while (trail.length < 8) {
@@ -43,6 +109,8 @@ try {
     s.party = ['Hpal', 'Hmkg', 'ospw', 'hmpr', 'otbk'].map((key, i) => ({
       id: i + 1,
       key,
+      rank: key === 'otbk' ? 2 : 3,
+      trainingKey: ['hfoo', 'hrif', 'oshm', 'hsor', 'otbk'][i],
       pos: [2, 1, 9, 10, 15][i],
       items: [null, null, null],
       life: 1,

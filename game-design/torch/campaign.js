@@ -21,6 +21,10 @@ const Adventure = (() => {
     difficulty = 1,
     focus,
     storageOK = true
+  const modern = () => enabled && (!run || !!run.xp)
+  const recruitUnit = (id, key, pos) =>
+    modern() ? Training.student(id, key, pos, run?.xp || {}) : unit(id, key, pos)
+  const enemies = (...args) => (modern() ? Training.enemies(...args) : Road.enemies(...args))
   function read(key, fallback) {
     try {
       return JSON.parse(localStorage.getItem(key)) ?? fallback
@@ -46,12 +50,15 @@ const Adventure = (() => {
   const members = () =>
     party
       .filter((u) => !u.fight || u.fight.hp > 0)
-      .map(({ id, key, pos, items, life = 1, merit = 0, fight }) => ({
+      .map(({ id, key, pos, items, life = 1, merit = 0, fight, rank, level, trainingKey }) => ({
         id,
         key,
         pos,
         items,
         merit,
+        rank,
+        level,
+        trainingKey,
         life: fight ? Math.min(life, fight.hp / fight.max) : life,
       }))
   function treatment(u) {
@@ -89,7 +96,7 @@ const Adventure = (() => {
     const troops = members()
     const lost = !troops.length
     store(SAVE, {
-      version: 2,
+      version: modern() ? 3 : 2,
       run: lost ? { ...run, phase: 'lose' } : run,
       faction: faction.id,
       chapter,
@@ -129,7 +136,7 @@ const Adventure = (() => {
     if (panel) openPanel(panel)
   }
   function load(data) {
-    if (![1, 2].includes(data?.version)) return false
+    if (![1, 2, 3].includes(data?.version)) return false
     const army = factions.find((f) => f.id === data.faction)
     const a = data.run
     if (
@@ -145,6 +152,14 @@ const Adventure = (() => {
     )
       return false
     const units = data.party
+    if (
+      data.version === 3 &&
+      (!a.xp ||
+        typeof a.xp !== 'object' ||
+        Object.values(a.xp).some((v) => !Number.isInteger(v) || v < 0 || v > 180) ||
+        units.some((u) => u.rank != null && ![1, 2, 3].includes(u.rank)))
+    )
+      return false
     if (
       !units.every(
         (u) =>
@@ -183,12 +198,19 @@ const Adventure = (() => {
     chapter = data.chapter
     party = units.map((u) => ({
       ...unit(u.id, u.key, u.pos, u.items),
+      ...(a.xp
+        ? {
+            rank: u.rank ?? (Training.lines[u.key] ? 1 : 3),
+            trainingKey: u.trainingKey,
+            level: Training.level(a.xp, Training.keyOf(u)),
+          }
+        : {}),
       life: u.life > 0 && u.life <= 1 ? u.life : 1,
       merit: u.merit ?? (a.phase === 'reward' && data.choices?.includes(roster[u.key].hero) ? 4 : 0),
     }))
     ;({ kit, limit, hp, coins, serial, choices } = data)
     setPhase(a.phase)
-    foes = ['prep', 'fail'].includes(a.phase) ? Road.enemies(current(), chapter, difficulty) : []
+    foes = ['prep', 'fail'].includes(a.phase) ? enemies(current(), chapter, run.difficulty) : []
     return true
   }
   function boot() {
@@ -226,6 +248,7 @@ const Adventure = (() => {
     $('toast').hidden = true
     faction = draft
     run = {
+      xp: {},
       seed: seed ?? Math.floor(Math.random() * 4294967296),
       difficulty,
       trail: [],
@@ -248,7 +271,7 @@ const Adventure = (() => {
     limit = 3
     hp = 100
     coins = 60
-    party = campaignParty(faction, run.seed)
+    party = modern() ? Training.start(faction, run.seed) : campaignParty(faction, run.seed)
     kit = [0, 1, 2, 3]
     route = Road.build(run.seed, chapter)
     enter(0)
@@ -258,7 +281,7 @@ const Adventure = (() => {
     $('toast').hidden = true
     run.trail.push(id)
     const n = current()
-    foes = Road.enemies(n, chapter, run.difficulty)
+    foes = enemies(n, chapter, run.difficulty)
     setPhase(foes.length ? 'prep' : 'visit')
     display()
     if (foes.length && progress() > 1)
@@ -307,6 +330,7 @@ const Adventure = (() => {
       return
     }
     run.wins++
+    if (modern()) report.growth = Training.train(party, run.xp)
     const n = current()
     if (n.kind === 'elite') run.elite++
     coins += Road.bounty(n)
@@ -314,7 +338,9 @@ const Adventure = (() => {
       run.log.push(n.name)
       return end(true)
     }
-    choices = Road.offers(n, party, faction)
+    choices = modern()
+      ? Training.draw(n, party, faction, chapter, run.heroes)
+      : Road.offers(n, party, faction)
     setPhase('reward')
     foes = []
     display()
@@ -343,11 +369,11 @@ const Adventure = (() => {
     const add = (title, note, effect, cost = 0, item = null) =>
       offers.push({ title, note, effect, cost, item })
     const loot = Road.shuffled(
-      lootPool.filter((i) => !kit.includes(i)),
+      lootPool.filter((i) => !kit.includes(i) && (!modern() || Training.limitGear(i, chapter))),
       Road.random(n.seed)
     )
     function item(i, price = 0) {
-      add(gear[i].name, bonuses(i) + (i >= 15 ? ' · ' + gear[i].text : ''), { item: i }, price, i)
+      add(gear[i].name, bonuses(i) + (i >= 15 ? ' · ' + Training.gearText(i) : ''), { item: i }, price, i)
     }
     const guard = () => add('加固营垒', '下一场战斗全队获得 180 点护盾', { shield: 180 })
     const wounded = party.filter((u) => u.life < 1).length
@@ -368,9 +394,11 @@ const Adventure = (() => {
       add('操练阵型', '本局全队生命上限 +45', { health: 45 })
     }
     if (n.kind === 'shop') {
+      if (modern() && chapter === 1 && !kit.includes(24)) item(24, 120)
+      if (modern() && chapter === 0 && !kit.includes(28) && !loot.slice(0, 3).includes(28)) item(28, 95)
       loot.slice(0, 3).forEach((i) => item(i, gear[i].quality === 'legend' ? 150 : 95))
       add('磨砺兵刃', '本局全队攻击 +9', { attack: 9 }, 150)
-      if (hp < 100 || wounded)
+      if ((!modern() || chapter > 0) && (hp < 100 || wounded))
         add('旅行药剂', '全队恢复 45% 生命，远征生命 +20', { hp: 20, restore: 0.45 }, 65)
       add('帮忙押运', '不购买，获得 35 金币', { coins: 35 })
     }
@@ -409,7 +437,7 @@ const Adventure = (() => {
    <div class="brand">${sym('flame')}<h1>携炬远征</h1><span>穿过三座遗迹，点燃熔心之火</span></div>
    <div class="vanguard">${[1, 0, 2]
      .map((i) => {
-       const k = draft.lines[i][0]
+       const k = enabled ? Training.bases(draft)[i] : draft.lines[i][0]
        return btn('folio:' + k, model(k) + '<b>' + roster[k].name + '</b>')
      })
      .join('')}</div>
@@ -418,7 +446,7 @@ const Adventure = (() => {
    <h3>${draft.bond.name}</h3>
    <div class="genesis">${draft.bond.tag}</div>
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
-   <p>${Road.levels[difficulty].note}</p>
+   <p>${Road.levels[difficulty].note}<br>同兵种共享经验 · 三合一升星 · 第二章开放治疗</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
    <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
    </div></div>`
@@ -501,10 +529,16 @@ const Adventure = (() => {
     focus = n
     const nextChapter = advance && current().kind === 'boss'
     const canGo = status(n) === 'available'
-    const units = Road.enemies(n, chapter, run.difficulty)
+    const units = enemies(n, chapter, run.difficulty)
     const lane = run.oldRoad ? null : Road.lanes[n.col]
     const detail = units.length
-      ? units.map(title).join('、') + ' · ' + Road.bounty(n) + ' 金'
+      ? units.map(title).join('、') +
+        (modern()
+          ? ' · ' + [...new Set(units.map((o) => Tactics.profile(o).tag))].slice(0, 2).join(' / ')
+          : '') +
+        ' · ' +
+        Road.bounty(n) +
+        ' 金'
       : {
           camp:
             n.lane === 0 && n.row === 2
@@ -548,12 +582,12 @@ const Adventure = (() => {
       btn('map', sym('map') + ' 远征路线', 'action') +
       btn('book', sym('book') + ' 图鉴', 'action') +
       btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效', 'action')
-    return `<div class="exp-controls"><b>${faction.name} · ${Road.levels[run.difficulty].name}　${format()}</b><p>${n.name} · ${chapters[chapter].desc}</p>
+    return `<div class="exp-controls"><b>${faction.name} · ${Road.levels[run.difficulty].name}　${format()}</b><p>${n.name} · ${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p>
    <p>${buffs()}</p><div class="actions">${actions}</div>
    ${modelOptions()}${iconOptions()}
    <div class="camera-choice"><span>战场视角</span>${btn('view:30', '斜俯视 30°', '', `aria-pressed="${camera.tilted}"`)}${btn('view:flat', '正俯视', '', `aria-pressed="${!camera.tilted}"`)}</div>
    <div class="actions">${btn('rules', '玩法说明', 'action') + btn('records', '远征战绩', 'action') + btn('launch', '新远征', 'action')}</div>
-   <small>${storageOK ? '本机自动保存 · 撤退保留伤亡' : '存档不可用'}　#${run.seed}</small></div>`
+   <small>${modern() ? '成长战役' : '旧版存档 · 新远征启用成长规则'} · ${storageOK ? '本机自动保存 · 撤退保留伤亡' : '存档不可用'}　#${run.seed}</small></div>`
   }
   function side() {
     const state = run ? format() : '单人战役　/　三章三十层'
@@ -561,17 +595,20 @@ const Adventure = (() => {
   <p>${run ? faction.name + ' · ' + Road.levels[run.difficulty].name + '　' + current().name + '　' + run.wins + ' 胜 ' + run.losses + ' 败' : '选一个阵营出发。每次岔路都能查看敌情，再决定是迎战精锐，还是寻找补给。'}</p>
    <h3>远征之路</h3>
    <div class="chapter-links">${chapters.map((ch, i) => `<div class="${ch.id} ${run && chapter === i ? 'active' : ''}"><span>第${ch.num}章</span><strong>${ch.title}</strong></div>`).join('')}</div>
-   ${run ? `<p>${chapters[chapter].desc}</p><p>${buffs()}</p>` : ''}
+   ${run ? `<p>${modern() && chapter === 1 ? '月泉仅第 6 秒为半血以下单位回复 4% 生命' : chapters[chapter].desc}</p><p>${buffs()}</p>` : ''}
    <h3>行军要领</h3>
-   <div class="orders"><p><b>升星</b>　集齐三名相同的一星兵，点亮箭头选进阶。二星上阵获胜 4 场，挑战精锐或首领争取英雄晋升。</p>
+   <div class="orders"><p><b>升星</b>　${modern() ? '同兵种共享战斗经验。Lv.3 起三名一星兵合二星，Lv.6 起三名二星合三星。' : '集齐三名一星兵选进阶，二星获胜四场后可晋升英雄。'}</p>
    <p><b>布阵</b>　拖动候补上阵，金色格子是射程。点敌人查看技能、装备与首击目标。</p>
-   <p><b>持炬</b>　交给先锋加护盾，远攻首轮连射，支援在第 3 秒为全队恢复生命。</p></div>
+   <p><b>持炬</b>　交给先锋加护盾，远攻首轮连射，支援${modern() ? '在第 3 秒为两名伤兵加盾' : '在第 3 秒为全队恢复生命'}。</p></div>
    ${
      run
        ? `<h3>阵营羁绊</h3>${
            formationBonds(deployed())
              .filter((b) => b.tier)
-             .map((b) => `<p><b>${b.race} · ${b.name}　</b>${b.text(b.power)}</p>`)
+             .map(
+               (b) =>
+                 `<p><b>${b.race} · ${b.name}　</b>${modern() && b.id === 'undead' ? '阵亡触发护盾与攻击成长' : b.text(b.power)}</p>`
+             )
              .join('') || '<p>上阵两名同族单位激活羁绊</p>'
          }<h3>远征记录</h3><p>已通过 ${run.log.length} / 30 层　精锐 ${run.elite}　英雄晋升 ${run.heroes}</p>`
        : ''
@@ -585,7 +622,7 @@ const Adventure = (() => {
       (u) =>
         `<div><span>${roster[u.key].name}${u.left === 0 ? ' †' : ''}</span><b>${u.damage}</b><span>${u.taken}</span><span>${u.healed}</span></div>${u.max ? `<small>剩余生命 ${u.left}/${u.max} · 施技 ${u.casts} 次${u.spent ? ' · 消耗魔法 ' + u.spent : ''}</small>` : ''}`
     )
-    return `${casualties()}<details class="report"><summary>战斗统计 · ${r.duration} 秒</summary><p class="note">${Object.entries(
+    return `${casualties()}<details class="report"><summary>战斗统计 · ${r.duration} 秒</summary>${(r.events || []).map((s) => `<p class="note">${s}</p>`).join('')}<p class="note">${Object.entries(
       r.procs || {}
     )
       .map(([name, count]) => name + ' ×' + count)
@@ -621,10 +658,10 @@ const Adventure = (() => {
           `<div class="rules">
    <p>每章 10 层。点上方章节名查看地图，金色节点可前往。击败三章首领即可通关。战败可调整阵容重试，远征生命耗尽则结束。</p>
    <p>拖动候补上阵或交换位置。绿色是我方阵地，红色是敌阵，金色是射程。轻点任意单位查看技能和装备，战斗中查看会暂停。</p>
-   <p>招募只出一星兵，集齐三名同兵种合成二星。二星参战获胜 4 场后，精锐战可能出现晋升，首领战优先提供。每战招募至多一名，第 1、4、9 场胜利各增一个上阵位。</p>
+   <p>${modern() ? '每胜一场，存活上阵的兵种获得 10 经验，同兵种共享。三名同等级同星同种合成，二星要求 Lv.3，三星要求 Lv.6。第二章起三星可花 90 金转职，第三章精锐有机会晋升一位英雄。' : '三名一星兵选进阶，二星上阵获胜四场可晋升。'}每战三选一，第 1、4、9 胜增加上阵位。</p>
    <p>蓝条上的白线为施法消耗，魔法足够、冷却结束且有合适目标时自动施法。血条右侧显示增益、减益和冷却，点单位可暂停查看来源与剩余时间。</p>
-   <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬第 3 秒全队回复 95 生命。</p>
-   <p>主动治疗在友军生命低于 75% 时施放。伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
+   <p>点装备转交或卸下。先锋持炬全队护盾 +95，远攻持炬首轮连射，支援持炬${Training.torchText('支援')}。</p>
+   <p>${modern() ? '第一章无战斗回血。第二章开放治疗转职，相同目标在两秒内连续受疗，后续效果降至 60%、35%。' : '主动治疗在友军生命低于 75% 时施放。'}伤势跨关保留，阵亡永久离队，装备退回背包。全员阵亡或远征生命归零结束本局。点伤兵可花金币包扎，每人每战限一次。营地可全员回满血或提供下一战护盾。</p></div>${btn('back', '知道了', 'action green')}`,
         ]
       case 'map':
         return ['远征路线', routeView()]
@@ -634,6 +671,9 @@ const Adventure = (() => {
         return [
           current().kind === 'boss' ? '首领已击败' : '战后招募',
           `<div class="spoils">${current().name}　胜利 +${Road.bounty(current())} 金${[1, 4, 9].includes(run.wins) ? ' · 上阵上限 +1' : ''}</div>` +
+            (run.report?.growth?.length
+              ? '<div class="xp-news">升级　' + run.report.growth.join(' · ') + '</div>'
+              : '') +
             rewardTip() +
             report(),
           true,
@@ -833,6 +873,7 @@ const Adventure = (() => {
   function hint() {
     if (!run || run.phase !== 'prep') return ''
     if (!deployed().length) return '上阵部队阵亡 · 请从候补补员'
+    if (modern() && party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三合一'
     if (foes[0]?.boss && !foes[0].fight)
       return ['半血战吼 · 全军加速', '半血月盾 · 全军护盾', '半血暴走 · 熔火加速'][chapter]
     if (party.some(ready)) return '点' + title(party.find(ready)) + '升星 · 三名合成一名'
@@ -849,6 +890,9 @@ const Adventure = (() => {
   }
   return {
     enabled,
+    modern,
+    recruitUnit,
+    xp: (key) => run?.xp?.[key] || 0,
     boot,
     lobbyButton,
     treatment,

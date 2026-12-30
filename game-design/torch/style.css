@@ -3971,3 +3971,169 @@ body[data-icons='classic'] .icon.equipment {
   color: #276146;
   margin: 0 auto 0.85cqw;
 }
+/* 成长信息与战术预览 */
+.training,
+.order-note,
+.xp-news {
+  text-align: left;
+  font: 3cqw/1.52 var(--font);
+  padding: 2cqw 2.6cqw;
+  margin: 1.6cqw 0;
+  border-radius: 1.6cqw;
+  background: #8056240b;
+  color: #704627;
+}
+.training header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #2d644c;
+}
+.training progress {
+  width: 100%;
+  height: 1.4cqw;
+  accent-color: #327357;
+  display: block;
+  margin: 1.4cqw 0 1.8cqw;
+}
+.training p {
+  display: flex;
+  align-items: baseline;
+  color: #89765d;
+  margin: 0.65cqw 0;
+}
+.training p b {
+  width: 10cqw;
+  flex-shrink: 0;
+  font-size: 2.85cqw;
+}
+.training p.known {
+  color: #315e49;
+}
+.training small,
+.order-note small {
+  display: block;
+  font-size: 2.85cqw;
+  line-height: 1.55;
+}
+.training small {
+  margin-top: 1.6cqw;
+  color: #7b481b;
+}
+.order-note b {
+  color: #773e17;
+}
+.xp-news {
+  background: #2965450d;
+  color: #266346;
+  text-align: center;
+}
+.ally-level {
+  position: absolute;
+  top: -35%;
+  left: 50%;
+  translate: -50%;
+  font: bold 2.35cqw Arial;
+  color: #fff4cf;
+  background: #142e24d9;
+  padding: 0.12cqw 0.6cqw;
+  border-radius: 0.6cqw;
+  white-space: nowrap;
+}
+.enemy .intent {
+  white-space: nowrap;
+}
+.enemy .foe-lv:has(+ .intel) {
+  font-size: 2.3cqw;
+  left: 50%;
+  translate: -50% -80%;
+}
+.enemy .intent.intel {
+  left: 50%;
+  top: -46%;
+  font: 700 2.4cqw/1.1 var(--font);
+  padding: 0.42cqw 1cqw;
+  background: #381707df;
+}
+.pawn.enemy .foe-lv:has(+ .intel) {
+  top: -47%;
+}
+.enemy .person:has(.intel) .worn {
+  top: -14%;
+}
+.training + .cost {
+  color: #2e6c72;
+}
+.career .branches .action {
+  white-space: nowrap;
+  padding-inline: 1cqw;
+}
+.unit-panel .content:has(.training) > .actions:last-child {
+  position: sticky;
+  bottom: -4cqw;
+  z-index: 5;
+  background: #faefd5;
+  padding: 2cqw 0;
+  box-shadow: 0 -1cqw 2cqw #faefd5;
+}
+.unit-panel .content:has(.training) .showcase {
+  height: 32cqw;
+}
+.unit-panel .content:has(.training) .showcase > .model {
+  height: 26cqw;
+}
+.training p {
+  font-size: 3.12cqw;
+}
+.training progress {
+  appearance: none;
+  border: none;
+  background: #eadcc0;
+  border-radius: 1cqw;
+  overflow: hidden;
+}
+.training progress::-webkit-progress-value {
+  background: #337758;
+}
+.training progress::-webkit-progress-bar {
+  background: #eadcc0;
+}
+.forecast > small {
+  display: block;
+  line-height: 1.4;
+  margin-top: 1cqw;
+}
+.intent-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 100;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #170e07);
+}
+.ally .reserve-zone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.casting-now:after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5cqw;
+  border-radius: 1cqw;
+  background: #ffd776;
+  transform-origin: left;
+  animation: cast-read var(--read) linear;
+}
+@keyframes cast-read {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
