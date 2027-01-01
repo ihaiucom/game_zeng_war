@@ -308,6 +308,7 @@ const Adventure = (() => {
     enter(0)
   }
   function enter(id) {
+    if (id !== 0) TorchCache.check()
     clearTimeout(toastClock)
     $('toast').hidden = true
     run.trail.push(id)

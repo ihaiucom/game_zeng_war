@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-build="">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
@@ -71,6 +71,10 @@
         <div id="overlay" hidden></div>
         <div id="toast" role="status" hidden></div>
         <div id="ghost" aria-hidden="true"></div>
+        <div id="updateGame" hidden>
+          <button data-do="updateGame">发现新版本 · 刷新游戏</button>
+          <button data-do="laterUpdate" aria-label="稍后更新">×</button>
+        </div>
       </section>
       <aside id="guide"></aside>
     </main>
@@ -85,6 +89,8 @@
         true
       )
     </script>
+    <script type="application/json" id="torch-versions">{}</script>
+    <script defer src="art/cache.js"></script>
     <script defer src="roster.js"></script>
     <script defer src="factions.js"></script>
     <script defer src="camera.js"></script>

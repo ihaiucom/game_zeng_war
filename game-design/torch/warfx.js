@@ -47,7 +47,7 @@ const WarFX = (() => {
     name = compatible[name] || name
     if (!images.has(name)) {
       const img = new Image()
-      img.src = 'art/fx/' + name + '.webp'
+      img.src = TorchCache.url('art/fx/' + name + '.webp')
       img.decode().catch(() => {})
       images.set(name, img)
     }

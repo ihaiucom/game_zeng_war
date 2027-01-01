@@ -76,7 +76,7 @@ export async function buildSite() {
   }
   mkdirSync(join(dist, 'assets'), { recursive: true })
   writeFileSync(marker, '')
-  publishTorch(join(dist, 'torch'))
+  await publishTorch(join(dist, 'torch'))
   for (const file of result.outputFiles) writeFileSync(file.path, file.contents)
   copyFileSync(join(src, 'relics.webp'), join(dist, 'assets', 'relics.webp'))
   copyFileSync(join(src, 'chess.webp'), join(dist, 'assets', 'chess.webp'))

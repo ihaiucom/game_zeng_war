@@ -75,12 +75,8 @@ const Sfx = (() => {
   }
   function load(name) {
     if (!buffers.has(name)) {
-      const audio = fetch(file(name))
-        .then((response) => {
-          if (!response.ok) throw Error(name)
-          return response.arrayBuffer()
-        })
-        .then((data) => context.decodeAudioData(data))
+      // decodeAudioData 会接管传入的缓冲区，保留原始字节供持久化。
+      const audio = TorchCache.load(file(name), (data) => context.decodeAudioData(data.slice(0)))
         .catch(() => {
           buffers.delete(name)
           return null
@@ -140,7 +136,7 @@ const Sfx = (() => {
       source.start()
     } else {
       // 双击本地入口时浏览器限制 fetch，直接由媒体元素读取相邻文件。
-      const audio = new Audio(file(name))
+      const audio = new Audio(TorchCache.url(file(name)))
       audio.volume = volume * 0.67
       audio.playbackRate = rate
       audio.onended = audio.onerror = end

@@ -64,7 +64,7 @@ const Terrain = (() => {
         reject(Error(id + ' 场景纹理加载失败'))
       }
       if (location.protocol !== 'file:') {
-        img.src = 'art/' + id + '.webp'
+        img.src = TorchCache.url('art/' + id + '.webp')
         return
       }
       const script = document.createElement('script')

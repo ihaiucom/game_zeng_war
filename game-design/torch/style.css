@@ -2001,6 +2001,31 @@ main {
   line-height: 1.5;
   margin: 1cqw 0;
 }
+#updateGame {
+  display: flex;
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  background: #245e48;
+  color: #fff6d7;
+  box-shadow: 0 3px 12px #120c0766;
+  border-radius: 0.7em;
+  font-size: 3.5cqw;
+  white-space: nowrap;
+}
+#updateGame button {
+  padding: 0.72em 1em;
+}
+#phone:not(.prep) #updateGame,
+#phone.placing #updateGame,
+#overlay:not([hidden]) ~ #updateGame {
+  display: none;
+}
+#phone.prep:not(.placing):has(#overlay[hidden] ~ #updateGame:not([hidden])) #hint {
+  visibility: hidden;
+}
 #toast {
   position: absolute;
   z-index: 80;
@@ -3930,7 +3955,7 @@ body[data-icons='classic'] .icon.equipment {
 }
 /* 战场读数与状态跟随单位，扇形遮罩由模拟时钟驱动。 */
 .icon.spell-art {
-  background-image: url(art/spells.webp?v=68);
+  background-image: url(art/spells.webp);
 }
 .mana-line,
 .wound-meter {

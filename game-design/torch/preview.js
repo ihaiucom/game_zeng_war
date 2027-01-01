@@ -73,7 +73,7 @@ function classicModels() {
   return modelPreference === 'classic' || (modelPreference === 'auto' && mobileDefault)
 }
 function unitArt(key, suffix = '') {
-  return `art/${classicModels() ? 'classic/' : ''}${key}${suffix}.webp`
+  return TorchCache.url(`art/${classicModels() ? 'classic/' : ''}${key}${suffix}.webp`)
 }
 function model(key) {
   return `<img alt="" loading="lazy" decoding="async" data-model="${key}" class="model ${key}" draggable="false" src="${unitArt(key)}">`
@@ -315,7 +315,7 @@ function render() {
         ? '候补持有 · 尚未生效'
         : '未佩戴 · 点击分配'
   $('hud').innerHTML = `<div class="top">
- ${btn('map', '<img src="art/leader.webp" alt="远征队长"><b>Lv.' + limit + '</b>', 'avatar')}
+ ${btn('map', '<img src="' + TorchCache.url('art/leader.webp') + '" alt="远征队长"><b>Lv.' + limit + '</b>', 'avatar')}
  <div class="heading">
  ${btn('map', `<small>${intro ? '序章' : '第' + c.num + '章'}</small> ${intro ? '初次集结' : c.title} ${sym('next')}`, 'chapter-name')}
  <div class="numbers"><span>${sym('hp')}${hp}</span><span>${sym('coin')}${coins}</span><span>${sym('party')}${deployed().length}/${limit}</span></div></div>
@@ -1296,6 +1296,8 @@ function act(action) {
     return
   }
   if (k === 'retryAssets') return Torch3D.retry()
+  if (k === 'updateGame') return TorchCache.refresh()
+  if (k === 'laterUpdate') return ($('updateGame').hidden = true)
   if (k === 'lightMode') return Torch3D.light()
   if (k === 'bonds') return openPanel('bonds')
   if (k === 'sound') return openPanel('audio')

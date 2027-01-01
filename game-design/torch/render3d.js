@@ -170,14 +170,15 @@ const Torch3D = (() => {
     for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
     return out
   }
+  function parsePack(raw) {
+    const text = new TextDecoder().decode(raw)
+    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+  }
   // 小动作包与网格同时请求。慢网、离线或版本不一致时照常使用主包的攻击动作。
   async function castPose(id, signal) {
     if (id.startsWith('stage/') || !castKeys.has(id.split('/')[1])) return null
-    const res = await fetch('art/cast/' + id + '.js', { signal, priority: 'low' })
-    if (!res.ok) return null
-    const text = await res.text()
-    const { count, samples, source, duration, poses } = JSON.parse(
-      text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+    const { count, samples, source, duration, poses } = await TorchCache.load(
+      'art/cast/' + id + '.js', parsePack, { signal, priority: 'low' }
     )
     const stream = new Blob([bytes(poses)]).stream().pipeThrough(new DecompressionStream('deflate'))
     const frames = new Float32Array(await new Response(stream).arrayBuffer())
@@ -268,9 +269,17 @@ const Torch3D = (() => {
   function ensureEffects() {
     if (fxJob) return fxJob
     fxJob = (async () => {
-      if (typeof effectAssets === 'undefined') {
+      if (typeof effectAssets === 'undefined' && !local) {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 24000)
+        try {
+          globalThis.effectAssets = await TorchCache.load('art/mesh/effects.js', parsePack, { signal: controller.signal })
+        } finally {
+          clearTimeout(timer)
+        }
+      } else if (typeof effectAssets === 'undefined') {
         const script = document.createElement('script')
-        script.src = 'art/mesh/effects.js?v=impacts5'
+        script.src = 'art/mesh/effects.js'
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(Error('特效加载超时')), 24000)
           script.onload = () => {
@@ -332,13 +341,8 @@ const Torch3D = (() => {
       const timer = setTimeout(job.abort, 18000)
       const casting = castPose(id, controller.signal).catch(() => null)
       try {
-        const revision = /\/(otbk|ugar)$/.test(id) ? '?v=forms2' : ''
-        const response = await fetch('art/mesh/' + id + '.js' + revision, { signal: controller.signal })
-        if (!response.ok) throw Error(id + ' ' + response.status)
-        const data = await response.text()
+        const value = await TorchCache.load('art/mesh/' + id + '.js', parsePack, { signal: controller.signal })
         if (loading.get(id) !== job) return
-        // 直接解析包内的 JSON，避免大量动态脚本及其源码常驻 JS 虚拟机。
-        const value = JSON.parse(data.slice(data.indexOf('{'), data.lastIndexOf('}') + 1))
         // 主包到达后最多额外等 350 毫秒，不因可选动作导致资源加载失败。
         const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 350))
         const pose = Promise.race([casting, timeout]).finally(() => controller.abort())
