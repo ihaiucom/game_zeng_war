@@ -60,7 +60,7 @@ const title=u=>roster[u.key].name
 const deployed=()=>party.filter(u=>u.pos>=0)
 const wearer=i=>party.find(u=>u.items.includes(i))
 function cancelBattle(){runToken++;mode='prep'}
-` + source('skirmish').split('Adventure.boot()')[0],
+` + source('skirmish').split('TorchCache.restore.then(')[0],
   sim
 )
 const { factions, Road, roster, gear, unit, lootPool, campaignParty } = vm.runInContext(

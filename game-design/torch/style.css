@@ -5,7 +5,7 @@
   --wood: #312218;
   --font: 'Microsoft YaHei', 'PingFang SC', sans-serif;
   --display: 'STKaiti', 'KaiTi', 'Songti SC', 'SimSun', serif;
-  --scene: url(art/court.webp);
+  --scene: var(--cached-court-webp, url(art/court.webp));
   --glint: #ffdf87;
   --rail: linear-gradient(
     to right,
@@ -30,20 +30,23 @@ body {
   overflow: hidden;
   user-select: none;
 }
+body:not([data-chapter]) {
+  --scene: none;
+}
 body[data-chapter='moon'] {
-  --scene: url(art/moon.webp);
+  --scene: var(--cached-moon-webp, url(art/moon.webp));
   --glint: #a7e7ff;
 }
 body[data-chapter='lava'] {
-  --scene: url(art/lava.webp);
+  --scene: var(--cached-lava-webp, url(art/lava.webp));
   --glint: #ff8d3c;
 }
 body[data-chapter='frost'] {
-  --scene: url(art/frost.webp);
+  --scene: var(--cached-frost-webp, url(art/frost.webp));
   --glint: #c4efff;
 }
 body[data-chapter='storm'] {
-  --scene: url(art/storm.webp);
+  --scene: var(--cached-storm-webp, url(art/storm.webp));
   --glint: #efc38c;
 }
 body:before,
@@ -211,23 +214,23 @@ main {
   transition: filter 0.25s;
 }
 .forest {
-  --pic: url(art/mesh/stage/court-thumb.webp);
+  --pic: var(--cached-mesh-stage-court-thumb-webp, url(art/mesh/stage/court-thumb.webp));
 }
 .moon {
-  --pic: url(art/mesh/stage/moon-thumb.webp);
+  --pic: var(--cached-mesh-stage-moon-thumb-webp, url(art/mesh/stage/moon-thumb.webp));
 }
 .lava {
-  --pic: url(art/mesh/stage/lava-thumb.webp);
+  --pic: var(--cached-mesh-stage-lava-thumb-webp, url(art/mesh/stage/lava-thumb.webp));
 }
 .chapter-links > :nth-child(n + 4) {
   grid-column: span 3;
   background-size: auto, cover;
 }
 .chapter-links .frost {
-  --pic: url(art/mesh/stage/frost-thumb.webp);
+  --pic: var(--cached-mesh-stage-frost-thumb-webp, url(art/mesh/stage/frost-thumb.webp));
 }
 .chapter-links .storm {
-  --pic: url(art/mesh/stage/storm-thumb.webp);
+  --pic: var(--cached-mesh-stage-storm-thumb-webp, url(art/mesh/stage/storm-thumb.webp));
 }
 .chapter-links > div span,
 .chapter-links button span {
@@ -506,7 +509,7 @@ main {
   display: inline-block;
   width: 9cqw;
   aspect-ratio: 1;
-  background: url(art/icons.webp) no-repeat;
+  background: var(--cached-icons-webp, url(art/icons.webp)) no-repeat;
   background-size: 800% 800%;
   flex: none;
   vertical-align: middle;
@@ -1883,7 +1886,7 @@ main {
 .route {
   position: relative;
   height: min(129cqw, 64cqh);
-  background: #eddeb8 url(art/chart.svg) center/100% 100%;
+  background: #eddeb8 var(--cached-chart-svg, url(art/chart.svg)) center/100% 100%;
 }
 .route > svg {
   position: absolute;
@@ -2656,7 +2659,7 @@ main {
 
 /* 图鉴与装备外观 */
 body[data-icons='classic'] .icon.equipment {
-  background-image: url(art/classic/icons.webp);
+  background-image: var(--cached-classic-icons-webp, url(art/classic/icons.webp));
 }
 .top {
   gap: 2.4cqw;
@@ -3214,7 +3217,7 @@ body[data-icons='classic'] .icon.equipment {
   color: #ffedc5;
   background:
     linear-gradient(180deg, #09150f5e, #11211b22 30%, #20261a00 44%, #19241dc9 57%, #11241d 67%, #101f1c),
-    url(art/court.webp) center top/100% 84% no-repeat,
+    var(--cached-court-webp, url(art/court.webp)) center top/100% 84% no-repeat,
     #13241e;
 }
 .launch-panel .head {
@@ -3374,6 +3377,76 @@ body[data-icons='classic'] .icon.equipment {
 .charter nav:has([data-do='lobby']) {
   justify-content: space-evenly;
   gap: 1cqw;
+}
+.charter nav:has([data-do='downloads']) {
+  justify-content: space-around;
+  gap: 1cqw;
+}
+.charter nav:has([data-do='downloads']) button {
+  white-space: nowrap;
+  font-size: 3.35cqw;
+  gap: 0.8cqw;
+}
+#cacheCard {
+  padding: 2.6cqw 3cqw;
+  border-radius: 2.2cqw;
+  background: #9664210e;
+  margin: 0 0 3cqw;
+  color: #715332;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.cache-title,
+.cache-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  font-size: 3.1cqw;
+}
+.cache-title b {
+  font-size: 3.75cqw;
+  color: #51371d;
+}
+#cacheBar {
+  display: block;
+  width: 100%;
+  height: 1.55cqw;
+  margin: 2cqw 0;
+  border: 0;
+  border-radius: 1cqw;
+  background: #decba6;
+  overflow: hidden;
+  appearance: none;
+  accent-color: var(--jade-action);
+}
+#cacheBar::-webkit-progress-bar {
+  background: #decba6;
+}
+#cacheBar::-webkit-progress-value {
+  background: var(--jade-action);
+  border-radius: 1cqw;
+}
+#cacheCard .action {
+  min-width: 25cqw;
+  min-height: 10.3cqw;
+  font-size: 3.45cqw;
+  margin: 0;
+}
+.cache-clean {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1cqw;
+}
+.cache-clean button {
+  min-height: 8cqw;
+  color: #874321;
+  font-size: 3.1cqw;
+}
+.downloads-panel p {
+  color: #725230;
+  text-align: left;
+  line-height: 1.7;
 }
 .panel .to-lobby {
   display: flex;
@@ -3955,7 +4028,7 @@ body[data-icons='classic'] .icon.equipment {
 }
 /* 战场读数与状态跟随单位，扇形遮罩由模拟时钟驱动。 */
 .icon.spell-art {
-  background-image: url(art/spells.webp);
+  background-image: var(--cached-spells-webp, url(art/spells.webp));
 }
 .mana-line,
 .wound-meter {

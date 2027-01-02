@@ -1,4 +1,4 @@
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
 import { join, extname, relative, isAbsolute } from 'node:path'
 import { readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
@@ -37,6 +37,7 @@ const scripts = new Set([
 
 // 大厅、独立局域网服务与 Pages 共用同一份运行文件清单。
 function runtime(file) {
+  if (file === 'art/local-list.js') return false
   return (
     file === 'index.html' ||
     file === 'style.css' ||
@@ -44,6 +45,9 @@ function runtime(file) {
     /^art\/(?:[\w-]+\/)*[\w-]+\.(?:webp|svg|flac|js)$/.test(file)
   )
 }
+
+// 只列出游戏素材。启动脚本已随入口加载，不能在下载任务中再执行。
+const asset = (name) => /^art\/(?:.*\.(?:flac|svg|webp)|(?:mesh|cast)\/.*\.js)$/.test(name)
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 20)
 const stampOf = (info) => [info.size, info.mtimeNs, info.ctimeNs].join('-')
@@ -69,7 +73,7 @@ function releases(directory) {
         let item = previous.get(name)
         if (item?.stamp !== stamp) {
           const bytes = await readFile(path)
-          item = { stamp, hash: digest(bytes) }
+          item = { stamp, hash: digest(bytes), size: bytes.length }
           if (name === 'index.html' || name === 'style.css') item.source = bytes.toString('utf8')
         }
         files.set(name, item)
@@ -85,9 +89,11 @@ function releases(directory) {
     const css = files.get('style.css').source.replace(/url\((art\/[^)]+)\)/g, (_, name) => 'url(' + url(name) + ')')
     hashes['style.css'] = digest(css)
     const assets = Object.fromEntries(names.filter((n) => n.startsWith('art/')).map((n) => [n, hashes[n]]))
+    const sizes = Object.fromEntries(names.filter(asset).map((n) => [n, files.get(n).size]))
     const html = files.get('index.html').source
-      .replace(/(src|href)="([^"]+)"/g, (_, attr, name) => attr + '="' + url(name) + '"')
+      .replace(/(src|href)="(?!data:)([^"]+)"/g, (_, attr, name) => attr + '="' + url(name.split('?')[0]) + '"')
       .replace('id="torch-versions">{}', 'id="torch-versions">' + JSON.stringify(assets))
+      .replace('id="torch-sizes">{}', 'id="torch-sizes">' + JSON.stringify(sizes))
     const build = digest(html)
     const body = {
       'index.html': Buffer.from(html.replace('data-build=""', 'data-build="' + build + '"')),
@@ -104,6 +110,17 @@ function releases(directory) {
     })
     return pending
   }
+}
+
+// 仅供没有动态入口的旧局域网服务。按它实际使用的 ETag 生成本机清单。
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url && process.argv.includes('--legacy-list')) {
+  const { files } = await releases(root)()
+  const list = {}
+  for (const name of [...files.keys()].filter(asset).sort()) {
+    const meta = await stat(join(root, name))
+    list[name] = [meta.size, `W/"${meta.size.toString(16)}-${Math.trunc(meta.mtimeMs).toString(16)}"`, files.get(name).hash]
+  }
+  await writeFile(join(root, 'art/local-list.js'), JSON.stringify(list))
 }
 
 export async function publishTorch(destination) {

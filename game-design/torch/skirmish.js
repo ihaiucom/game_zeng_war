@@ -2152,11 +2152,14 @@ function startBattle() {
   }
   requestAnimationFrame(loop)
 }
-Adventure.boot()
-$('bootStatus')?.remove()
-const shelf = new URLSearchParams(location.search).get('book')
-if (['units', 'gear'].includes(shelf)) openPanel('book', shelf)
-else if (Object.hasOwn(roster, shelf)) {
-  openPanel('book', 'units')
-  openPanel('folio', shelf)
-}
+TorchCache.restore.then(() => {
+  document.querySelector('link[rel="icon"]').href = TorchCache.url('art/leader.webp')
+  Adventure.boot()
+  $('bootStatus')?.remove()
+  const shelf = new URLSearchParams(location.search).get('book')
+  if (['units', 'gear'].includes(shelf)) openPanel('book', shelf)
+  else if (Object.hasOwn(roster, shelf)) {
+    openPanel('book', 'units')
+    openPanel('folio', shelf)
+  }
+})

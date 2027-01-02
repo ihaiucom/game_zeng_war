@@ -489,7 +489,7 @@ const Adventure = (() => {
    <div class="oath-mode">${Road.levels.map((d, i) => btn('difficulty:' + i, d.name, '', selected(i === difficulty))).join('')}</div>
    <p>${Road.levels[difficulty].note}<br>同兵种共享等级 · 两名合二星，${Training.threeStarCount === 2 ? '两' : '三'}名合三星</p>
    ${btn('depart', run && !over() ? '开启新远征' : '开始远征　' + sym('arrow'), 'action green')}
-   <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效')}</nav>
+   <nav>${lobbyButton(true) + btn('book', sym('book') + ' 图鉴') + btn('records', sym('map') + ' 战绩') + btn('sound', sym(Sfx.muted ? 'muted' : 'sound') + ' 音效') + (TorchCache.available ? btn('downloads', sym('download') + '<span id="downloadLabel">资源</span>', '', 'aria-label="资源下载"') : '')}</nav>
    </div></div>`
   }
   function visitPage() {

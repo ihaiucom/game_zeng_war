@@ -17,11 +17,15 @@ test('torch checks the entry and invalidates only changed resources and their re
     await rm(dir, { recursive: true })
   })
   await mkdir(join(dir, 'art'))
-  await put('index.html', '<html data-build=""><link href="style.css"><script id="torch-versions">{}</script><script defer src="campaign.js"></script></html>')
+  await mkdir(join(dir, 'art', 'mesh'))
+  await put('index.html', '<html data-build=""><link href="style.css"><script id="torch-versions">{}</script><script id="torch-sizes">{}</script><script defer src="campaign.js"></script></html>')
   await put('style.css', 'body { background:url(art/test.webp) }')
   await put('campaign.js', 'const level=1')
   await put('art/test.webp', 'image1')
   await put('art/model.js', 'model1')
+  await put('art/mesh/unit.js', 'model')
+  await put('art/sound.flac', 'sound')
+  await put('art/local-list.js', 'legacy')
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const get = (path, tag) => fetch('http://127.0.0.1:' + server.address().port + '/' + path,
@@ -32,6 +36,10 @@ test('torch checks the entry and invalidates only changed resources and their re
     const html = await page.text()
     const build = html.match(/data-build="([\da-f]+)"/)[1]
     const versions = JSON.parse(html.match(/id="torch-versions">([^<]+)/)[1])
+    const sizes = JSON.parse(html.match(/id="torch-sizes">([^<]+)/)[1])
+    assert.deepEqual(sizes, { 'art/mesh/unit.js': 5, 'art/sound.flac': 5, 'art/test.webp': 6 })
+    assert(Object.keys(sizes).every((file) => versions[file]))
+    assert(!('art/local-list.js' in versions))
     const script = html.match(/src="(campaign\.js\?v=[\da-f]+)"/)[1]
     const sheet = html.match(/href="(style\.css\?v=[\da-f]+)"/)[1]
     const css = await (await get(sheet)).text()

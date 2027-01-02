@@ -20,6 +20,7 @@ const shapes = {
   bag: 'M6 6V4Q12 -1 18 4V6M3 7Q12 2 21 7L22 20Q12 23 2 20ZM3 10Q12 16 21 10M10 12V16H14V12',
   sword: 'M3 2 7 3 19 16 16 19 3 6ZM14 20 20 14M18 18 22 22M21 2 17 3 5 16 8 19 21 6ZM10 20 4 14M6 18 2 22',
   menu: 'M4 5H20M4 12H20M4 19H20',
+  download: 'M12 3V15M7 10L12 15L17 10M4 15V20H20V15',
   x: 'M5 5 19 19M5 19 19 5',
   up: 'M4 12 12 4 20 12H15V21H9V12Z',
   arrow: 'M6 12H19M13 6 19 12 13 18',
@@ -576,6 +577,9 @@ function drawPanel() {
   } else if (k === 'audio') {
     heading = '音效设置'
     body = soundOptions()
+  } else if (k === 'downloads') {
+    heading = '资源下载'
+    body = TorchCache.card() + '<p>包含经典和高清模型、地图、特效、图标和声音。关闭面板后可边玩边下，离开后可续传。</p>'
   } else if (k === 'menu') {
     heading = '设置与预览'
     body = guide()
@@ -597,12 +601,14 @@ function drawPanel() {
       btn('back', '继续战斗', 'action green') +
       btn('cancelFight', Adventure.enabled ? '撤退 · 保留伤亡' : '返回布阵', 'action')
   }
+  if (['menu', 'stop'].includes(k)) body = TorchCache.card() + body
   if (['menu', 'stop', 'result', 'reward', 'failure', 'visit'].includes(k)) body += Adventure.lobbyButton()
   const fixed = campaign?.[2] || ['reward', 'end', 'fail'].includes(k)
   overlay.hidden = false
   overlay.innerHTML = `<article class="panel ${cls}-panel" role="dialog" aria-label="${heading}">
  <div class="head">${historyStack.length > 1 ? btn('back', sym('back'), 'navback', 'aria-label="返回"') : ''}<h2>${heading}</h2>${fixed ? '' : btn('dismiss', sym('x'), 'exit', 'aria-label="关闭"')}</div>
  <div class="content">${body}</div></article>`
+  if (['launch', 'downloads', 'menu', 'stop'].includes(k)) TorchCache.mount()
   if (campaign && k === 'map') Adventure.locate()
   if (k === 'folio') Torch3D.portrait(a, $('portrait'), Handbook.asEnemy(a, b))
   showActive()
@@ -1296,6 +1302,8 @@ function act(action) {
     return
   }
   if (k === 'retryAssets') return Torch3D.retry()
+  if (k === 'downloads') return openPanel('downloads')
+  if (k === 'cache') return TorchCache.action(raw)
   if (k === 'updateGame') return TorchCache.refresh()
   if (k === 'laterUpdate') return ($('updateGame').hidden = true)
   if (k === 'lightMode') return Torch3D.light()
